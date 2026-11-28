@@ -175,6 +175,23 @@ reads the record of this machine's clones (`internal/clones`).
   rerun finds it (Sol's reviews, 2026-11-10). Murmur's folder in the user's config directory goes
   last, unless a running MCP server still needs its record there; it also held `id`, the random user
   ID 0.2.3's check-ins sent, which nothing reads since #199 (#430).
+- **What the clones share goes with the last of them** (#1347, 2026-11-28): the settings for all
+  repos (`all-repos.json`) and the record of update checks (`releases.json`), each with its lock and
+  half-written files. For one set and then the other, uninstall takes the lock, counts the clones
+  again, since one may have joined meanwhile, and deletes the files, the lock's last. A clone that
+  rejoined after uninstall left it counts, and so does a clone's file still being written, for a
+  minute. If the lock is in use for 2 seconds or a file can't be deleted, uninstall leaves what is
+  left and says so. That doesn't fail it, and another run finishes. A file it doesn't know stays, and
+  so does the folder. Joining takes neither lock, so a clone that joins after the last count joins
+  without the settings.
+- On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
+  after, while another daemon locks the file made in its place. Both would write, and one save of
+  the settings could be lost. So the updater, a save of the settings and uninstall each check that
+  the file they locked is the one at its path (`proc.Held.StillAt`). A daemon built between #1315
+  and #1347 doesn't check. Windows doesn't delete a file that is open the way Go opens it, so
+  there uninstall closes the lock's file before deleting it.
+- A daemon can still be running after uninstall. Its updater doesn't make the folder again. A save
+  of the settings for all repos does, because a first save may have to.
 - It leaves each repo's committed section, each clone's `.git/murmur` and bus refs, and the binary,
   which Windows can't delete while it runs, so it prints the command that does. A clone that joined
   before the record existed and whose daemon hasn't started since isn't on the record; its server

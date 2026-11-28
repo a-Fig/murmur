@@ -23,6 +23,22 @@ func (l *Held) Close() error {
 	return l.f.Close()
 }
 
+// StillAt is nil if the locked file is the one at path now. If another file is there, or none, it is
+// ErrLocked: a lock file deleted by whoever held it can still be locked by a process that had
+// opened it, while another locks the file made in its place. Any other error is why that can't be
+// told. Unless it is nil, the caller closes the lock and doesn't count it as held.
+func (l *Held) StillAt(path string) error {
+	locked, err := l.f.Stat()
+	if err != nil {
+		return err
+	}
+	there, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !os.SameFile(locked, there) {
+		return ErrLocked
+	}
+	return err
+}
+
 // A Handover is a file a started process inherits, such as the page's listening socket (#255), and
 // the environment variable that tells the process the file's descriptor (a handle on Windows)
 // there. The variable is set only on a start that really hands the file over, so a process never

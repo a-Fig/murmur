@@ -2,7 +2,9 @@ package proc
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -36,5 +38,60 @@ func TestSharedAndExclusiveLocks(t *testing.T) {
 			l.Close()
 		}
 		t.Fatalf("a shared lock beside the exclusive one: %v, want ErrLocked", err)
+	}
+}
+
+// A lock counts only while its file is the one at the path, as another process can lock one made in
+// its place. Windows doesn't delete a lock's file while a process has it open, which `mur uninstall`
+// goes by (internal/join).
+func TestStillAt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.lock")
+	l, err := Lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := l.StillAt(path); err != nil {
+		t.Errorf("the file it locked: %v", err)
+	}
+	other, err := Lock(filepath.Join(dir, "b.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := l.StillAt(filepath.Join(dir, "b.lock")); !errors.Is(err, ErrLocked) {
+		t.Errorf("another file: %v, want ErrLocked", err)
+	}
+	if err := l.StillAt(filepath.Join(dir, "none.lock")); !errors.Is(err, ErrLocked) {
+		t.Errorf("no file: %v, want ErrLocked", err)
+	}
+	if err := l.StillAt(filepath.Join(path, "x")); err == nil {
+		t.Error("a path inside a file: no error")
+	}
+
+	err = os.Remove(path)
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			t.Error("Windows deleted a lock's file while it was open")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.StillAt(path); !errors.Is(err, ErrLocked) {
+		t.Errorf("once deleted: %v, want ErrLocked", err)
+	}
+	next, err := Lock(path)
+	if err != nil {
+		t.Fatalf("the file made in its place: %v", err)
+	}
+	defer next.Close()
+	if err := l.StillAt(path); !errors.Is(err, ErrLocked) {
+		t.Errorf("once replaced: %v, want ErrLocked", err)
+	}
+	if err := next.StillAt(path); err != nil {
+		t.Errorf("the one that replaced it: %v", err)
 	}
 }

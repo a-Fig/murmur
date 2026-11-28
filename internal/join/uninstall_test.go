@@ -456,11 +456,11 @@ func TestRemoveRecordTakesTheSettingsForAllReposWithTheLastClone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if kept, err := removeRecord(dir, map[string]bool{a.ID(): true}); err != nil || kept != 1 || !exists(filepath.Join(dir, clones.AllReposFile)) {
-		t.Fatalf("with b left: kept %d, err %v, settings there %v; want 1 kept and the settings there", kept, err, exists(filepath.Join(dir, clones.AllReposFile)))
+	if r, err := removeRecord(dir, map[string]bool{a.ID(): true}); err != nil || r.kept != 1 || !exists(filepath.Join(dir, clones.AllReposFile)) {
+		t.Fatalf("with b left: kept %d, err %v, settings there %v; want 1 kept and the settings there", r.kept, err, exists(filepath.Join(dir, clones.AllReposFile)))
 	}
-	if kept, err := removeRecord(dir, map[string]bool{b.ID(): true}); err != nil || kept != 0 || exists(dir) {
-		t.Errorf("with the last clone gone: kept %d, err %v; the folder is still there: %v", kept, err, exists(dir))
+	if r, err := removeRecord(dir, map[string]bool{b.ID(): true}); err != nil || r.kept != 0 || exists(dir) {
+		t.Errorf("with the last clone gone: kept %d, err %v; the folder is still there: %v", r.kept, err, exists(dir))
 	}
 }
 
@@ -486,21 +486,21 @@ func TestOnlyClonesFilesAreClones(t *testing.T) {
 	if list, err := clones.List(dir, func(string) bool { return true }); err != nil || len(list) != 2 {
 		t.Errorf("the page's list: %v, %v; want the two clones", list, err)
 	}
-	if kept, err := removeRecord(dir, map[string]bool{a.ID(): true}); err != nil || kept != 1 {
-		t.Errorf("with b left: kept %d, %v; want 1", kept, err)
+	if r, err := removeRecord(dir, map[string]bool{a.ID(): true}); err != nil || r.kept != 1 || len(r.removed)+len(r.held) != 0 {
+		t.Errorf("with b left: %+v, %v; want 1 kept, and no other file removed or held", r, err)
 	}
 	for _, name := range slices.Concat(answers, settings) {
 		if !exists(filepath.Join(dir, name)) {
 			t.Errorf("with b left, %s is gone", name)
 		}
 	}
-	if kept, err := removeRecord(dir, map[string]bool{b.ID(): true}); err != nil || kept != 0 {
-		t.Errorf("with the last clone gone: kept %d, %v; want 0", kept, err)
+	r, err := removeRecord(dir, map[string]bool{b.ID(): true})
+	if err != nil || r.kept != 0 || !r.gone || exists(dir) {
+		t.Errorf("with the last clone gone: %+v, %v; want none kept and no folder", r, err)
 	}
-	for _, name := range settings {
-		if exists(filepath.Join(dir, name)) {
-			t.Errorf("with the last clone gone, %s is still there", name)
-		}
+	slices.Sort(r.removed)
+	if want := slices.Sorted(slices.Values(slices.Concat(answers, settings))); !slices.Equal(r.removed, want) {
+		t.Errorf("removed %q, want %q", r.removed, want)
 	}
 }
 

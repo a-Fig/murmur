@@ -182,6 +182,9 @@ func (r AllReposRecord) whole() bool {
 	return true
 }
 
+// takeLock is proc.Lock. A variable, for the test.
+var takeLock = proc.Lock
+
 // SetAllRepos sets every setting change has, for all repos, and returns the record as written.
 // Reading the record and writing it back is one step across the machine's daemons.
 func SetAllRepos(path string, change AllRepos) (AllReposRecord, error) {
@@ -192,10 +195,23 @@ func SetAllRepos(path string, change AllRepos) (AllReposRecord, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return AllReposRecord{}, err
 	}
+	// `mur uninstall` deletes the lock's file while it holds the lock (join/uninstall.go), and this
+	// may have had it open: a lock on a file that has gone isn't one, as another daemon could hold
+	// the lock on a new file and lose this save or its own (#1347). The folder isn't made again for
+	// the retries, so a save fails if an uninstall takes it away meanwhile. One that a daemon still
+	// shutting down starts after that does put it back.
 	var lock *proc.Held
-	if err := retryShared(func() (err error) {
-		lock, err = proc.Lock(path + ".lock")
-		return err
+	if err := retryShared(func() error {
+		l, err := takeLock(path + ".lock")
+		if err != nil {
+			return err
+		}
+		if err := l.StillAt(path + ".lock"); err != nil {
+			l.Close()
+			return err
+		}
+		lock = l
+		return nil
 	}); err != nil {
 		return AllReposRecord{}, err
 	}
