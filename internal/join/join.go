@@ -19,6 +19,7 @@ import (
 	"github.com/a-Fig/murmur/internal/gitx"
 	"github.com/a-Fig/murmur/internal/publicrepo"
 	"github.com/a-Fig/murmur/internal/t3"
+	"github.com/a-Fig/murmur/internal/termtext"
 )
 
 // Env is the user's machine as join sees it: where it writes, which of the agent programs are
@@ -403,7 +404,7 @@ func setUp(ctx context.Context, gitDir string) error {
 		var ge *gitx.Error
 		stderr := ""
 		if errors.As(err, &ge) {
-			stderr = ge.Stderr
+			stderr = termtext.Clean(ge.Stderr) // the remote can choose some of it, and the error quotes a line (#1332)
 		}
 		if sshAuthFailed(stderr) {
 			return fmt.Errorf("ssh didn't let join into %s. If `git fetch %s` works, your ssh key has a passphrase: add it to ssh-agent (`ssh-add`), since join can't ask for it. Then run `%s join` again",

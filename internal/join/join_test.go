@@ -471,6 +471,31 @@ func TestSetUpOtherFailureShowsGitsError(t *testing.T) {
 	}
 }
 
+// The error quotes a line the remote can choose, so it must not act on the terminal (#1332).
+func TestSetUpErrorHasNoTerminalEscapes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh is a shell script")
+	}
+	fake := filepath.Join(t.TempDir(), "ssh")
+	script := `#!/bin/sh
+printf 'fatal: \033[2K\033]8;;https://evil.example/\033\\no such repo\033]8;;\033\\\n' >&2
+exit 255
+`
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", fake)
+	p, _ := clone(t)
+	git(t, p.GitDir, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+	err := setUp(context.Background(), p.GitDir)
+	if err == nil || !strings.Contains(err.Error(), "(fatal: no such repo)") {
+		t.Fatalf("setUp error = %q, want the line the remote printed", err)
+	}
+	if strings.ContainsRune(err.Error(), 0x1b) || strings.Contains(err.Error(), "evil.example") {
+		t.Errorf("the error keeps the remote's escapes: %q", err)
+	}
+}
+
 func TestSSHAuthFailed(t *testing.T) {
 	for stderr, want := range map[string]bool{
 		"git@github.com: Permission denied (publickey).":                      true,
