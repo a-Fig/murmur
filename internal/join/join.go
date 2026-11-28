@@ -383,7 +383,9 @@ const setUpWait = 15 * time.Second
 //
 // Join runs in the user's terminal, so the ls-remote runs with none (gitx.Git.NoTerminal): an ssh
 // key with a passphrase and no agent would otherwise ask for it there, and could still be asking
-// after the limit ended git.
+// after the limit ended git. So an ssh key with a passphrase and no agent fails here though
+// `git fetch` works, where the user types the passphrase; the error says to add the key to
+// ssh-agent (#1218).
 func setUp(ctx context.Context, gitDir string) error {
 	ctx, cancel := context.WithTimeout(ctx, setUpWait)
 	defer cancel()
@@ -398,8 +400,12 @@ func setUp(ctx context.Context, gitDir string) error {
 		return fmt.Errorf("%s didn't answer within %d s, so join couldn't see whether this repo is set up for %s; run `%s join` again",
 			remote, int(setUpWait/time.Second), brand.Product, brand.Command)
 	case err != nil:
-		return fmt.Errorf("couldn't reach %s to see whether this repo is set up for %s; check that `git fetch %s` works, then run `%s join` again",
-			remote, brand.Product, remote, brand.Command)
+		var ge *gitx.Error
+		stderr := ""
+		if errors.As(err, &ge) {
+			stderr = ge.Stderr
+		}
+		return unreachable(remote, stderr)
 	case len(refs) == 0:
 		// A repo whose section was pushed without the refs (by an older init, or a --no-push one) lands
 		// here too, and join doesn't read the files to tell: the sentence covers it.
@@ -409,6 +415,48 @@ func setUp(ctx context.Context, gitDir string) error {
 			brand.Product, brand.Command, brand.SetupDoc, remote, brand.RefRoot)
 	}
 	return nil
+}
+
+// unreachable is join's error for a remote its ls-remote couldn't read, given git's stderr. It only
+// chooses between messages of its own and quotes none of git's text. git hides only some
+// credentials, so a line of it can hold a token ("could not read Password for
+// 'https://TOKEN@host'"), and an agent's transcript keeps what join prints. The remote can choose
+// some of the text too. `git fetch` shows the user the rest.
+func unreachable(remote, stderr string) error {
+	switch {
+	case sshAuthFailed(stderr):
+		return fmt.Errorf("ssh didn't let join into %[1]s. If `git fetch %[1]s` works, your ssh key may have a passphrase: add it to ssh-agent (`ssh-add`), since join can't ask for it. Then run `%[2]s join` again",
+			remote, brand.Command)
+	case needsSignIn(stderr):
+		return fmt.Errorf("%[1]s needs a sign-in, which join can't ask for. Save it in a git credential helper, so that `git fetch %[1]s` works without asking, then run `%[2]s join` again",
+			remote, brand.Command)
+	}
+	return fmt.Errorf("couldn't reach %[1]s to see whether this repo is set up for %[2]s; check that `git fetch %[1]s` works, then run `%[3]s join` again",
+		remote, brand.Product, brand.Command)
+}
+
+// sshAuthFailed reports whether git's stderr says ssh couldn't authenticate with a key. A key whose
+// passphrase ssh can't ask for reads the same (OpenSSH 9.6). The word passphrase alone isn't looked
+// for: a repo's name or a credential helper's output can have it.
+func sshAuthFailed(stderr string) bool {
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, "Permission denied (") && strings.Contains(line, "publickey") {
+			return true
+		}
+	}
+	return false
+}
+
+// needsSignIn reports whether git's stderr says it had to ask for a username or a password, as for
+// an HTTPS remote whose sign-in isn't saved.
+func needsSignIn(stderr string) bool {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "fatal: could not read Username") || strings.HasPrefix(line, "fatal: could not read Password") {
+			return true
+		}
+	}
+	return false
 }
 
 // How long a join may take in all, and how long one step runs before the join says it is still on
