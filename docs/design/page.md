@@ -181,6 +181,11 @@ from it is in [a person on the page](people.md).
   differ back to it. A save from a repo's own page names the wake and busy choices it sets (`set`,
   as `filesSet` does for the file switches), so a page that loaded before its daemon took a change
   can't put the old value back (Opus review). A setting never set on the tab shows no choice.
+  A daemon that can't read its `settings.json`, or can't use what it holds, runs on the defaults and
+  leaves the file alone until the next save, by its page or from a later All repos change, replaces
+  it. It can't tell which writes the repo had taken, so it takes only those after it first reads the
+  record. All repos changes made while it was stopped are skipped until they are picked again. A
+  clone with no `settings.json` takes them all.
   `mur uninstall` deletes the record with the last clone's file. The tab holds the person's own
   settings, never a repo's policy: where the mesh owner has turned files off, they stay off
   whatever the tab says, and its choices take effect once the owner allows files again. Its Files
