@@ -901,7 +901,7 @@ function allReposSettings() {
     settingsSection(
       "all-files",
       "Files",
-      "A repo's owner can turn files off there.",
+      "A repo's mesh owner can turn files off there.",
       filesRows(
         save,
         "all-send-files",

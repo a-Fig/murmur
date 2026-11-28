@@ -182,9 +182,9 @@ from it is in [a person on the page](people.md).
   as `filesSet` does for the file switches), so a page that loaded before its daemon took a change
   can't put the old value back (Opus review). A setting never set on the tab shows no choice.
   `mur uninstall` deletes the record with the last clone's file. The tab holds the person's own
-  settings, never a repo's policy: with files off by a repo's owner, files stay off there whatever
-  the tab says, and its choices take effect once the owner allows files again. Its Files section
-  says so.
+  settings, never a repo's policy: where the mesh owner has turned files off, they stay off
+  whatever the tab says, and its choices take effect once the owner allows files again. Its Files
+  section says so.
   Availability, each session's own choices, the account and Mutes stay per repo: they are about one
   mesh, or one repo's sessions. `web/allrepos.go` has the details. A daemon whose page has no clones
   directory shows no tab, and Appearance and About stay under "For every repo".
