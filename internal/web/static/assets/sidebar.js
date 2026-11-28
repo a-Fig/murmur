@@ -3,10 +3,11 @@
 import { icon } from "./icons.js";
 import { h, when, ago, plural, root } from "./dom.js";
 import {
-  NAME, COMMAND, NARROW, ui, devices, me, myName, people, personOnline, unreadCount, repoLabel,
+  NAME, COMMAND, NARROW, ui, devices, me, myName, primaryOffer, people, findPerson, personOnline, unreadCount,
+  repoLabel,
 } from "./state.js";
 import { AuthError, api } from "./api.js";
-import { deny, poll, tokenEra } from "./sync.js";
+import { deny, poll, tokenEra, waitingSends } from "./sync.js";
 import { render, go } from "./render.js";
 import {
   liveSessions, quietSessions, hideButton, quietFold, deviceDot, presence, settledFold, deviceLabel, host,
@@ -19,7 +20,7 @@ import { settingsRow } from "./settings.js";
 import { updatesRow, daemonNote } from "./updates.js";
 
 export {
-  setDrawer, pickSession, connBadge, sidebar, humanTag, restartStuck, updateInfo, versionSection,
+  setDrawer, pickSession, connBadge, sidebar, humanTag, personBadges, restartStuck, updateInfo, versionSection,
   closeRepoMenu, repoMenu, loadRepoCount,
 };
 
@@ -258,6 +259,8 @@ function deviceGroup(d) {
 function sidebarFoot() {
   const a = me();
   const update = updateItem();
+  const offer = !a ? primaryOffer() : null;
+  const offerTip = offer ? "Use " + offer.name + (offer.nick ? " (" + offer.nick + ")" : "") + " from " + offer.repo + ". Kept private until you accept." : "";
   const chip = a
     ? a.taken
       ? h(
@@ -267,8 +270,10 @@ function sidebarFoot() {
           h("span", { class: "account-name truncate" }, a.name),
           h("span", { class: "name-taken" }, "New name"),
         )
-      : h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => go("settings") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name))
-    : h("button", { class: "account-chip account-none", title: "Agents see your name, and send to it.", "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank", "aria-hidden": "true" }, icon("user")), h("span", { class: "account-name truncate" }, "Choose your name"));
+      : h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => go("settings") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name), ownerBadge(ui.state?.device))
+    : offer
+      ? h("button", { class: "account-chip account-offer", title: offerTip, "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank account-offer-ico", "aria-hidden": "true" }, offer.name[0].toUpperCase()), h("span", { class: "account-name truncate" }, "Use " + offer.name + "?"))
+      : h("button", { class: "account-chip account-none", title: "Agents see your name, and send to it.", "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank", "aria-hidden": "true" }, icon("user")), h("span", { class: "account-name truncate" }, "Choose your name"));
   return h(
     "div",
     { class: "sidebar-foot" },
@@ -286,6 +291,17 @@ function sidebarFoot() {
 // does. It looks like the session tags it sits among, and can't be taken off.
 function humanTag() {
   return h("span", { class: "badge tag badge-outline tag-human", title: "A person, not an agent. " + NAME + " gives this tag to every person's account, and only to one." }, "human");
+}
+
+function ownerBadge(device) {
+  return device && device === ui.state?.meshOwner
+    ? h("span", { class: "badge tag badge-outline", title: "Mesh owner" }, "Owner")
+    : null;
+}
+
+function personBadges(name, addr) {
+  const device = addr?.split("/")[0] || (name === myName() ? ui.state?.device : findPerson(name)?.device.id);
+  return [humanTag(), ownerBadge(device)];
 }
 
 function peopleGroup() {
@@ -309,7 +325,7 @@ function peopleGroup() {
             h(
               "span",
               { class: "side-session-text" },
-              h("span", { class: "name-line" }, h("span", { class: "side-session-name truncate", "data-profile": p.name }, p.name), humanTag()),
+              h("span", { class: "name-line" }, h("span", { class: "side-session-name truncate", "data-profile": p.name }, p.name), personBadges(p.name, p.addr)),
               h("span", { class: "side-session-doing truncate" }, personOnline(p) ? "On " + NAME + " now" : deviceLabel(p.device)),
             ),
           ),
@@ -481,7 +497,7 @@ function repoButton() {
       onclick: (e) => {
         if (ui.repoMenu) return closeRepoMenu();
         const r = e.currentTarget.getBoundingClientRect();
-        ui.repoMenu = { x: r.left, top: r.bottom + 4, repos: null, opening: null, err: "" };
+        ui.repoMenu = { x: r.left, top: r.bottom + 4, repos: null, opening: null, err: "", sending: 0 };
         render();
         focusRepoMenu();
         loadRepos();
@@ -547,9 +563,14 @@ async function openRepo(r) {
   m.err = "";
   render();
   try {
-    const { url } = await api("/api/repos/open", { method: "POST", body: JSON.stringify({ id: r.id }) });
+    const [{ url }, sent] = await Promise.all([api("/api/repos/open", { method: "POST", body: JSON.stringify({ id: r.id }) }), allSent(m)]);
     // Starting a daemon can take a while, and the picker may have been closed meanwhile.
     if (ui.repoMenu !== m) return;
+    if (!sent) {
+      m.opening = null;
+      m.err = "Not switched: a message didn't send.";
+      return render();
+    }
     location.assign(url);
   } catch (e) {
     if (e instanceof AuthError) return deny(e.token);
@@ -561,12 +582,48 @@ async function openRepo(r) {
   }
 }
 
+// Waits until no message is on its way that leaving would drop (#1257), and says whether they all
+// went. The picker says how many it waits for. False too if the picker closes meanwhile.
+async function allSent(m) {
+  const seen = new Set();
+  for (let w = waitingSends(); w.length; w = waitingSends()) {
+    for (const item of w) seen.add(item);
+    if (m.sending !== w.length) {
+      m.sending = w.length;
+      render();
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    if (ui.repoMenu !== m) return false;
+  }
+  m.sending = 0;
+  return ![...seen].some((item) => item.status === "failed");
+}
+
+// Each path cut down to its last folders, as few as tell it from the others (#1280): their shared
+// start, a long temp folder say, would fill the row and push the difference out of sight.
+function pathTails(paths) {
+  const parts = paths.map((p) => p.split(/(?<=[\\/])/));
+  const end = (s, k) => s.slice(-k).map((x) => x.replace(/[\\/]$/, "")).join("/");
+  return parts.map((s, i) => {
+    for (let k = 1; k < s.length; k++) {
+      const mine = end(s, k);
+      if (parts.every((o, j) => j === i || end(o, k) !== mine)) return "…" + s[s.length - k - 1].slice(-1) + s.slice(-k).join("");
+    }
+    return paths[i];
+  });
+}
+
 function repoMenu() {
   const m = ui.repoMenu;
   const repos = m.repos || [{ id: "", name: repoLabel(), current: true, running: true }];
   // A path tells two clones of one repo apart; one alone goes by its name.
   const named = new Map();
-  for (const r of repos) named.set(repoLabel(r), (named.get(repoLabel(r)) || 0) + 1);
+  for (const r of repos) if (r.path) named.set(repoLabel(r), [...(named.get(repoLabel(r)) || []), r]);
+  const tails = new Map();
+  for (const same of named.values()) {
+    if (same.length < 2) continue;
+    pathTails(same.map((r) => r.path)).forEach((t, i) => tails.set(same[i], t));
+  }
   const menu = h(
     "div",
     {
@@ -598,11 +655,12 @@ function repoMenu() {
             onclick: () => openRepo(r),
           },
           h("span", { class: "dot" + (r.running ? " ok" : ""), role: "img", "aria-label": r.running ? "Running" : "Not running" }),
-          h("span", { class: "repo-row-text" }, h("span", { class: "tm-name truncate" }, repoLabel(r)), named.get(repoLabel(r)) > 1 && r.path && h("span", { class: "repo-path truncate" }, r.path)),
+          h("span", { class: "repo-row-text" }, h("span", { class: "tm-name truncate" }, repoLabel(r)), tails.has(r) && h("span", { class: "repo-path truncate" }, h("span", null, tails.get(r)))),
           m.opening === r.id ? icon("rotateCw", "spin") : r.current && icon("check"),
         ),
       ),
     ),
+    m.sending > 0 && h("p", { class: "tm-none", "data-announce": "" }, "Sending " + plural(m.sending, "message") + " first"),
     m.err && h("p", { class: "tm-err", "data-announce": "" }, m.err),
   );
   // Placed through the CSSOM: the page's CSP refuses style attributes.

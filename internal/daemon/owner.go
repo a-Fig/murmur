@@ -2,8 +2,11 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,6 +24,58 @@ type meshOwner struct {
 }
 
 const teamAdminTransfer = 1
+
+// OwnerNote is what `mur owner` says in the owning clone. Ownership is this clone's device ID and
+// signing key, so deleting the clone, or its .git/murmur, before a transfer leaves the mesh with no
+// one who can administer it (#1287).
+const OwnerNote = "This clone is the mesh owner. Before you delete it or its .git/" + brand.StateDir + " folder, run `" +
+	brand.Command + " owner transfer DEVICE`. Without this clone, nobody can rotate the team key, change the repo's settings or transfer ownership again."
+
+// OwnsMesh says whether the clone with this git directory owns its mesh, as its daemon last saved,
+// read from its files so a leave or an uninstall can ask with the daemon stopped. A clone whose files
+// can't be read says no: a missing or corrupt state.json reads as not owning, though its device and
+// keys still own the mesh and its daemon finds that again on its next start. A no never blocks
+// anyone, so the cost of a wrong no is a missed warning. It reads the saved owner as is, without
+// the history-verification flags `mur owner` waits on, so a daemon stopped partway through its first
+// owner-aware replay can leave an earlier owner here (narrow, and it errs toward a warning).
+func OwnsMesh(gitDir string) bool {
+	dir := filepath.Join(gitDir, brand.StateDir)
+	b, err := readStateRetry(filepath.Join(dir, "state.json"))
+	if err != nil {
+		return false
+	}
+	var st struct {
+		TeamOwner *meshOwner `json:"teamOwner"`
+	}
+	if json.Unmarshal(b, &st) != nil || st.TeamOwner == nil {
+		return false
+	}
+	id, err := os.ReadFile(filepath.Join(dir, "device"))
+	if err != nil || strings.TrimSpace(string(id)) != st.TeamOwner.Device {
+		return false
+	}
+	keys, err := os.ReadFile(filepath.Join(dir, "keys"))
+	if err != nil {
+		return false
+	}
+	sign, _, ok := parseKeys(keys)
+	return ok && bus.SignPublic(sign) == st.TeamOwner.Key
+}
+
+// readStateRetry reads a running daemon's state.json. On Windows the daemon saves it by renaming a
+// new file over it, which fails while another process has it open, and a read during that rename
+// fails too; a few short tries ride out the gap (Fable's review of #1290).
+func readStateRetry(path string) ([]byte, error) {
+	var b []byte
+	var err error
+	for i := 0; i < 4; i++ {
+		if b, err = os.ReadFile(path); err == nil || errors.Is(err, os.ErrNotExist) {
+			return b, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return b, err
+}
 
 func (d *Daemon) canAdministerLocked() bool {
 	return d.st.TeamOwner == nil || d.isOwnerLocked()
@@ -68,6 +123,7 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 	if root && o == nil && r.Type == bus.TeamEpoch && r.AdminSeq == 1 && r.Policy != nil {
 		d.st.TeamOwner = &meshOwner{Device: seal.By, Key: seal.Key, Seq: 1, Tip: sha, Policy: *r.Policy}
 		d.pinOwnerLocked(seal.By, seal.Key)
+		d.autoRotateChangedLocked()
 		return true
 	}
 	if o == nil {
@@ -77,6 +133,7 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 			d.st.TeamOwner = &meshOwner{Device: seal.By, Key: seal.Key, Tip: sha,
 				Policy: bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true}}
 			d.pinOwnerLocked(seal.By, seal.Key)
+			d.autoRotateChangedLocked()
 		}
 		return r.AdminSeq == 0
 	}
@@ -103,10 +160,14 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 		}
 		o.Device, o.Key = r.To, r.NextOwnerKey
 		d.pinOwnerLocked(o.Device, o.Key)
+		d.autoRotateChangedLocked()
 	}
 	o.Seq, o.Tip = r.AdminSeq, sha
 	if r.Policy != nil {
 		changed := o.Policy.EncryptionMode != r.Policy.EncryptionMode
+		if changed || o.Policy.AutoRotate != r.Policy.AutoRotate {
+			d.autoRotateChangedLocked()
+		}
 		o.Policy = *r.Policy
 		if changed {
 			d.repoModeStamp.Add(1)
@@ -144,6 +205,13 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 	if pin == nil || pin.Box == "" {
 		return bus.TeamRecord{}, errors.New("Murmur has no verified key for that device. Ask its user to come online first.")
 	}
+	if rp := d.peers[to]; rp != nil && (rp.writtenOf != rp.listed || d.presenceListed[to].sha != "" && d.presenceListed[to].sha != rp.writtenOf) {
+		// What the recipient can do is what its latest presence says. A newer one listed but not
+		// read yet may say less, after a downgrade (Sol's re-review of #1289). presenceListed is
+		// the newest a sync has seen, which a background sync can note after this transfer's own
+		// sync and before this device reads it (Sol's third review).
+		return bus.TeamRecord{}, fmt.Errorf("Murmur hasn't read the latest presence of %s yet. Try again after it syncs.", d.deviceCalledLocked(to))
+	}
 	for _, dev := range sortedKeys(d.peers) {
 		p := d.peers[dev]
 		if (dev == to || !d.staleLocked(p)) && p.pres.TeamAdmin < teamAdminTransfer {
@@ -152,6 +220,10 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 	}
 	if d.peers[to] == nil {
 		return bus.TeamRecord{}, errors.New("ask the new owner to come online in Murmur before transferring ownership")
+	}
+	if d.peers[to].pres.TeamAdmin < teamAdminAutoRotate {
+		// An owner from before the setting would rotate on its own with it off, or drop it on.
+		return bus.TeamRecord{}, fmt.Errorf("update Murmur on %s before transferring ownership: its version doesn't follow the automatic key rotation setting", d.deviceCalledLocked(to))
 	}
 	return bus.TeamRecord{V: bus.Version, Type: bus.TeamTransfer, To: to, NextOwnerKey: pin.Sign, At: at}, nil
 }
