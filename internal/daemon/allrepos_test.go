@@ -246,6 +246,73 @@ func TestAllReposFirstChangeAfterASettingsFileItCannotUse(t *testing.T) {
 	}
 }
 
+// After a settings.json the daemon can't use, files turned on again on All repos are the person's
+// alone, as the agents are refused them there and after a restart, until Agents too is turned on,
+// which works though the record may have it on already (Opus's review of 6c98d6f0).
+func TestAllReposKeepsFilesFromAgentsAfterASettingsFileItCannotUse(t *testing.T) {
+	t.Parallel()
+	const none = "  files: sends none (Send files is off for agents here), takes none from other devices (Receive files is off for agents here)\n"
+	const both = "  files: sends them, takes them\n"
+	for name, record := range map[string]string{
+		"no record":                  "",
+		"a record with agents off":   `{"sendFiles":true,"receiveFiles":true,"agentsSendOff":true,"agentsReceiveOff":true}`,
+		"a record with agents on":    `{"sendFiles":true,"receiveFiles":true,"agentsSendOff":false,"agentsReceiveOff":false}`,
+		"a record of the mains only": `{"sendFiles":true,"receiveFiles":true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = t.TempDir(), true })
+			put := func(body string) {
+				t.Helper()
+				p := a.page()
+				if code, got := p.call("PUT", "/api/settings/all", p.token, body); code != http.StatusOK {
+					t.Fatalf("PUT /api/settings/all %s: %d %s", body, code, got)
+				}
+			}
+			if record != "" {
+				put(record)
+			}
+			a.stop()
+			if err := os.WriteFile(filepath.Join(a.gitDir, brand.StateDir, "settings.json"), []byte(`{"wake":{"when":"someday"}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a.start()
+			me, _ := a.session("aaaaaa", "")
+
+			file := writeFile(t, "notes.txt", []byte("run notes"))
+			check := func(when string, files, agents bool) {
+				t.Helper()
+				s := settingsOf(t, a.page())
+				if s.SendFiles != files || s.ReceiveFiles != files || s.AgentsSendOff == agents || s.AgentsReceiveOff == agents {
+					t.Errorf("%s: %+v, want files on %v, and the agents' %v", when, s, files, agents)
+				}
+				want := none
+				if agents {
+					want = both
+				}
+				lookupShows(t, a, "aaaaaa", a.named(me), want)
+				r := a.do(proto.Request{Op: proto.OpSend, Session: "aaaaaa", To: "*", Subject: "notes", Files: []string{file}})
+				if refused := strings.Contains(r.Error, "sending files is off for agents"); refused == agents || agents && r.Error != "" {
+					t.Errorf("%s, an agent's send with a file: %q, want it refused: %v", when, r.Error, !agents)
+				}
+			}
+			check("at the start", false, false)
+			put(`{"sendFiles":true}`)
+			put(`{"receiveFiles":true}`)
+			check("with files on again", true, false)
+			a.restart()
+			a.session("aaaaaa", "")
+			check("with files on again, after a restart", true, false)
+			put(`{"agentsSendOff":false}`)
+			put(`{"agentsReceiveOff":false}`)
+			check("with Agents too on", true, true)
+			a.restart()
+			a.session("aaaaaa", "")
+			check("with Agents too on, after a restart", true, true)
+		})
+	}
+}
+
 // withField is the JSON object b with the field name set to value.
 func withField(t *testing.T, b []byte, name, value string) []byte {
 	t.Helper()

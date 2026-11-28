@@ -651,22 +651,24 @@ func TestPageSettingsPersist(t *testing.T) {
 		t.Errorf("a temporary file is left: %v", left)
 	}
 
-	// A file the page wouldn't have saved is not read: the defaults stand, and the page can save
-	// over it.
+	// A file the page wouldn't have saved is not read: the defaults stand, but with files kept from
+	// the agents, and the page can save over it.
 	d.stop()
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"wake":{"when":"bogus"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d.start()
 	pg = d.page()
-	if got := pg.settings(); !reflect.DeepEqual(got, def) {
-		t.Fatalf("with a bad file: %+v, want the defaults", got)
+	kept := def
+	kept.AgentsSendOff, kept.AgentsReceiveOff = true, true
+	if got := pg.settings(); !reflect.DeepEqual(got, kept) {
+		t.Fatalf("with a bad file: %+v, want %+v", got, kept)
 	}
 	if code, out := pg.call("PUT", "/api/settings", pg.token, `{"wake":{"when":"never"}}`); code != http.StatusOK {
 		t.Fatalf("PUT over a bad file: %d %s", code, out)
 	}
 	d.restart()
-	if got := d.page().settings(); got.Wake.When != web.WakeNever || got.Busy != web.BusySubject {
+	if got := d.page().settings(); got.Wake.When != web.WakeNever || got.Busy != web.BusySubject || !got.AgentsSendOff || !got.AgentsReceiveOff {
 		t.Fatalf("after saving over a bad file: %+v", got)
 	}
 
