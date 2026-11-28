@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/clones"
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/setup"
@@ -128,6 +129,136 @@ func TestAllReposSettingsFromANewerRelease(t *testing.T) {
 		r.Settings.SendFiles == nil || !*r.Settings.SendFiles || r.Settings.Busy != nil || r.Settings.ReceiveFiles != nil {
 		t.Errorf("the record after a save: %+v %v, want the same one at its fifth write, with wake and sending", r, err)
 	}
+}
+
+// A settings.json the daemon can't use is left as it is at a start, whatever the record holds, with
+// files off. What All repos changes later is taken, and nothing from before it (Opus's review of
+// 8dd57383). A clone with no settings.json takes the whole record.
+func TestAllReposLeavesASettingsFileItCannotUse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		spoil func(t *testing.T, b []byte) []byte
+	}{
+		{"a newer release's value", func(t *testing.T, b []byte) []byte {
+			return withField(t, b, "wake", `{"when":"someday"}`)
+		}},
+		{"a damaged file", func(t *testing.T, b []byte) []byte { return b[:len(b)/2] }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			record := filepath.Join(dir, clones.AllReposFile)
+			a := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = dir, true })
+			settings := filepath.Join(a.gitDir, brand.StateDir, "settings.json")
+			p := a.page()
+			put := func(path, body string) {
+				t.Helper()
+				if code, got := p.call("PUT", path, p.token, body); code != http.StatusOK {
+					t.Fatalf("PUT %s %s: %d %s", path, body, code, got)
+				}
+			}
+			put("/api/settings/all", `{"sendFiles":true}`)
+			put("/api/settings/all", `{"receiveFiles":true}`)
+			if s := settingsOf(t, p); !s.SendFiles || !s.ReceiveFiles {
+				t.Fatalf("after All repos turned files on: %+v", s)
+			}
+			// The repo's own choices, files off among them.
+			put("/api/settings", `{"wake":{"when":"within"},"sessionWake":{"quiet-otter":{"when":"never"}},"busy":"whole","mode":"dnd","filesSet":["sendFiles","receiveFiles"]}`)
+			a.stop()
+
+			b, err := os.ReadFile(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spoiled := tc.spoil(t, b)
+			if err := os.WriteFile(settings, spoiled, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if b, err = os.ReadFile(record); err != nil {
+				t.Fatal(err)
+			}
+			// Write 3 is a newer release's.
+			b = withField(t, b, "seq", `3`)
+			b = withField(t, b, "settings", `{"wake":{"when":"someday"},"sendFiles":true,"receiveFiles":true}`)
+			b = withField(t, b, "set", `{"sendFiles":1,"receiveFiles":2,"wake":3}`)
+			if err := os.WriteFile(record, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, when := range []string{"a start", "another start"} {
+				a.start()
+				p = a.page()
+				if s := settingsOf(t, p); s.SendFiles || s.ReceiveFiles {
+					t.Errorf("after %s: sending %v, receiving %v; want both off", when, s.SendFiles, s.ReceiveFiles)
+				}
+				if got, err := os.ReadFile(settings); err != nil || string(got) != string(spoiled) {
+					t.Errorf("after %s, settings.json is %q (%v), want it as it was: %q", when, got, err, spoiled)
+				}
+				if when == "a start" {
+					a.stop()
+				}
+			}
+
+			put("/api/settings/all", `{"busy":"whole"}`)
+			if s := settingsOf(t, p); s.Busy != web.BusyWhole || s.SendFiles || s.ReceiveFiles {
+				t.Errorf("after a later change to busy: %+v, want it taken and files still off", s)
+			}
+			a.restart()
+			p = a.page()
+			if s := settingsOf(t, p); s.Busy != web.BusyWhole || s.SendFiles || s.ReceiveFiles {
+				t.Errorf("after a restart with the saved file: %+v, want busy whole and files still off", s)
+			}
+
+			a.stop()
+			if err := os.Remove(settings); err != nil {
+				t.Fatal(err)
+			}
+			a.start()
+			p = a.page()
+			if s := settingsOf(t, p); s.Busy != web.BusyWhole || !s.SendFiles || !s.ReceiveFiles {
+				t.Errorf("with no settings.json: %+v, want everything in the record", s)
+			}
+		})
+	}
+}
+
+// With no record at the start either, the first change on All repos is a later one, and is taken.
+func TestAllReposFirstChangeAfterASettingsFileItCannotUse(t *testing.T) {
+	t.Parallel()
+	const unusable = `{"wake":{"when":"someday"},"busy":"whole"}`
+	a := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = t.TempDir(), true })
+	settings := filepath.Join(a.gitDir, brand.StateDir, "settings.json")
+	a.stop()
+	if err := os.WriteFile(settings, []byte(unusable), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.start()
+	p := a.page()
+	if got, err := os.ReadFile(settings); err != nil || string(got) != unusable {
+		t.Errorf("after a start, settings.json is %q (%v), want it as it was", got, err)
+	}
+	if code, body := p.call("PUT", "/api/settings/all", p.token, `{"sendFiles":true}`); code != http.StatusOK {
+		t.Fatalf("PUT /api/settings/all: %d %s", code, body)
+	}
+	if s := settingsOf(t, p); !s.SendFiles || s.ReceiveFiles {
+		t.Errorf("after the first change: sending %v, receiving %v; want sending alone on", s.SendFiles, s.ReceiveFiles)
+	}
+}
+
+// withField is the JSON object b with the field name set to value.
+func withField(t *testing.T, b []byte, name, value string) []byte {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
+	m[name] = json.RawMessage(value)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // All repos holds a person's own settings, never a repo's policy (Tyler, 2026-11-28). With files

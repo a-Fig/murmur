@@ -512,6 +512,7 @@ type pageSettings struct {
 	// releases what arrived since (mode.go), across restarts too.
 	Away time.Time `json:"away,omitzero"`
 	// AllID and AllSeq are the newest write of the settings for all repos taken in (allrepos.go).
+	// AllSeq is allUnknown when that isn't known.
 	AllID  string `json:"allID,omitempty"`
 	AllSeq int64  `json:"allSeq,omitempty"`
 }
@@ -538,11 +539,14 @@ func (p pageSettings) view() web.Settings {
 
 func (d *Daemon) settingsPath() string { return filepath.Join(d.dir, "settings.json") }
 
-// loadSettings reads settings.json, or takes the defaults if there is none or it holds something
-// the page wouldn't have saved. The file is left alone then: the next save replaces it.
-func (d *Daemon) loadSettings() {
+// loadSettings reads settings.json, or takes the defaults if there is none, it can't be read, or it
+// holds something the page wouldn't have saved. The file is left alone then: the next save replaces
+// it.
+func (d *Daemon) loadSettings() { d.useSettings(os.ReadFile(d.settingsPath())) }
+
+// useSettings is loadSettings, given what reading the file gave.
+func (d *Daemon) useSettings(b []byte, err error) {
 	d.settings = defaultSettings()
-	b, err := os.ReadFile(d.settingsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
@@ -554,6 +558,7 @@ func (d *Daemon) loadSettings() {
 	}
 	if err != nil {
 		d.log.Printf("settings.json isn't usable, so the defaults stand: %v", err)
+		d.settings.AllSeq = allUnknown
 		return
 	}
 	d.settings = read

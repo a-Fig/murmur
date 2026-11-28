@@ -814,7 +814,8 @@ function deviceSettings() {
   return sections;
 }
 
-// Files are off both ways until the person turns them on, per repo (#765, Tyler, 2026-11-16).
+// Files are off both ways until the person turns them on (#765, Tyler, 2026-11-16), in a repo or,
+// with All repos, in every repo and those joined later (#816).
 // Each way, a main setting for the person and their agents, and once it is on, one that keeps it
 // from the agents (Tyler, 2026-11-16). save(prop, value) saves one switch. A switch that is
 // neither on nor off (All repos, not set there) has neither pressed.

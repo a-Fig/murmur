@@ -13,10 +13,11 @@ attaches, pastes or drops files, and sees the ones a message carries ([below](#o
 Tyler, 2026-11-16 (#765): files have to be turned on, each way, in Settings, and can then be
 kept from the agents, so a person can send and see files on the page while their agents don't.
 Each device has, for each repo, a main switch each way, **Send files** and **Receive files**
-(`sendFiles`, `receiveFiles`), off until the person turns it on, for anyone who used files on a
-nightly too. Once one is on, a second under it, **Agents too**, says whether it is the agents'
-as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`). All are kept in
-`settings.json` with the page's other settings.
+(`sendFiles`, `receiveFiles`), off until the person turns it on, there or for every repo in
+**All repos**, which also sets it in repos joined later (#816, [page](page.md)). That goes for
+anyone who used files on a nightly too. Once one is on, a second under it, **Agents too**, says
+whether it is the agents' as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`).
+All are kept in `settings.json` with the page's other settings.
 
 The mesh owner's **Allow files** policy defaults to On. Off stops file sends and downloads
 for the repo, including fetches already under way. Text still arrives. Older daemons may

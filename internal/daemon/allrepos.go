@@ -40,17 +40,30 @@ func (d *Daemon) allReposLoop(ctx context.Context) {
 	}
 }
 
+// allUnknown is AllSeq when settings.json couldn't be used (loadSettings), so which write it last
+// took isn't known. Taken as none, every write would be taken again at the start and saved over the
+// file: files the person had turned off in this repo came back on, and their other choices were
+// lost (Opus's review of 8dd57383). The next read of the record notes the write it is at instead,
+// in memory alone, and takes only later ones. A save before that read keeps allUnknown in the file,
+// so a restart does the same.
+const allUnknown = -1
+
 // takeAllRepos copies into this clone's settings what the record set since the write they last
 // took, and saves them.
 func (d *Daemon) takeAllRepos() error {
 	rec, err := web.ReadAllRepos(d.allReposPath())
-	if err != nil || rec.ID == "" {
+	if err != nil {
 		return err
 	}
 	d.setMu.Lock()
 	defer d.setMu.Unlock()
 	cur := d.settings
-	if rec.ID == cur.AllID && rec.Seq <= cur.AllSeq {
+	if cur.AllSeq == allUnknown {
+		// With no record yet, its first write is a later one.
+		d.settings.AllID, d.settings.AllSeq = rec.ID, rec.Seq
+		return nil
+	}
+	if rec.ID == "" || rec.ID == cur.AllID && rec.Seq <= cur.AllSeq {
 		return nil
 	}
 	set := cur.view()
