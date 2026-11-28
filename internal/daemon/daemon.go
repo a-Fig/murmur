@@ -969,6 +969,10 @@ type inMsg struct {
 	// Released is when do-not-disturb came off the session, for a message queued through it:
 	// how old it is, for whether it may still go in as a turn, counts from then (see pushable).
 	Released time.Time `json:"released,omitzero"`
+	// FilesDone says the message's files aren't fetched for it again (fetchKeptLocked): it was
+	// queued with Receive files letting them in, or a fetch of them has ended. Saved, so that a
+	// fetch that failed, or files deleted to stay under FilesHeld, isn't repeated at every start.
+	FilesDone bool `json:"filesDone,omitempty"`
 }
 
 // state is what survives a restart, in state.json.

@@ -340,7 +340,7 @@ func files(m proto.MessageView) string {
 	}
 	for _, f := range m.Files {
 		if f.Fetching {
-			fmt.Fprintf(&b, "- %s (%s): on its way, there once its fetch ends.\n", f.Path, proto.Size(f.Size))
+			fmt.Fprintf(&b, "- %s (%s): on its way; it will be there if its fetch succeeds.\n", f.Path, proto.Size(f.Size))
 			continue
 		}
 		if f.Path == "" {

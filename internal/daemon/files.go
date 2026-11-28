@@ -1235,7 +1235,10 @@ func (d *Daemon) holdForFilesLocked(id string, e bus.Event) bool {
 // kept them, now that it lets them in (#1316). Such a message was queued at once, with no fetch,
 // and would list its files with no path for good. It stays in the inbox as it is: only its files
 // are fetched, for no session in particular, and its view says they are on their way meanwhile.
-// Caller holds mu.
+//
+// Each message's files are fetched this way once (FilesDone). One older than FileKeep is left
+// alone, as its files are gone from the remote by then: each such fetch could hold up the rest for
+// minutes (Opus review). Caller holds mu.
 func (d *Daemon) fetchKeptLocked() {
 	added := false
 	for id, box := range d.st.Inbox {
@@ -1244,6 +1247,9 @@ func (d *Daemon) fetchKeptLocked() {
 		}
 		for _, m := range box {
 			e := m.Event
+			if m.FilesDone || time.Since(e.At) > d.opt.FileKeep || time.Since(m.Arrived) > d.opt.FileKeep {
+				continue
+			}
 			if len(e.Files) == 0 || d.refuses(&d.agentRecv, e) || d.st.FilesWait[e.ID] != nil || d.filesHere(e) {
 				continue
 			}
@@ -1264,21 +1270,29 @@ func (d *Daemon) kickFiles() {
 	}
 }
 
-// nextFileWaitLocked is the message that has waited longest for its files. Caller holds mu.
+// nextFileWaitLocked is the message whose files are fetched next: the one that has waited longest,
+// of those a session waits for, and only then of those already in an inbox (fetchKeptLocked).
+// Caller holds mu.
 func (d *Daemon) nextFileWaitLocked() (bus.Event, bool) {
 	ids := sortedKeys(d.st.FilesWait)
 	if len(ids) == 0 {
 		return bus.Event{}, false
 	}
+	kept := func(id string) int {
+		if len(d.st.FilesWait[id].For) == 0 {
+			return 1
+		}
+		return 0
+	}
 	first := slices.MinFunc(ids, func(a, b string) int {
-		return cmp.Or(d.st.FilesWait[a].Since.Compare(d.st.FilesWait[b].Since), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(kept(a), kept(b)), d.st.FilesWait[a].Since.Compare(d.st.FilesWait[b].Since), cmp.Compare(a, b))
 	})
 	return d.st.FilesWait[first].Event, true
 }
 
-// fileLoop fetches the files of the messages that wait for them, one message at a time in the
-// order they came, and deletes what is past FileKeep. Messages go first: a prune is a push for each
-// ref past its time, and a session shouldn't wait for those.
+// fileLoop fetches the files of the messages that wait for them, one message at a time
+// (nextFileWaitLocked), and deletes what is past FileKeep. Messages go first: a prune is a push for
+// each ref past its time, and a session shouldn't wait for those.
 func (d *Daemon) fileLoop(ctx context.Context) {
 	prune := time.NewTicker(d.opt.FilePrune)
 	defer prune.Stop()
@@ -1302,7 +1316,7 @@ func (d *Daemon) fileLoop(ctx context.Context) {
 				d.log.Printf("message %s is queued without its files: %v", e.ID, err)
 			}
 			d.mu.Lock()
-			d.filesFetchedLocked(e.ID)
+			d.filesFetchedLocked(e.ID, err)
 			d.mu.Unlock()
 		}
 		// The first time round, and when the device is out of invisible with a prune owed.
@@ -1325,9 +1339,10 @@ func (d *Daemon) fileLoop(ctx context.Context) {
 // couldn't be reached, or the time ran out.
 var errFetchLater = errors.New("the files couldn't be fetched just now")
 
-// filesFetchedLocked queues the message with event ID id, whose files' fetch has ended, for the
-// sessions it waited for. Caller holds mu.
-func (d *Daemon) filesFetchedLocked(id string) {
+// filesFetchedLocked queues the message with event ID id, whose files' fetch has ended with err, for
+// the sessions it waited for. Its files aren't fetched again, however the fetch ended, unless the
+// switch going off ended it. Caller holds mu.
+func (d *Daemon) filesFetchedLocked(id string, err error) {
 	w := d.st.FilesWait[id]
 	if w == nil {
 		return
@@ -1338,7 +1353,18 @@ func (d *Daemon) filesFetchedLocked(id string) {
 			d.queueInboxLocked(to, w.Event)
 		}
 	}
+	off := errors.Is(err, errReceiveOff)
+	for _, box := range d.st.Inbox {
+		for _, m := range box {
+			if m.Event.ID == id && m.Event.FilesAt == w.Event.FilesAt {
+				m.FilesDone = !off
+			}
+		}
+	}
 	d.saveLocked()
+	if off {
+		d.fetchKeptLocked() // the switch may be on again, and have skipped this as still waiting
+	}
 }
 
 // filesRecipientLocked is where message e, which waited for its files for session id, goes now:

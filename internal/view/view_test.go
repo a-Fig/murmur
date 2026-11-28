@@ -465,7 +465,7 @@ func TestAFileOnItsWayIsNotOneThatCouldntBeFetched(t *testing.T) {
 		{Name: "here.log", Size: 5, Path: "/g/murmur/files/x/here.log"},
 	}}
 	want := "Files, saved on this machine:\n" +
-		"- /g/murmur/files/x/build.log (7 bytes): on its way, there once its fetch ends.\n" +
+		"- /g/murmur/files/x/build.log (7 bytes): on its way; it will be there if its fetch succeeds.\n" +
 		"- old.log (9 bytes): not here. It couldn't be fetched, or was sent more than a week ago.\n" +
 		"- /g/murmur/files/x/here.log (5 bytes)\n"
 	if got := files(m); got != want {
