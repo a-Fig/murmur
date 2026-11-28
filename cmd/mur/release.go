@@ -32,8 +32,9 @@ type releaseWatch struct {
 	installErr string
 	// envOff says MURMUR_NO_UPDATE is set for this daemon, which Update now doesn't override.
 	envOff bool
-	// stopped says this daemon's updater has returned (a binary it can't replace, a build from
-	// source), so nothing it is asked for happens until the daemon restarts. It is set under mu.
+	// stopped says this daemon's updater has returned (a build from source) or only watches (a
+	// binary it can't replace), so nothing it is asked for happens until the daemon restarts. It
+	// is set under mu.
 	stopped atomic.Bool
 }
 
@@ -54,6 +55,9 @@ func (w *releaseWatch) report(s update.Status) {
 	}
 	if s.Installed {
 		w.installing, w.installErr = false, ""
+	}
+	if s.Stopped {
+		w.stopLocked() // after the answer above, whose error says why
 	}
 }
 
@@ -79,6 +83,12 @@ var errUpdaterStopped = errors.New("this daemon's updater has stopped; restart t
 func (w *releaseWatch) stop() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.stopLocked()
+}
+
+// stopLocked is stop, also for an updater that says it can't replace its binary and only watches
+// for another in its place (update.Status.Stopped). Caller holds mu.
+func (w *releaseWatch) stopLocked() {
 	w.stopped.Store(true)
 	if w.installing {
 		w.installing, w.installErr = false, errUpdaterStopped.Error()

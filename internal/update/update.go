@@ -74,6 +74,10 @@ type Status struct {
 	Asked bool
 	// Error is why a check Install asked for failed, in words to show to the person who asked.
 	Error string
+	// Stopped says this updater installs nothing more until the daemon restarts, as it can't
+	// replace its binary. Run goes on watching for one an installer puts in place, so its return
+	// doesn't say so.
+	Stopped bool
 }
 
 // After says release version a comes after b. Development builds ("-dev") never do.
@@ -171,7 +175,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 			continue
 		case want := <-o.Install:
 			if stopped != nil {
-				report(Status{Failed: true, Asked: true, Error: stopped.Error()})
+				report(Status{Failed: true, Asked: true, Error: stopped.Error(), Stopped: true})
 				continue
 			}
 			asked = want
@@ -255,7 +259,10 @@ func Run(ctx context.Context, o Options, restart func()) {
 			other := errors.Is(err, errNotAsked)
 			turnedOff := errors.Is(err, errTurnedOff)
 			off = off || turnedOff
-			s := Status{Latest: latest, Off: off, Failed: err != nil && !other && !turnedOff, Asked: now}
+			if errors.Is(err, os.ErrPermission) || errors.Is(err, errNoLink) {
+				stopped = err
+			}
+			s := Status{Latest: latest, Off: off, Failed: err != nil && !other && !turnedOff, Asked: now, Stopped: stopped != nil}
 			if err != nil && now {
 				s.Error = err.Error()
 			}
@@ -266,12 +273,10 @@ func Run(ctx context.Context, o Options, restart func()) {
 			}
 			if errors.Is(err, os.ErrPermission) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
-				stopped = err
 				continue // no timer: it checks no more, and watches
 			}
-			if errors.Is(err, errNoLink) {
+			if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
-				stopped = err
 				continue
 			}
 		}
