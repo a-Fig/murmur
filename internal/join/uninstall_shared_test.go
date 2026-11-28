@@ -253,6 +253,20 @@ func TestUninstallKeepsACloneThatJoinsMeanwhile(t *testing.T) {
 			t.Errorf("an hour later: %+v, %v; the folder is still there: %v", r, err, exists(dir))
 		}
 	})
+	t.Run("as it is listed", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, ".clone-123"), "{}")
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 {
+			t.Fatal(entries, err)
+		}
+		if err := os.Rename(filepath.Join(dir, ".clone-123"), filepath.Join(dir, "0123456789abcdef.json")); err != nil {
+			t.Fatal(err)
+		}
+		if !onRecord(entries[0]) {
+			t.Error("a clone's file put in place since it was listed isn't counted")
+		}
+	})
 	for _, c := range []struct {
 		lock string
 		stay []string

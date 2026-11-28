@@ -374,7 +374,8 @@ func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error)
 
 // onRecord says a file in the record's folder is a clone's, or one that is being written: deleting
 // that would fail the write, and leave a clone that is joining off the record. One older than a
-// minute was left by a write that didn't finish.
+// minute was left by a write that didn't finish. One gone since it was listed may be in place now,
+// under a name the listing doesn't have.
 func onRecord(en os.DirEntry) bool {
 	if !en.Type().IsRegular() {
 		return false
@@ -383,7 +384,7 @@ func onRecord(en os.DirEntry) bool {
 		return clones.IsCloneFile(en.Name())
 	}
 	fi, err := en.Info()
-	return err == nil && time.Since(fi.ModTime()) < time.Minute
+	return err != nil || time.Since(fi.ModTime()) < time.Minute
 }
 
 // countClones is how many clones are on the record now.
