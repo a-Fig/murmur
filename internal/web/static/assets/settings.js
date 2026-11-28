@@ -901,21 +901,21 @@ function allReposSettings() {
     settingsSection(
       "all-files",
       "Files",
-      null,
+      "A repo's owner can turn files off there.",
       filesRows(
         save,
         "all-send-files",
         "Send files",
         all.sendFiles,
-        "You can attach files in every repo.",
+        "You can attach files in every repo that allows them.",
         all.sendFiles === false ? "No files go out from any repo." : ALL_UNSET,
         "sendFiles",
         all.agentsSendOff,
-        all.agentsSendOff === false ? "Your agents can send files too." : ALL_UNSET,
+        all.agentsSendOff === false ? "So can your agents." : ALL_UNSET,
         all.agentsSendOff ? "Only you send files." : ALL_UNSET,
         "agentsSendOff",
-        ["Send no files from any repo on this device", "Let you attach files in every repo on this device"],
-        ["Agents may not send files from any repo", "Agents may send files, only from their repo or the temp folder"],
+        ["Send no files from any repo on this device", "Let you attach files in every repo that allows them"],
+        ["Agents may not send files from any repo", "Where the repo allows files, agents may send them, only from their repo or the temp folder"],
         true,
       ),
       filesRows(
@@ -923,15 +923,15 @@ function allReposSettings() {
         "all-receive-files",
         "Receive files",
         all.receiveFiles,
-        "Files sent here are downloaded into each repo's .git folder.",
+        "Files sent here are downloaded, in every repo that allows them.",
         all.receiveFiles === false ? "Messages arrive without their files." : ALL_UNSET,
         "receiveFiles",
         all.agentsReceiveOff,
-        all.agentsReceiveOff === false ? "Your agents get the files sent to them too." : ALL_UNSET,
+        all.agentsReceiveOff === false ? "So are files sent to your agents." : ALL_UNSET,
         all.agentsReceiveOff ? "Only you get files." : ALL_UNSET,
         "agentsReceiveOff",
-        ["Download no files in any repo; senders are told", "Download files sent here in every repo"],
-        ["Only you receive files; agents get messages without them", "Agents receive files sent to them as well"],
+        ["Download no files in any repo; senders are told", "Download files sent here into the repo's .git folder, in every repo that allows them"],
+        ["Only you receive files; agents get messages without them", "Where the repo allows files, agents receive those sent to them as well"],
         true,
       ),
     ),
@@ -945,7 +945,7 @@ function allReposSettings() {
 // switches between repos, each with settings of its own.
 function settingsScope(tab) {
   if (!ui.state) return null;
-  if (tab === "all") return h("p", { class: "settings-scope" }, "For every repo on this device, and repos you join later. Pick a choice again to undo a repo's own change.");
+  if (tab === "all") return h("p", { class: "settings-scope" }, "Your settings for every repo on this device, and repos you join later. Pick a choice again to undo changes you made in one repo.");
   const showDevice = tab === "device";
   const self = (ui.state.devices || []).find((d) => d.self);
   return h(

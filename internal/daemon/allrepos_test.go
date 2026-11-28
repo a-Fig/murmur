@@ -5,9 +5,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-Fig/murmur/internal/clones"
+	"github.com/a-Fig/murmur/internal/proto"
+	"github.com/a-Fig/murmur/internal/setup"
 	"github.com/a-Fig/murmur/internal/web"
 )
 
@@ -123,5 +127,113 @@ func TestAllReposSettingsFromANewerRelease(t *testing.T) {
 	if err != nil || r.ID != "x" || r.Seq != 5 || r.Settings.Wake == nil || r.Settings.Wake.When != web.WakeNever ||
 		r.Settings.SendFiles == nil || !*r.Settings.SendFiles || r.Settings.Busy != nil || r.Settings.ReceiveFiles != nil {
 		t.Errorf("the record after a save: %+v %v, want the same one at its fifth write, with wake and sending", r, err)
+	}
+}
+
+// All repos holds a person's own settings, never a repo's policy (Tyler, 2026-11-28). With files
+// off by the mesh owner's policy, turning them on there changes no policy and lets no file through
+// either way, for the owner or a teammate. Once the owner allows files, the choices take effect.
+func TestAllReposSettingsDoNotOverrideTheOwnersPolicy(t *testing.T) {
+	remote := newRemote(t)
+	clone := filepath.Join(t.TempDir(), "owner")
+	git(t, filepath.Dir(clone), "clone", "-q", remote, clone)
+	if _, err := setup.RefsOnly(t.Context(), clone); err != nil {
+		t.Fatal(err)
+	}
+	// Two machines: each has a clones directory of its own.
+	a := &device{t: t, gitDir: filepath.Join(clone, ".git"), stale: testStale, poll: 100 * time.Millisecond, clones: t.TempDir()}
+	a.start()
+	b := newDeviceWith(t, remote, func(d *device) { d.clones = t.TempDir() })
+	pa, pb := a.page(), b.page()
+	pa.choose("ada-lovelace")
+	pb.choose("grace-hopper")
+	a.session("aaaaaa", "")
+	b.session("bbbbbb", "")
+
+	const refused = "mesh owner has turned off file transfers"
+	file := writeFile(t, "notes.txt", []byte("run notes"))
+	ways := []struct {
+		name, session, to string
+		from              *device
+		page, reader      *page
+	}{
+		{"from the owner", "aaaaaa", "grace-hopper", a, pa, pb},
+		{"to the owner", "bbbbbb", "ada-lovelace", b, pb, pa},
+	}
+	// send sends the file each way and waits for its message, with the file, on the other page.
+	send := func(when string) []web.Message {
+		t.Helper()
+		got := make([]web.Message, len(ways))
+		for i, w := range ways {
+			subject := "notes " + w.name + " " + when
+			var r proto.Response
+			eventually(t, subject+" to be sent", func() bool {
+				r = w.from.do(proto.Request{Op: proto.OpSend, Session: w.session, To: w.to, Subject: subject, Files: []string{file}})
+				return r.Error == ""
+			})
+			eventually(t, subject+" to arrive with its file", func() (ok bool) {
+				got[i], ok = w.reader.messageWith(subject)
+				return ok && len(got[i].Files) == 1
+			})
+		}
+		return got
+	}
+	before := send("before the policy")
+
+	// Each turns its files off here, so the choices that count later are All repos's.
+	for _, p := range []*page{pa, pb} {
+		if code, body := p.call("PUT", "/api/settings", p.token,
+			`{"wake":{"when":"within"},"set":[],"filesSet":["sendFiles","receiveFiles"]}`); code != http.StatusOK {
+			t.Fatalf("turning files off here: %d %s", code, body)
+		}
+	}
+	if code, body := pa.call("PATCH", "/api/repo-policy", pa.token, `{"allowFiles":false}`); code != http.StatusNoContent {
+		t.Fatalf("the owner turning files off: %d %s", code, body)
+	}
+	type policy struct {
+		owner, mode        string
+		filesOff, rotating bool
+	}
+	policyOf := func(p *page) policy {
+		st := p.state()
+		return policy{st.MeshOwner, st.EncryptionMode, st.RepoFilesOff, st.AutoRotate}
+	}
+	eventually(t, "both to have the owner's policy", func() bool {
+		return policyOf(pa).filesOff && policyOf(pa) == policyOf(pb)
+	})
+	want := policyOf(pa)
+
+	for _, w := range ways {
+		if code, body := w.page.call("PUT", "/api/settings/all", w.page.token, `{"sendFiles":true,"receiveFiles":true}`); code != http.StatusOK {
+			t.Fatalf("PUT /api/settings/all: %d %s", code, body)
+		}
+		if st := w.page.state(); !st.SendFiles || !st.ReceiveFiles {
+			t.Errorf("%s: sending %v, receiving %v; want All repos's choices kept under the policy", w.name, st.SendFiles, st.ReceiveFiles)
+		}
+	}
+	for i, w := range ways {
+		if got := policyOf(w.page); got != want {
+			t.Errorf("%s: the policy is %+v after All repos, want it unchanged: %+v", w.name, got, want)
+		}
+		if r := w.from.do(proto.Request{Op: proto.OpSend, Session: w.session, To: w.to, Subject: "notes", Files: []string{file}}); !strings.Contains(r.Error, refused) {
+			t.Errorf("%s, an agent's file: %+v, want it refused by the policy", w.name, r)
+		}
+		if code, body := w.page.sendFiles(w.to, "notes", web.Upload{Name: "notes.txt", Data: []byte("run notes")}); code == http.StatusOK || !strings.Contains(body, refused) {
+			t.Errorf("%s, a person's file: %d %s, want it refused by the policy", w.name, code, body)
+		}
+		if code, body := w.reader.call("GET", "/api/file?id="+before[i].ID+"&i=0", w.reader.token, ""); code != http.StatusNotFound {
+			t.Errorf("%s, a file already sent: %d %s, want it not given under the policy", w.name, code, body)
+		}
+	}
+
+	if code, body := pa.call("PATCH", "/api/repo-policy", pa.token, `{"allowFiles":true}`); code != http.StatusNoContent {
+		t.Fatalf("the owner allowing files: %d %s", code, body)
+	}
+	eventually(t, "both to have the new policy", func() bool { return !policyOf(pa).filesOff && !policyOf(pb).filesOff })
+	for i, m := range send("after the policy") {
+		w := ways[i]
+		if code, body := w.reader.call("GET", "/api/file?id="+m.ID+"&i=0", w.reader.token, ""); code != http.StatusOK || body != "run notes" {
+			t.Errorf("%s, with files allowed and on in All repos: %d %q, want the file", w.name, code, body)
+		}
 	}
 }
