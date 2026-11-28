@@ -14,6 +14,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/termtext"
 )
 
 // FallbackBranch is where init pushes its commit when the server refuses it on the default branch,
@@ -34,7 +35,8 @@ type Pushed struct {
 	Changed        []string // what the commit changes, one line per file
 	// Fallback is set when the server refused the commit on the default branch, with git's reason
 	// in Refused: the commit went to FallbackBranch instead, unless Pending says that branch already
-	// had the section from an earlier run. PullURL opens a pull request from it on GitHub.
+	// had the section from an earlier run. PullURL opens a pull request from it: GitHub's, or the
+	// page the remote offered as the push made the branch (hostLink), "" if neither.
 	Fallback, Refused, PullURL string
 	Pending                    bool
 	// Checkout says what became of the checkout init ran in: FastForwarded to the commit, or left
@@ -122,8 +124,20 @@ func Push(ctx context.Context, dir string) (Pushed, error) {
 }
 
 // defaultBranch is the branch the remote's HEAD points at, or, if the remote doesn't say, the one
-// this clone's refs/remotes/<remote>/HEAD points at (which git clone sets).
+// this clone's refs/remotes/<remote>/HEAD points at (which git clone sets). The remote chooses the
+// name, and init prints it: git allows a bidi override or a C1 control such as U+009B (CSI) in one,
+// so a name a terminal would act on is refused rather than printed (#1332). Cleaning it instead
+// would name, and push to, a branch the remote doesn't have.
 func defaultBranch(ctx context.Context, g gitx.Git, remote string) (string, error) {
+	b, err := remoteDefault(ctx, g, remote)
+	if err == nil && termtext.Clean(b) != b {
+		return "", fmt.Errorf("%s's default branch, %q, has characters in its name that a terminal acts on; "+
+			"init doesn't push to it", remote, b)
+	}
+	return b, err
+}
+
+func remoteDefault(ctx context.Context, g gitx.Git, remote string) (string, error) {
 	out, err := g.Run(ctx, "", "ls-remote", "--symref", remote, "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("can't reach %s to find its default branch: %w", remote, err)
@@ -366,11 +380,46 @@ func fallback(ctx context.Context, g gitx.Git, repo *bus.Repo, p *Pushed) error 
 		return fmt.Errorf("%s refused the push to %s (%s), and %s already has a branch %s without the section; "+
 			"delete or rename that branch, then run init again", p.Remote, p.Branch, p.Refused, p.Remote, FallbackBranch)
 	}
-	if err := repo.Push(ctx, p.SHA, ref, bus.Lease, ""); err != nil {
+	var said strings.Builder
+	pusher := &bus.Repo{Git: repo.Git, Remote: repo.Remote}
+	pusher.Git.Stderr = &said
+	if err := pusher.Push(ctx, p.SHA, ref, bus.Lease, ""); err != nil {
 		return fmt.Errorf("%s refused the push to %s (%s), and the push to a new branch %s failed too: %w",
 			p.Remote, p.Branch, p.Refused, FallbackBranch, err)
 	}
+	if p.PullURL == "" {
+		p.PullURL = hostLink(said.String(), FallbackBranch)
+	}
 	return nil
+}
+
+// hostLink is the page the remote offered, in what it printed as a push made branch, for opening a
+// pull or merge request from it, "" if it offered none. GitHub, GitLab, Bitbucket and Gitea each
+// print one ("remote: To create a merge request for murmur-init, visit: ..."), and a remote that
+// isn't GitHub has no address init could build. Only an http or https address naming the branch,
+// of printable characters and with no user in it, is taken: the remote chooses the text, and it
+// goes to the terminal, where https://gitlab.com@evil.example/ would read as gitlab.com's.
+func hostLink(said, branch string) string {
+	for _, line := range strings.Split(said, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "remote:")
+		if !ok {
+			continue
+		}
+		for _, f := range strings.Fields(rest) {
+			if !strings.HasPrefix(f, "https://") && !strings.HasPrefix(f, "http://") ||
+				strings.IndexFunc(f, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+				continue
+			}
+			u, err := url.Parse(f)
+			if err != nil || u.Host == "" || u.User != nil {
+				continue
+			}
+			if unescaped, err := url.QueryUnescape(f); err == nil && strings.Contains(unescaped, branch) {
+				return f
+			}
+		}
+	}
+	return ""
 }
 
 // pullURL is the page that opens a pull request from head into base, when the remote is on GitHub;

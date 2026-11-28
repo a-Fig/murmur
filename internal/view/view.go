@@ -323,8 +323,11 @@ func files(m proto.MessageView) string {
 		if len(list) == 1 {
 			these = "this file"
 		}
-		return "Attached: " + strings.Join(list, ", ") + "\nYou can't receive " + these +
-			": receiving files is off in " + brand.Product + "'s settings.\n"
+		reason := "receiving files is off in " + brand.Product + "'s settings."
+		if m.RepoFilesOff {
+			reason = "the mesh owner has turned off file transfers for this repo."
+		}
+		return "Attached: " + strings.Join(list, ", ") + "\nYou can't receive " + these + ": " + reason + "\n"
 	}
 	if len(m.Files) == 0 {
 		return ""
@@ -790,6 +793,10 @@ func Lookup(r proto.Response) string {
 		b.WriteString("  OFFLINE: its T3 thread is settled, so it takes no messages until someone opens it again\n")
 	case d.Offline:
 		b.WriteString("  OFFLINE: it takes no messages (its T3 thread is settled, or another thread started it)\n")
+	case d.IdleInT3 && d.NoWake == "" && !tags.Has(d.Tags, tags.DoNotDisturb):
+		fmt.Fprintf(&b, "  idle in T3: T3 stopped its process %s, and a message wakes it\n", Ago(d.StoppedAt))
+	case d.IdleInT3:
+		fmt.Fprintf(&b, "  idle in T3: T3 stopped its process %s\n", Ago(d.StoppedAt))
 	case !d.Running && !d.StoppedAt.IsZero():
 		fmt.Fprintf(&b, "  NOT RUNNING: it stopped %s; a message to it waits in its inbox until it returns\n", Ago(d.StoppedAt))
 	case !d.Running:
@@ -891,6 +898,9 @@ func selfHookOff(devices []proto.Device) bool {
 // agent can check, as who leaves it out. Only this device knows whether a session sends them, so
 // another device's line says only whether it takes them.
 func lookupFiles(d *proto.SessionDetail) string {
+	if d.RepoFilesOff {
+		return "the mesh owner has turned off file transfers for this repo"
+	}
 	person := d.Agent == bus.AgentPerson
 	off := func(what string) string { // a person's switch is their own, and may never have been touched
 		if person {

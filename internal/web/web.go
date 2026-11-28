@@ -115,6 +115,7 @@ func NewWithGitHub(src Source, token string, prs LookupPRs, events LookupGitHub)
 	s.mux.HandleFunc("GET /api/activity", s.getActivity)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.putSettings)
+	s.mux.HandleFunc("PATCH /api/repo-policy", s.patchRepoPolicy)
 	s.mux.HandleFunc("GET /api/preferences", s.getPreferences)
 	s.mux.HandleFunc("POST /api/preferences", s.updatePreferences)
 	s.mux.HandleFunc("PATCH /api/preferences", s.updatePreferences)
@@ -131,6 +132,7 @@ func NewWithGitHub(src Source, token string, prs LookupPRs, events LookupGitHub)
 	s.mux.HandleFunc("POST /api/send", s.postSend)
 	s.mux.HandleFunc("GET /api/file", s.getFile)
 	s.mux.HandleFunc("POST /api/read", s.postRead)
+	s.mux.HandleFunc("POST /api/groups/leave", s.postLeaveGroup)
 	s.mux.HandleFunc("GET /api/repos", s.getRepos)
 	s.mux.HandleFunc("POST /api/repos/open", s.postOpenRepo)
 	s.mux.HandleFunc("GET /api/health", s.getHealth)
@@ -333,6 +335,31 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, saved)
 }
 
+func (s *Server) patchRepoPolicy(w http.ResponseWriter, r *http.Request) {
+	var change RepoPolicyChange
+	if err := readJSON(w, r, &change); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	named := 0
+	for _, set := range []bool{change.EncryptionMode != "", change.AllowFiles != nil, change.AutoRotate != nil} {
+		if set {
+			named++
+		}
+	}
+	if named != 1 {
+		writeError(w, http.StatusBadRequest, "choose one repo setting to change")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sourceTimeout)
+	defer cancel()
+	if err := s.src.SetRepoPolicy(ctx, change); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // CheckSettings says whether settings are ones the page may set. The API makes this check before
 // calling the source; a source that also reads settings from elsewhere, a file say, makes it too.
 func CheckSettings(set Settings) error {
@@ -440,7 +467,8 @@ func (s *Server) postTags(w http.ResponseWriter, r *http.Request) {
 }
 
 type accountRequest struct {
-	Name string `json:"name"`
+	Name string  `json:"name"`
+	Nick *string `json:"nick,omitempty"`
 }
 
 func (s *Server) putAccount(w http.ResponseWriter, r *http.Request) {
@@ -449,9 +477,14 @@ func (s *Server) putAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	var nick *string
+	if a.Nick != nil {
+		trimmed := strings.TrimSpace(*a.Nick)
+		nick = &trimmed
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), sendTimeout) // a name is claimed on the remote, as a message is sent there
 	defer cancel()
-	account, err := s.src.SetAccount(ctx, a.Name)
+	account, err := s.src.SetAccount(ctx, a.Name, nick)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -638,6 +671,27 @@ func (s *Server) postRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type leaveRequest struct {
+	Group string `json:"group"`
+}
+
+// postLeaveGroup takes the person out of a group chat (#1267).
+func (s *Server) postLeaveGroup(w http.ResponseWriter, r *http.Request) {
+	var req leaveRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sourceTimeout)
+	defer cancel()
+	account, err := s.src.LeaveGroup(ctx, req.Group)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, account)
 }
 
 // SplitText makes a person's message into what the bus carries: a subject of one line and a body.

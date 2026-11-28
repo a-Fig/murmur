@@ -24,6 +24,8 @@ type Source interface {
 	Settings(ctx context.Context) (Settings, error)
 	// SetSettings replaces them, saved so they outlast a restart, and returns them as saved.
 	SetSettings(ctx context.Context, s Settings) (Settings, error)
+	// SetRepoPolicy changes one setting in the mesh owner's signed policy.
+	SetRepoPolicy(ctx context.Context, change RepoPolicyChange) error
 	// Unmute undoes the mute by session by of session muted, both names.
 	Unmute(ctx context.Context, by, muted string) error
 	// SetTags is a human's change to the tags of the session at addr, its device/session: add, then
@@ -32,9 +34,11 @@ type Source interface {
 	// Restart restarts the daemon onto a newer binary that is installed and waiting
 	// (Version.Ready), without waiting for the page to close. It returns ErrNoUpdate if none is.
 	Restart(ctx context.Context) error
-	// SetAccount gives this device's person a name, or a new one, and returns the account. An
-	// error says why the name won't do, in words to show them.
-	SetAccount(ctx context.Context, name string) (Account, error)
+	// SetAccount gives this device's person a name, or a new one, and optionally sets this
+	// device's nickname when nick is non-nil ("" clears it, nil leaves any existing nickname as
+	// is), and returns the account. An error says why the name or nickname won't do, in words
+	// to show them.
+	SetAccount(ctx context.Context, name string, nick *string) (Account, error)
 	// SetNick gives this device a nickname (#190, #533), as `mur nickname` does, or with "" takes
 	// it off, and returns the account. An error says why the nickname won't do, in words to show.
 	SetNick(ctx context.Context, nick string) (Account, error)
@@ -51,8 +55,17 @@ type Source interface {
 	File(ctx context.Context, id string, index int) (name string, data []byte, err error)
 	// MarkRead takes these messages out of the person's unread.
 	MarkRead(ctx context.Context, ids []string) error
+	// LeaveGroup takes the person out of a group chat they wrote in (#1267), and returns the
+	// account. Sending to the group puts them back.
+	LeaveGroup(ctx context.Context, group string) (Account, error)
 	// Health is how this device is doing with the remote and its sessions (health.go).
 	Health(ctx context.Context) (Health, error)
+}
+
+type RepoPolicyChange struct {
+	EncryptionMode string `json:"encryptionMode,omitempty"`
+	AllowFiles     *bool  `json:"allowFiles,omitempty"`
+	AutoRotate     *bool  `json:"autoRotate,omitempty"`
 }
 
 // ErrNoUpdate is Restart's answer when no installed update is waiting.
@@ -64,14 +77,17 @@ type State struct {
 	Repo string `json:"repo,omitempty"`
 	// Slug is the repository's owner/name from its remote's address ("a-Fig/murmur"), which the page
 	// shows where it says which repo it is. Without an owner in the address it is Repo.
-	Slug      string   `json:"slug,omitempty"`
-	Device    string   `json:"device"` // this device's ID
-	Devices   []Device `json:"devices"`
-	Mutes     []Mute   `json:"mutes"`
-	Version   Version  `json:"version"`
-	Account   Account  `json:"account"`
-	MeshOwner string   `json:"meshOwner,omitempty"` // verified owner's device ID
-	OwnsMesh  bool     `json:"ownsMesh,omitempty"`
+	Slug           string   `json:"slug,omitempty"`
+	Device         string   `json:"device"` // this device's ID
+	Devices        []Device `json:"devices"`
+	Mutes          []Mute   `json:"mutes"`
+	Version        Version  `json:"version"`
+	Account        Account  `json:"account"`
+	MeshOwner      string   `json:"meshOwner,omitempty"` // verified owner's device ID
+	OwnsMesh       bool     `json:"ownsMesh,omitempty"`
+	EncryptionMode string   `json:"encryptionMode,omitempty"`
+	RepoFilesOff   bool     `json:"repoFilesOff,omitempty"`
+	AutoRotate     bool     `json:"autoRotate,omitempty"` // the owner's automatic team key rotation
 	// Receipts is, for each of the person's recent messages, by its ID, how far it got with each of
 	// its recipients (#26). It changes after the message is sent, so it rides on the state, which
 	// the page asks for every few seconds, and not on the message.
@@ -120,6 +136,11 @@ type Version struct {
 	// updates won't, since they are off here or the last attempt failed, and this daemon's updater
 	// is running to do it.
 	CanInstall bool `json:"canInstall,omitempty"`
+	// Install is the command that installs Latest by hand, for this OS (#1217), when this daemon's
+	// updater has stopped and the installers write the binary running here. Stuck is that binary's
+	// path when they don't: it is updated where it lives, or removed for the installer's.
+	Install string `json:"install,omitempty"`
+	Stuck   string `json:"stuck,omitempty"`
 	// Installing says a person asked for Latest to be installed and the daemon is at it.
 	Installing bool `json:"installing,omitempty"`
 	// InstallError is why the install a person last asked for failed, in words to show.
@@ -149,6 +170,26 @@ type Account struct {
 	// that loses a race, or that someone made while this device was away, is given up.
 	Color     int    `json:"color,omitempty"`
 	ColorLost string `json:"colorLost,omitempty"`
+	// Left is the group chats they have left (#1267): their posts there no longer make the chat
+	// theirs or them a member, until they write in it again.
+	Left []string `json:"left,omitempty"`
+	// Offers are names and device nicknames this person chose in other joined clones on this
+	// machine (#1277), most recently active first. Empty once they pick a name here.
+	Offers []AccountOffer `json:"offers,omitempty"`
+}
+
+// AccountOffer is a person name and device nickname chosen in another joined clone on this
+// machine (#1277), offered when the person hasn't named themselves in this repo yet. It is read
+// locally and sent nowhere until they accept.
+type AccountOffer struct {
+	Name string `json:"name"`
+	// Nick is the offered device nickname, or "" when that clone used the default or NickProblem is
+	// non-empty (so clients never submit an unusable nickname by accident).
+	Nick        string `json:"nick,omitempty"`
+	Repo        string `json:"repo"`                  // owner/name slug when known, or repo name
+	Taken       string `json:"taken,omitempty"`       // device whose person already holds Name here
+	Problem     string `json:"problem,omitempty"`     // any other reason Name can't be used here
+	NickProblem string `json:"nickProblem,omitempty"` // why the other clone's nickname can't be used here
 }
 
 // Person is a person on a device.

@@ -187,6 +187,9 @@ type Options struct {
 	// daemon adds its clone there as it starts, so a clone that joined before the record existed
 	// is on it too. Tests leave it unset.
 	Clones string
+	// Joined, if set, reports whether a clone on Clones is still in Murmur (join.Joined), so left
+	// clones aren't offered on the page (#1277). Nil means all recorded clones count.
+	Joined func(gitDir string) bool
 	// Repos, if set, lets the page list this machine's clones and switch to another's page (#348).
 	Repos web.Repos
 	// ThemePath is the user's theme file shared across clones.
@@ -640,7 +643,16 @@ type Daemon struct {
 	teamMu      sync.Mutex
 	rotationMu  sync.Mutex // one collaborator comparison and rotation at a time
 	teamKick    chan struct{}
+	rotateKick  chan struct{}   // wakes autoRotate when the owner or its AutoRotate setting changes
 	waitWarned  map[string]bool // logs already said to be waiting for the team key; under mu
+	// What the automatic check (auto_rotate.go) runs by, under mu: autoRev counts changes of owner,
+	// mode and AutoRotate, and autoCancel stops the collaborator lookup in flight. autoWaitVerify
+	// says a check was put off while the team history was being verified, and autoWaitKeys that one
+	// is waiting until this device holds every team key: each wait ends only by what it waits for.
+	autoRev        uint64
+	autoCancel     context.CancelFunc
+	autoWaitVerify bool
+	autoWaitKeys   bool
 	// syncSeq counts the syncs that got a listing, and teamReadSeq is the last of them that read the
 	// team ref up to what it listed. unknownAt is, for each log stopped at a record encrypted for a
 	// team key the team ref doesn't show, that record and the sync it was first met in
@@ -693,6 +705,7 @@ type Daemon struct {
 	// agents, and for its person on the page, each its own (Tyler, 2026-11-16).
 	agentSend, pageSend atomic.Bool
 	agentRecv, pageRecv fileSwitch
+	repoFiles           *fileSwitch // signed repo policy, independent of the device switches
 	// agentsSendOff and agentsReceiveOff are the settings that keep each from the agents, as saved,
 	// for the page's state: they stand while the main switch is off too (Sol's review of #769).
 	agentsSendOff, agentsReceiveOff atomic.Bool
@@ -748,6 +761,11 @@ type Daemon struct {
 	// written to it; presenceFetches counts those fetches (publishPresence).
 	presenceCopied  bool
 	presenceFetches uint64
+	// hasPerson caches d.st.Person != "" so State() skips reading peer clones once named (#1277);
+	// offerMu guards offerCache, which caches parsed state of other joined clones by (modTime, size).
+	hasPerson  atomic.Bool
+	offerMu    sync.Mutex
+	offerCache map[string]offerCacheEntry
 }
 
 type session struct {
@@ -1003,7 +1021,10 @@ type state struct {
 	ColorAt time.Time `json:"colorAt,omitzero"`
 	// ColorLostTo is what the device that took this one's picked colour is called, "" if none
 	// did since its person last picked.
-	ColorLostTo string            `json:"colorLostTo,omitempty"`
+	ColorLostTo string `json:"colorLostTo,omitempty"`
+	// Left is the group chats this device's person has left on the page (#1267), oldest first, at
+	// most maxLeft. Writing to one again takes it off.
+	Left        []string          `json:"left,omitempty"`
 	PersonSince time.Time         `json:"personSince,omitzero"`
 	People      map[string]string `json:"people,omitempty"`
 	// PersonClaims is every person's name in the names registry, to the address that claimed it
@@ -1141,6 +1162,10 @@ type state struct {
 	Epochs            []teamEpoch          `json:"epochs,omitempty"`
 	TeamGranted       map[string][]string  `json:"teamGranted,omitempty"`
 	GrantMark         map[string]time.Time `json:"grantMark,omitempty"`
+	// TeamPolicyV is the RepoPolicy fields TeamOwner was cached with (teamPolicyVersion). A daemon
+	// from before a field drops it, and this, when it saves, so the next one reads the team history
+	// again for the signed value instead of trusting a cache that lost it.
+	TeamPolicyV int `json:"teamPolicyV,omitempty"`
 	// Explained is, for each of this device's sessions, by its name as Tags is, the people whose
 	// first message to it said in full that they see only what the session sends (#345); their
 	// later messages end with the line an agent's do (see explained.go).
@@ -1491,7 +1516,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		threads: map[threadKey]t3db.State{}, threadRead: map[threadKey]time.Time{}, threadWarned: map[threadKey]bool{},
 		handedTo: map[threadKey][]handed{}, handing: map[handing]bool{}, quit: make(chan struct{}), msgIDs: map[string]bool{}, msgKeys: map[string]bool{}, idOwner: map[string]string{}, brackets: map[string]*bracket{},
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
-		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1),
+		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	device, signKey, boxKey, err := loadIdentity(dir, opt.Log, sealedLocally(ctx, gitx.Git{Dir: opt.GitDir}))
 	if err != nil {
@@ -1513,8 +1538,11 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	if err := d.loadState(); err != nil {
 		return nil, err
 	}
+	d.hasPerson.Store(d.st.Person != "")
 	d.pinSelfLocked() // nothing else runs yet
 	d.rereadTeamIfKeysLostLocked()
+	d.repoFiles = &fileSwitch{}
+	d.refreshRepoFilesLocked()
 	d.loadSettings()
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
@@ -1815,6 +1843,7 @@ func (d *Daemon) loadState() error {
 	}
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
+		d.st.TeamPolicyV = teamPolicyVersion
 		return nil
 	}
 	if err != nil {
@@ -1823,6 +1852,22 @@ func (d *Daemon) loadState() error {
 	if err := json.Unmarshal(b, &d.st); err != nil {
 		d.log.Printf("state.json unreadable, starting fresh: %v", err)
 		d.st = state{}
+	}
+	if d.st.TeamPolicyV < teamPolicyVersion {
+		// The policy was cached by a daemon that didn't know every field, and dropped what it didn't
+		// know: AutoRotate, say, after a downgrade and upgrade (Sol's review of #1289). The team
+		// history holds the signed policy, so it is read again from its root, as after an upgrade
+		// from before ownership, and writes wait for that read.
+		if d.st.TeamOwner != nil {
+			d.st.TeamOwnerChecked = false
+		}
+		d.st.TeamPolicyV = teamPolicyVersion
+	}
+	if d.st.TeamTip != "" && !d.st.TeamOwnerChecked && d.st.TeamReplayThrough == "" {
+		// The read from the root goes to the cached tip at least. With it named as the target, a
+		// sync reads it even while the remote has no team ref: without one, nothing did, and writes
+		// waited on "still verifying the team history" for good (Sol's re-review of #1289).
+		d.st.TeamReplayThrough = d.st.TeamTip
 	}
 	defer d.stopKilledLocked(written) // once the maps below are there
 	if d.st.Processed == nil {

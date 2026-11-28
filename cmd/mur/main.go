@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -36,6 +37,7 @@ import (
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/publicrepo"
 	"github.com/a-Fig/murmur/internal/setup"
+	"github.com/a-Fig/murmur/internal/termtext"
 	"github.com/a-Fig/murmur/internal/update"
 	"github.com/a-Fig/murmur/internal/web"
 )
@@ -59,9 +61,11 @@ Setup:
   mur join [--leave]            join Murmur in this repo, after the user agreed (an agent runs this); needs
                                 the ref mur init makes; the agent's session joins too, even one that
                                 started outside the repo; --leave undoes it
-  mur uninstall [--leave]       remove Murmur from this machine for you: its server, hooks and skills from
+  mur uninstall [--leave] [--owner-ok]
+                                remove Murmur from this machine for you: its server, hooks and skills from
                                 every agent, its daemons, its folder in your config directory; refuses
-                                while a repo here is joined, unless --leave leaves each first
+                                while a repo here is joined, unless --leave leaves each first, and while
+                                a clone here owns its mesh, unless --owner-ok
 
 For humans:
   mur ui [--no-open]            open the page in a browser, to see sessions and messages and to message
@@ -78,7 +82,7 @@ For humans:
                                 or prereleases and nightlies too; back goes back to the latest stable
                                 from a prerelease, until a newer release is out; alone, says what applies
   mur stop                      stop this clone's daemon
-  mur owner                     show the mesh owner
+  mur owner                     show the mesh owner; in the owning clone, transfer before you delete it
   mur owner transfer DEVICE     hand ownership to another device
   mur owner mode [team|private|off]
                                 show or change repo encryption. To turn it off, put --allow-plaintext
@@ -213,7 +217,9 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", brand.Command, err)
+		// An error can carry text a git remote or GitHub chose; none of it may act on the terminal
+		// (#1332).
+		fmt.Fprintf(os.Stderr, "%s: %s\n", brand.Command, termtext.Clean(err.Error()))
 		os.Exit(1)
 	}
 }
@@ -405,7 +411,7 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 		logger.Printf("couldn't find the shared theme file: %v", err)
 	}
 	err = run(ctx, daemon.Options{GitDir: *gitDir, Poll: *poll, Idle: *idle, PageListener: inherited,
-		Clones: record, Repos: repos, ThemePath: themePath,
+		Clones: record, Joined: join.Joined, Repos: repos, ThemePath: themePath,
 		Consent: func() bool { return join.Joined(*gitDir) }, Log: logger,
 		Update: func(ctx context.Context, restart func()) {
 			update.Run(ctx, update.Options{Version: version, GitDir: *gitDir, Log: logger, Running: running, Report: releases.report, Check: updates.check, Install: updates.install}, restart)
@@ -442,13 +448,23 @@ func noteNewer(ctx context.Context, w io.Writer) {
 		return
 	}
 	if latest := update.Newer(gitDir, version); latest != "" {
-		fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\nTo update by hand, run the install again:\n  %s\n", brand.Product, latest, installLine(latest))
+		fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\n", brand.Product, latest)
+		// The installer's line only where the installer would replace this binary, as the page
+		// gives it (#1217): elsewhere it would add a second copy beside this one.
+		_, fromInstaller := installerBinary()
+		if line := installLine(latest); line != "" && fromInstaller && !update.EnvOff(os.Getenv) {
+			fmt.Fprintf(w, "To update by hand, run the install again:\n  %s\n", line)
+		}
 	}
 }
 
 // installLine installs latest. A prerelease (seen on the prerelease channel) is pinned, since the
-// installers' default is the latest stable release, which is older.
+// installers' default is the latest stable release, which is older. What isn't a release version
+// (build metadata, a quote) gets no line, since it would land inside a command a person runs.
 func installLine(latest string) string {
+	if !releaseVersion.MatchString(latest) {
+		return ""
+	}
 	pin := strings.Contains(latest, "-")
 	if runtime.GOOS == "windows" {
 		if pin {
@@ -461,6 +477,8 @@ func installLine(latest string) string {
 	}
 	return "curl -fsSL " + brand.InstallSh + " | sh"
 }
+
+var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
 
 // redirectOutput sends this process's stdout and stderr to the file, appending. WMI gives a process
 // no handles, so a starter that uses it names the log file instead.
@@ -539,10 +557,10 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 		reportPublic(ctx, *dir, out)
 		return nil
 	case p.Pending:
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, p.Refused)
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, termtext.Clean(p.Refused))
 		fmt.Fprintf(out, "Its branch %s already has the section (%s) from an earlier init; nothing pushed.\n", p.Fallback, short)
 	case p.Fallback != "":
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, p.Refused)
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, termtext.Clean(p.Refused))
 		fmt.Fprintf(out, "Pushed %s to a new branch on %s, %s, instead:\n", short, p.Remote, p.Fallback)
 		list()
 	default:
@@ -553,7 +571,7 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	if p.Fallback != "" {
 		if p.PullURL != "" {
 			fmt.Fprintf(out, "\nThe repo can be joined now. Teammates' agents see the section once it is merged: open a pull\n"+
-				"request from it, for someone who may merge into %s: %s\n", p.Branch, p.PullURL)
+				"request (a merge request, on some hosts) from it, for someone who may merge into %s:\n  %s\n", p.Branch, p.PullURL)
 		} else {
 			fmt.Fprintf(out, "\nThe repo can be joined now. Teammates' agents see the section once %s is merged into %s;\n"+
 				"someone who may push to %s can merge it.\n", p.Fallback, p.Branch, p.Branch)
@@ -643,6 +661,7 @@ func runJoin(ctx context.Context, args []string, out io.Writer) error {
 	env.OutsideHome = *outside
 	env.Version = version
 	env.Progress = os.Stderr // a line while a step is slow, or a leave waits for the daemon; stdout is the report
+	env.OwnsMesh = daemon.OwnsMesh
 	do := join.Join
 	if *leave {
 		do = join.Leave
@@ -752,9 +771,10 @@ func runUninstall(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet(brand.Command+" uninstall", flag.ExitOnError)
 	leave := fs.Bool("leave", false, "leave every repo on this machine that is still joined, first")
 	outside := fs.Bool("outside-home", false, "change agent settings outside a home in the temporary folder, which uninstall otherwise leaves alone as a test's")
+	ownerOK := fs.Bool("owner-ok", false, "uninstall even where a clone owns its repo's mesh, which keeps ownership in that clone")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
-		return errors.New("uninstall takes no arguments, only --leave and --outside-home")
+		return errors.New("uninstall takes no arguments, only --leave, --owner-ok and --outside-home")
 	}
 	env, err := join.EnvFromProcess()
 	if err != nil {
@@ -764,6 +784,7 @@ func runUninstall(ctx context.Context, args []string, out io.Writer) error {
 	env.Version = version
 	env.Progress = os.Stderr // a line while a leave waits for a daemon; stdout is the report
 	env.RemoveApp = uninstallApp
+	env.OwnsMesh, env.OwnerOK = daemon.OwnsMesh, *ownerOK
 	report, err := join.Uninstall(ctx, env, *leave)
 	fmt.Fprint(out, report.String())
 	return err

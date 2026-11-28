@@ -121,6 +121,10 @@ const MaxPrompt = 4096
 // ProofProtocol is the first protocol whose daemon proves itself (Proof).
 const ProofProtocol = 12
 
+// FromProtocol is the first protocol whose daemon follows a Pi move (Hello.From, #1145). An older
+// one registers the moved server as a new session.
+const FromProtocol = 25
+
 // NotRegistered is the daemon's refusal of a request from a session it doesn't have live. It is
 // answered before the request does anything, so a shell command makes the request again after a
 // new hello (#953).
@@ -533,8 +537,9 @@ type SessionDetail struct {
 	// or "" where this device can't know. A person's are their own switches, an agent's its device's agents'.
 	// Another device's presence says whether it takes files, never whether it sends them, so
 	// SendsFiles is set for a session on this device alone.
-	SendsFiles string `json:"sendsFiles,omitempty"`
-	TakesFiles string `json:"takesFiles,omitempty"`
+	SendsFiles   string `json:"sendsFiles,omitempty"`
+	TakesFiles   string `json:"takesFiles,omitempty"`
+	RepoFilesOff bool   `json:"repoFilesOff,omitempty"`
 
 	Branch    string     `json:"branch,omitempty"`
 	Committed []string   `json:"committed,omitempty"` // branches it has committed to, most recent first
@@ -554,6 +559,10 @@ type SessionDetail struct {
 	DeviceSeen time.Time `json:"deviceSeen,omitzero"`
 	LastActive time.Time `json:"lastActive,omitzero"`
 	StoppedAt  time.Time `json:"stoppedAt,omitzero"` // a session of this device that has stopped
+	// IdleInT3 says a stopped session of this device is a T3 thread T3 stopped while it was idle:
+	// a message still wakes it through its route, unless NoWake or do not disturb says otherwise,
+	// as send says (#669, #1340).
+	IdleInT3 bool `json:"idleInT3,omitempty"`
 	// Offline says the session is off the mesh, and a message to it is refused: its T3 thread is
 	// settled, archived or deleted (#189), or another thread started it (#188). DelegateOf, for a
 	// session of this device that another thread started, names the session to message instead,
@@ -625,7 +634,8 @@ type MessageView struct {
 	// FilesKept is the files the message carries that the session doesn't get, because its user
 	// turned Receive files off for agents (#860): their names and sizes, never a Path. Files is
 	// empty then. The turn lists them, so the session can tell its user.
-	FilesKept []FileView `json:"filesKept,omitempty"`
+	FilesKept    []FileView `json:"filesKept,omitempty"`
+	RepoFilesOff bool       `json:"repoFilesOff,omitempty"` // the mesh owner's policy kept these files
 }
 
 // FileView is one file a message carries, as the session it is for is told of it: Path is where

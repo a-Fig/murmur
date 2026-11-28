@@ -43,6 +43,8 @@ func (d *Daemon) lookup(you string, req proto.Request) proto.Response {
 	det := d.detailLocked(addr, you, limit)
 	if dev, sess := bus.SplitAddr(addr); det.Running && det.Reachable {
 		det.NoWake = d.peerNoWakeLocked(dev, sess, wake)
+	} else if det.IdleInT3 {
+		det.NoWake = d.noWakeLocked(sess, wake)
 	}
 	return proto.Response{OK: true, Self: bus.Addr(d.device, you), Lookup: det}
 }
@@ -115,7 +117,8 @@ func (d *Daemon) sessionKnownLocked(dev, sess string) bool {
 func (d *Daemon) detailLocked(addr, you string, limit int) *proto.SessionDetail {
 	dev, sess := bus.SplitAddr(addr)
 	byAddr := d.namesByAddrLocked()
-	det := &proto.SessionDetail{Addr: addr, Device: dev, Nick: d.nickOfLocked(dev), You: dev == d.device && sess == you}
+	det := &proto.SessionDetail{Addr: addr, Device: dev, Nick: d.nickOfLocked(dev), You: dev == d.device && sess == you,
+		RepoFilesOff: !d.repoAllowsFiles()}
 	if dev == d.device {
 		det.Local, det.Host, det.Owner = true, d.host, d.owner
 		det.Committed = d.committedLocked(sess)
@@ -132,6 +135,18 @@ func (d *Daemon) detailLocked(addr, you string, limit int) *proto.SessionDetail 
 		} else {
 			det.Name = d.st.SessionNames[sess]
 			det.StoppedAt = d.st.Stopped[sess]
+			// A T3 thread T3 stopped while it was idle is woken by a message through its route, as
+			// send says (#669). Its kept tags show, so do not disturb does (#1340).
+			if r, ok := d.st.T3Routes[sess]; ok && r.Thread != "" && !det.StoppedAt.IsZero() {
+				det.IdleInT3 = true
+				var self []string
+				var human map[string]tags.Mark
+				if st := d.st.Tags[d.tagKeyLocked(sess)]; st != nil {
+					self, human = st.Self, st.Human
+				}
+				det.Tags = tags.WithDevice(tags.Effective(self, d.derivedTagsLocked(sess), human), d.device)
+				det.Muted = d.mutesOfLocked(sess) // kept by its name too, and send refuses a muted sender
+			}
 		}
 		if d.offMeshLocked(sess) {
 			det.Offline, det.Reachable = true, false
@@ -143,7 +158,8 @@ func (d *Daemon) detailLocked(addr, you string, limit int) *proto.SessionDetail 
 		if sess == bus.PersonSession {
 			send, recv = d.pageSend.Load(), d.pageRecv.on.Load()
 		}
-		det.SendsFiles, det.TakesFiles = onOff(send), onOff(recv)
+		allowed := d.repoAllowsFiles()
+		det.SendsFiles, det.TakesFiles = onOff(send && allowed), onOff(recv && allowed)
 		recs := d.st.Commits[sess]
 		det.CommitCount = len(recs)
 		for _, r := range recs[max(len(recs)-lookupCommits, 0):] {

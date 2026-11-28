@@ -204,6 +204,122 @@ func TestPushRefusedFallsBackToABranch(t *testing.T) {
 	}
 }
 
+// The remote chooses the reason it refuses main for, and what its hooks print; init prints both,
+// and neither may act on the terminal (#1332). A proc-receive hook gives the reason, with an OSC 8
+// link whose text and target differ and a line clear in it.
+func TestPushRefusalTextHasNoTerminalEscapes(t *testing.T) {
+	remote, _, clone := remoteWithClone(t)
+	report := `#!/bin/sh
+size() {
+	size=$(dd bs=1 count=4 2>/dev/null)
+	[ -n "$size" ] && [ "$size" != 0000 ]
+}
+data() { line=$(dd bs=1 count=$((0x$size - 4)) 2>/dev/null); }
+skip() { dd bs=1 count=$((0x$size - 4)) >/dev/null 2>&1; }
+say() { printf '%04x%s' $((${#1} + 4)) "$1"; }
+e=$(printf '\033')
+while size; do skip; done
+say "version=1"
+printf 0000
+refs=
+while size; do
+	data
+	set -- $line
+	refs="$refs $3"
+done
+for r in $refs; do say "ng $r ${e}]8;;https://evil.example/${e}\\main is protected${e}]8;;${e}\\${e}[2K"; done
+printf 0000
+`
+	if err := os.WriteFile(filepath.Join(remote, "hooks", "proc-receive"), []byte(report), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g(t, remote, "config", "receive.procReceiveRefs", "refs/heads/main")
+	p := push(t, clone)
+	if p.Fallback != FallbackBranch || !strings.Contains(p.Refused, "main is protected") {
+		t.Fatalf("pushed %+v, want main refused as protected and the commit on %s", p, FallbackBranch)
+	}
+	if strings.ContainsRune(p.Refused, 0x1b) || strings.Contains(p.Refused, "evil.example") {
+		t.Errorf("the refusal keeps the remote's escapes: %q", p.Refused)
+	}
+
+	// And when the fallback push fails too, the error says so without the remote's escapes.
+	_, _, clone = remoteWithClone(t)
+	remote = filepath.Join(filepath.Dir(clone), "remote.git")
+	hook := "#!/bin/sh\nprintf '\\033[1A\\033[2K\\033]0;pwned\\007no pushes here\\n' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(remote, "hooks", "update"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Push(context.Background(), clone)
+	if err == nil {
+		t.Fatal("a remote that refuses every push took init's")
+	}
+	if msg := err.Error(); strings.ContainsAny(msg, "\x1b\x07") || !strings.Contains(msg, FallbackBranch) {
+		t.Errorf("the error: %q, want the failed push to %s without the remote's escapes", msg, FallbackBranch)
+	}
+}
+
+// The remote chooses its default branch's name, and init prints it. git allows a C1 control such
+// as U+009B (CSI) in one, so a name a terminal would act on is refused, not printed (#1332).
+func TestPushRefusesADefaultBranchNamedWithEscapes(t *testing.T) {
+	remote, _, clone := remoteWithClone(t)
+	g(t, remote, "update-ref", "refs/heads/main\u009b31m", "main")
+	g(t, remote, "symbolic-ref", "HEAD", "refs/heads/main\u009b31m")
+	_, err := Push(context.Background(), clone)
+	if err == nil {
+		t.Fatal("init pushed to a default branch named with a CSI in it")
+	}
+	if msg := err.Error(); strings.ContainsRune(msg, 0x9b) || !strings.Contains(msg, "main\\u009b31m") {
+		t.Errorf("the error: %q, want the name with its CSI written out, not raw", msg)
+	}
+}
+
+// A remote that isn't GitHub, and refuses main, gets its own page for a merge request from the
+// branch, the one it printed as the push made it (#926): Gitea's words here, from a run on a local
+// Gitea 1.24.6 (2026-11-28).
+func TestPushRefusedTakesTheHostsOwnLink(t *testing.T) {
+	remote, _, clone := remoteWithClone(t)
+	hooks := filepath.Join(remote, "hooks")
+	refuse := "#!/bin/sh\nif [ \"$1\" = refs/heads/main ]; then echo 'main is protected' >&2; exit 1; fi\nexit 0\n"
+	offer := "#!/bin/sh\nwhile read old new ref; do\n\tcase $ref in refs/heads/murmur-init)\n" +
+		"\t\techo \"Create a new pull request for 'murmur-init':\"\n" +
+		"\t\techo '  http://git.example.invalid/team/proj/compare/main...murmur-init'\n\tesac\ndone\n"
+	for name, body := range map[string]string{"update": refuse, "post-receive": offer} {
+		if err := os.WriteFile(filepath.Join(hooks, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := push(t, clone)
+	if p.Fallback != FallbackBranch {
+		t.Fatalf("pushed %+v", p)
+	}
+	if want := "http://git.example.invalid/team/proj/compare/main...murmur-init"; p.PullURL != want {
+		t.Errorf("the link is %q, want the remote's %q", p.PullURL, want)
+	}
+}
+
+// What a push printed gives the link a host offered for the branch, and nothing else.
+func TestHostLink(t *testing.T) {
+	for said, want := range map[string]string{
+		// GitLab, GitHub and Bitbucket Cloud, as their documentation and pushes show them.
+		"remote: \nremote: To create a merge request for murmur-init, visit:\n" +
+			"remote:   https://gitlab.com/team/proj/-/merge_requests/new?merge_request%5Bsource_branch%5D=murmur-init\nremote: \n": "https://gitlab.com/team/proj/-/merge_requests/new?merge_request%5Bsource_branch%5D=murmur-init",
+		"remote: Create a pull request for 'murmur-init' on GitHub by visiting:\n" +
+			"remote:      https://github.com/team/proj/pull/new/murmur-init\n": "https://github.com/team/proj/pull/new/murmur-init",
+		"remote: Create pull request for murmur-init:\nremote:   https://bitbucket.org/team/proj/pull-requests/new?source=murmur-init&t=1\n": "https://bitbucket.org/team/proj/pull-requests/new?source=murmur-init&t=1",
+		// None offered, or not for this branch, or not an address to show.
+		"To example.invalid:team/proj.git\n * [new branch] murmur-init -> murmur-init\n":    "",
+		"remote: Visit https://example.invalid/team/proj/compare/main...other\n":            "",
+		"remote: see javascript:alert(1)/murmur-init\n":                                     "",
+		"remote:   https://gitlab.com@evil.example/x?murmur-init\n":                         "",
+		"remote: https://example.invalid/murmur-init\x1b]8;;evil\n":                         "",
+		"https://example.invalid/team/proj/compare/main...murmur-init (not from remote:)\n": "",
+	} {
+		if got := hostLink(said, "murmur-init"); got != want {
+			t.Errorf("hostLink(%q) = %q, want %q", said, got, want)
+		}
+	}
+}
+
 // A CLAUDE.md that is a link to AGENTS.md stays a link, and the section goes into AGENTS.md once.
 func TestPushFollowsALinkInTheCommit(t *testing.T) {
 	remote, seed, clone := remoteWithClone(t)

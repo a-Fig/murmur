@@ -4,13 +4,13 @@ import { icon } from "./icons.js";
 import { h, when, ago, stamp, agoEl, plural, root } from "./dom.js";
 import {
   NAME, POLL_MS, NARROW, ui, devices, nameOf, fromName, toName, findSession, sessionCount, me, myName,
-  isPerson, findPerson, personOnline, unreadIds,
+  primaryOffer, isPerson, findPerson, personOnline, unreadIds, hasLeft,
 } from "./state.js";
 import { onlyMine, setOnlyMine } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { deliver, queueSettings, saveSettings, deny, poll } from "./sync.js";
 import { announce, render, go, starRow } from "./render.js";
-import { humanTag } from "./sidebar.js";
+import { personBadges } from "./sidebar.js";
 import {
   modelOf, sessionState, dotted, statusDot, prFor, prBadge, presence, settledSessions, isSettled,
   deviceLabel, host, stateWord, emptyState,
@@ -18,7 +18,7 @@ import {
 import { groupMembers, inGroup, liveGroups, membersButton, tagsLine, profileLine } from "./tags.js";
 import {
   attached, pictureType, fileSize, filesOnly, messageFiles, fileList, sendsFiles, askToSend, turnOnSending,
-  attach, detach, pickFiles,
+  attach, detach, pickFiles, REPO_FILES_OFF,
 } from "./files.js";
 import {
   startGroup, startChat, askForName, newMessageButton, newGroupButton, openPicker, startPane,
@@ -279,7 +279,10 @@ let chatMoved = false; // the open conversation has just changed key, and is sti
 // The open conversation stays, as one opened from Recent has to; turning the toggle on closes one
 // that isn't yours (mineToggle), so the pane never shows what the list has left out.
 function yourKeys() {
-  return new Set([...myMessages().map((m) => conversationOf(m).key), ...ui.outbox.map((item) => item.key)]);
+  const mine = myMessages()
+    .map(conversationOf)
+    .filter((c) => c.kind !== "group" || !hasLeft(c.title)); // #1267
+  return new Set([...mine.map((c) => c.key), ...ui.outbox.map((item) => item.key)]);
 }
 
 function onlyYours(list) {
@@ -310,13 +313,22 @@ function conversationsPage() {
   const open = list.find((c) => c.key === ui.conversation);
   ui.conversationAnchor = open?.messages[open.messages.length - 1]?.id;
   if (ui.newMark && ui.newMark.key !== ui.conversation) ui.newMark = null;
+  const emptyOffer = every.length === 0 && !ui.filter && !me() ? primaryOffer() : null;
   return h(
     "div",
     { class: "page chat-page" },
     // A picked session keeps its header, and so its tags, before it has any messages. With an
     // account, the list stays, with who you could talk to beside it.
     every.length === 0 && !ui.filter && !me()
-      ? [starRow(), emptyState("message", "No conversations yet", "Messages between sessions show here as this daemon reads them.")]
+      ? [
+          starRow(),
+          emptyState(
+            "message",
+            "No conversations yet",
+            "Messages between sessions show here as this daemon reads them.",
+            emptyOffer && h("button", { class: "btn btn-primary btn-sm empty-action", "data-key": "empty-use-offer", onclick: () => askForName(null) }, "Use " + emptyOffer.name + (emptyOffer.nick ? " (" + emptyOffer.nick + ")" : "") + " from " + emptyOffer.repo),
+          ),
+        ]
       : h(
           "div",
           { class: "chat" + (open ? " chat-open" : "") },
@@ -360,11 +372,17 @@ function conversationList(list) {
       // with how it is under them, what it is doing, what it runs on, and its tags.
       name
         ? [
+            // The way back, and Message across from it: up here it leaves the name its whole row (#1284).
             h(
-              "button",
-              { class: "g-back", "data-key": "head-back", onclick: () => ((ui.filter = null), (ui.conversation = null), go("messages")) },
-              icon("chevronRight"),
-              "All conversations",
+              "div",
+              { class: "g-head-nav" },
+              h(
+                "button",
+                { class: "g-back", "data-key": "head-back", onclick: () => ((ui.filter = null), (ui.conversation = null), go("messages")) },
+                icon("chevronRight"),
+                "All conversations",
+              ),
+              f && h("button", { class: "btn btn-outline btn-xs g-head-msg", "data-key": "head-msg", onclick: () => startChat(name) }, icon("message"), "Message"),
             ),
             h(
               "div",
@@ -373,11 +391,11 @@ function conversationList(list) {
               h(
                 "div",
                 { class: "g-head-id" },
-                h("h2", { class: "truncate" }, name),
+                // Its whole name on one line (#1284): it is who the session is, and this view exists to show it.
+                h("h2", null, name),
                 // Its profile (#631): how it is now, where it runs, and since when.
                 f ? profileLine(f.device, f.session) : h("p", { class: "g-head-status" }, "Settled · " + ago(settledSessions().find((r) => r.name === name)?.last || 0)),
               ),
-              f && h("button", { class: "btn btn-outline btn-xs g-head-msg", "data-key": "head-msg", onclick: () => startChat(name) }, icon("message"), "Message"),
             ),
             f && f.session.doing && h("p", { class: "g-head-doing" }, f.session.doing),
             f && headMeta(f.session),
@@ -578,7 +596,7 @@ function conversationPane(c) {
         "div",
         { class: "chat-head-text" },
         h("h2", { class: "chat-title truncate", title: c.title }, gs ? groupName(c) : o || c.title),
-        o && isPerson(o) && humanTag(),
+        o && isPerson(o) && personBadges(o),
         of && h("span", { class: "g-state g-state-" + sessionState(of.device, of.session) }, stateWord(of.device, of.session)),
         about && h("span", { class: "chat-about truncate", title: [...senders].join(", ") }, about),
       ),
@@ -773,7 +791,7 @@ function chatMessage(m, from, at, head) {
     h(
       "div",
       { class: "chat-msg-main" },
-      head && h("div", { class: "chat-msg-head" }, h("button", { type: "button", class: "chat-msg-from truncate", "data-profile": from, "aria-haspopup": "dialog", "data-key": "from-" + m.id }, from), m.fromPerson && humanTag(), via && h("span", { class: "chat-msg-via truncate" }, via), time),
+      head && h("div", { class: "chat-msg-head" }, h("button", { type: "button", class: "chat-msg-from truncate", "data-profile": from, "aria-haspopup": "dialog", "data-key": "from-" + m.id }, from), m.fromPerson && personBadges(from, m.fromAddr), via && h("span", { class: "chat-msg-via truncate" }, via), time),
       !filesOnly(m) && messageText(m),
       messageFiles(m),
     ),
@@ -1113,7 +1131,8 @@ function paneFoot(c) {
     );
   const target = targetOf(c);
   if (target) return composer(c, target);
-  if (c.kind !== "dm") return h("div", { class: "pane-foot" }, h("div", { class: "pane-foot-card" }, h("span", { class: "pane-foot-note" }, "Choose a name to write to " + (c.kind === "all" ? "everyone" : groupName(c).replace(/^This device$/, "this device")) + "."), h("button", { class: "btn btn-outline btn-sm", "data-key": "foot-name", onclick: () => askForName(render) }, "Choose a name")));
+  const offer = primaryOffer();
+  if (c.kind !== "dm") return h("div", { class: "pane-foot" }, h("div", { class: "pane-foot-card" }, h("span", { class: "pane-foot-note" }, offer ? "Use " + offer.name + (offer.nick ? " (" + offer.nick + ")" : "") + " from " + offer.repo + " to write here." : "Choose a name to write to " + (c.kind === "all" ? "everyone" : groupName(c).replace(/^This device$/, "this device")) + "."), h("button", { class: "btn btn-outline btn-sm", "data-key": "foot-name", onclick: () => askForName(render) }, offer ? "Use " + offer.name + "?" : "Choose a name")));
   const running = c.pair.filter((n) => findSession(n) || findPerson(n));
   if (!running.length) return null;
   // Two running sessions can be put in a group chat with you: a group is a tag, which a person
@@ -1188,7 +1207,7 @@ function composer(c, target) {
       h(
         "div",
         { class: "composer-bar" },
-        h("button", { class: "composer-attach", title: "Attach files", "aria-label": "Attach files", "data-key": "attach-" + key, onclick: () => (sendsFiles() ? pickFiles(key) : askToSend(key)) }, icon("paperclip")),
+        h("button", { class: "composer-attach", title: ui.state?.repoFilesOff ? REPO_FILES_OFF : "Attach files", "aria-label": "Attach files", "data-key": "attach-" + key, onclick: () => (sendsFiles() ? pickFiles(key) : askToSend(key)) }, icon("paperclip")),
         h("button", { class: "composer-chip", title: "Message someone else", "aria-label": "To " + (c.kind === "dm" ? target.to : (c.kind === "all" ? "Everyone" : target.label) + " " + plural(target.count, "session")) + ". Message someone else", "data-key": "composer-to", onclick: () => openPicker() }, ...who, icon("chevronDown", "composer-chip-chev")),
         !NARROW.matches && h("span", { class: "composer-hint", "aria-hidden": "true" }, h("kbd", null, "Enter"), armed ? " again to send" : " to send"),
         h("button", { class: "composer-send", title: "Send", "aria-label": "Send", disabled: !el.value.trim() && !files.length, "data-key": "send-" + key, onclick: trySend }, icon("arrowUp")),
