@@ -33,9 +33,9 @@ type releaseWatch struct {
 	installErr string
 	// envOff says MURMUR_NO_UPDATE is set for this daemon, which Update now doesn't override.
 	envOff bool
-	// stopped says this daemon's updater has returned (a build from source) or only watches (a
-	// binary it can't replace), so nothing it is asked for happens until the daemon restarts. It
-	// is set under mu.
+	// stopped says this daemon's updater has returned (a build from source) or can't replace its
+	// binary and only watches and looks for releases, so nothing it is asked for happens until the
+	// daemon restarts. It is set under mu.
 	stopped atomic.Bool
 	// exe is the running binary, links resolved, as the updater replaces it; fromInstaller says
 	// it is where both installers put it (~/.local/bin), so running one replaces it.
@@ -106,7 +106,7 @@ func (w *releaseWatch) ask(version string) (bool, error) {
 	return true, nil
 }
 
-var errUpdaterStopped = errors.New("this daemon's updater has stopped; restart the daemon first")
+var errUpdaterStopped = errors.New("this daemon's updater has stopped, so it can't do this")
 
 // stop is the updater returning: nothing asked of it happens until the daemon restarts, so an
 // install asked for and not answered ends with that.
@@ -116,8 +116,8 @@ func (w *releaseWatch) stop() {
 	w.stopLocked()
 }
 
-// stopLocked is stop, also for an updater that says it can't replace its binary and only watches
-// for another in its place (update.Status.Stopped). Caller holds mu.
+// stopLocked is stop, also for an updater that says it can't replace its binary, and only watches
+// for another in its place and looks for releases (update.Status.Stopped). Caller holds mu.
 func (w *releaseWatch) stopLocked() {
 	w.stopped.Store(true)
 	if w.installing {
@@ -213,7 +213,7 @@ func (u *updateSetting) waiting() error {
 	case u.releases.installed():
 		return errors.New("an update is installed; restart onto it first")
 	case u.releases.stopped.Load():
-		return errors.New("this daemon's updater has stopped; restart the daemon first")
+		return errUpdaterStopped
 	}
 	return nil
 }

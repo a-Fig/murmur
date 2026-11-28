@@ -87,8 +87,8 @@ type Status struct {
 	// Error is why a check Install asked for failed, in words to show to the person who asked.
 	Error string
 	// Stopped says this updater installs nothing more until the daemon restarts, as it can't
-	// replace its binary. Run goes on watching for one an installer puts in place, so its return
-	// doesn't say so.
+	// replace its binary. Run goes on watching for one an installer puts in place, and looking for
+	// newer releases, so its return doesn't say so.
 	Stopped bool
 }
 
@@ -184,7 +184,8 @@ func Run(ctx context.Context, o Options, restart func()) {
 	o.answered = &answered
 	// stopped is why this updater installs nothing more until the daemon restarts: the binary's
 	// directory isn't writable, say, after a sudo install to /usr/local/bin. It still watches, as
-	// there only an installer puts a new binary in place, and that is the one to restart onto.
+	// there only an installer puts a new binary in place, and that is the one to restart onto. And
+	// it looks every hour for a newer release, for the page to say how to install it (lookStopped).
 	var stopped error
 	waiting := false // the binary in place hasn't answered `version` yet
 	for {
@@ -234,6 +235,15 @@ func Run(ctx context.Context, o Options, restart func()) {
 		}
 		checked = time.Now()
 		answered = time.Time{}
+		if stopped != nil {
+			s := lookStopped(ctx, o)
+			if ctx.Err() != nil {
+				return
+			}
+			report(s)
+			timer.Reset(nextCheck(answered, o.Every))
+			continue
+		}
 		// At every check, not only as the daemon starts: a backup stays while a process still runs
 		// it, an MCP server for days, and went only at the next daemon start after that process
 		// ended, which an update's restart is the usual cause of (#1171).
@@ -304,11 +314,17 @@ func Run(ctx context.Context, o Options, restart func()) {
 			}
 			if errors.Is(err, os.ErrPermission) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
-				continue // no timer: it checks no more, and watches
-			}
-			if stopped != nil {
+			} else if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
-				continue
+			}
+			// Where the update lock can't be taken, install fails before it looks for a release
+			// (#1344). Its report went first, so the page stops offering Update now meanwhile.
+			if stopped != nil && latest == "" {
+				s := lookStopped(ctx, o)
+				if ctx.Err() != nil {
+					return
+				}
+				report(s)
 			}
 		}
 		timer.Reset(nextCheck(answered, o.Every))
@@ -568,6 +584,21 @@ func look(ctx context.Context, o Options) (latest string, err error) {
 	}
 	recordRelease(o.GitDir, rel)
 	return strings.TrimPrefix(rel.Tag, "v"), nil
+}
+
+// lookStopped is a check by an updater that has stopped (Status.Stopped), and what it reports: it
+// looks for the release out, as look does, and doesn't try to install it or take the update lock.
+// A lookup that works doesn't mean the updater does, so the report still says it failed and
+// stopped. It asks GitHub no more than a working updater's hourly check: it goes by the machine's
+// shared answers even after Update now (never fresh), and not at all with MURMUR_NO_UPDATE. A
+// failed one waits for the next.
+func lookStopped(ctx context.Context, o Options) Status {
+	o.fresh = false
+	s := Status{Off: Off(ctx, o.Getenv, o.GitDir), Failed: true, Stopped: true}
+	if !envOff(o.Getenv) {
+		s.Latest, _ = look(ctx, o)
+	}
+	return s
 }
 
 // wentBack says the install at exe has gone back to stable from skip before: backKey has it, as

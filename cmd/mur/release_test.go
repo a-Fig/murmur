@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -299,9 +301,17 @@ func TestUpdateNowIsNotOfferedWhereItCantInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// No release is known from an earlier check: the updater has to find it after the
+			// install fails, which is before it looks for one (#1344).
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"tag_name":"v0.3.1","assets":[]}`))
+			}))
+			defer srv.Close()
+			shared := t.TempDir()
 			w := newReleaseWatch("0.3.0", filepath.Join(clone, ".git"))
-			// The release is known from an earlier check: this one fails before it asks for any.
-			w.recorded, w.readAt = "0.3.1", time.Now()
+			if v := w.page(); v.Latest != "" {
+				t.Fatalf("%s is known already, so this tests nothing", v.Latest)
+			}
 			u := &updateSetting{running: "0.3.0", gitDir: w.gitDir, check: make(chan struct{}, 1), install: make(chan string, 1), releases: w}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
@@ -309,17 +319,19 @@ func TestUpdateNowIsNotOfferedWhereItCantInstall(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				update.Run(ctx, update.Options{Version: "0.3.0", GitDir: w.gitDir, Executable: exe, URL: "http://127.0.0.1:1",
+				update.Run(ctx, update.Options{Version: "0.3.0", GitDir: w.gitDir, Executable: exe, URL: srv.URL, Client: srv.Client(), Shared: shared,
 					Check: u.check, Install: u.install, Report: func(s update.Status) {
 						w.report(s)
 						reported <- struct{}{}
 					}}, func() { t.Error("restarted") })
 			}()
 			defer func() { cancel(); <-done }()
-			select {
-			case <-reported:
-			case <-ctx.Done():
-				t.Fatal("the updater reported nothing")
+			for range 2 { // that it stopped, then the release it found
+				select {
+				case <-reported:
+				case <-ctx.Done():
+					t.Fatal("the updater didn't report the release")
+				}
 			}
 			time.Sleep(50 * time.Millisecond) // a Run that returned after its report would have by now
 			select {

@@ -514,15 +514,12 @@ func TestFailedChecksArePeriodicAndQuiet(t *testing.T) {
 	}
 }
 
-// An updater that can't write the binary's directory logs it once and checks no more, but goes on
-// watching: there, after a sudo install to /usr/local/bin say, only an installer puts a new binary
-// in place, and the daemon restarts onto it as any other does. A person's Update now is refused.
+// An updater that can't write the binary's directory logs it once and tries no more, but finds
+// which release is out, and goes on watching: there, after a sudo install to /usr/local/bin say,
+// only an installer puts a new binary in place, and the daemon restarts onto it as any other does.
+// A person's Update now is refused.
 func TestUnwritableInstallLogsOnceAndWatches(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("request from unwritable install")
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
+	srv, asks, _ := releasesServer(t, "v1.2.4")
 	path := exeName(t.TempDir())
 	if err := os.WriteFile(path, []byte("old"), 0755); err != nil {
 		t.Fatal(err)
@@ -551,7 +548,7 @@ func TestUnwritableInstallLogsOnceAndWatches(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, Client: srv.Client(), Every: time.Millisecond,
+		Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, Client: srv.Client(), Every: time.Hour,
 			Watch: 20 * time.Millisecond, Install: install, Getenv: func(string) string { return "" }, Log: log.New(logs, "", 0),
 			Report: func(s Status) { reports <- s }}, func() { close(restarted) })
 	}()
@@ -561,14 +558,19 @@ func TestUnwritableInstallLogsOnceAndWatches(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if s := <-reports; !s.Failed || !s.Stopped {
+	if s := <-reports; !s.Failed || !s.Stopped || s.Latest != "" {
 		t.Errorf("the failed check reported %+v", s)
+	}
+	if s := <-reports; s.Latest != "1.2.4" || !s.Failed || !s.Stopped || s.Asked {
+		t.Errorf("after looking for a release it reported %+v, want 1.2.4, still failed and stopped", s)
+	}
+	if n := asks.Load(); n != 1 {
+		t.Errorf("%d asks of GitHub, want 1", n)
 	}
 	install <- "1.2.4"
 	if s := <-reports; !s.Failed || !s.Asked || s.Error == "" || !s.Stopped {
 		t.Errorf("Update now while stopped reported %+v", s)
 	}
-	time.Sleep(100 * time.Millisecond) // an hourly check every millisecond would have run by now
 	t.Setenv(standInEnv, "1.2.4")
 	standIn(t, path)
 	select {
@@ -610,6 +612,160 @@ func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
 				t.Errorf("reported %+v, want one failed check that found 1.2.4, with Stopped %v", got, c.stopped)
 			}
 		})
+	}
+}
+
+// An updater that has stopped looks for a newer release every hour, and only looks (#1344): it
+// finds one out since it stopped, never tries the install or the update lock again, stays failed
+// and stopped, asks once an hour though a lookup fails, and goes by updates off and
+// MURMUR_NO_UPDATE as they are then.
+func TestAStoppedUpdaterOnlyLooks(t *testing.T) {
+	global(t)
+	was := osFiles
+	t.Cleanup(func() { osFiles = was })
+	var swaps atomic.Int32
+	osFiles = files{rename: func(_, _ string) error { swaps.Add(1); return errNoLink }, link: os.Link}
+
+	const every = 100 * time.Millisecond
+	var tag atomic.Value
+	tag.Store("v1.2.4")
+	var fail, off atomic.Bool
+	var mu sync.Mutex
+	var asked []time.Time // each ask of GitHub for a release
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			mu.Lock()
+			asked = append(asked, time.Now())
+			mu.Unlock()
+			if fail.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			fmt.Fprintf(w, `{"tag_name":%q,"assets":[{"name":"mur-linux-amd64","browser_download_url":%q},{"name":"SHA256SUMS","browser_download_url":%q}]}`,
+				tag.Load(), srv.URL+"/binary", srv.URL+"/sums")
+		case "/binary":
+			fmt.Fprint(w, "new")
+		case "/sums":
+			fmt.Fprintf(w, "%x  mur-linux-amd64\n", sha256.Sum256([]byte("new")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	asks := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(asked)
+	}
+
+	gitDir := repo(t)
+	path := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(path, []byte("old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	reports := make(chan Status) // unbuffered, so Run waits for each to be read
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, Options{Version: "1.2.3", GitDir: gitDir, Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Every: every,
+			Getenv: func(name string) string {
+				if name == noUpdate && off.Load() {
+					return "1"
+				}
+				return ""
+			},
+			Report: func(s Status) {
+				select {
+				case reports <- s:
+				case <-ctx.Done():
+				}
+			}}, func() { t.Error("restarted") })
+	}()
+	defer func() { cancel(); <-done }()
+	next := func() Status {
+		t.Helper()
+		select {
+		case s := <-reports:
+			if n := swaps.Load(); n != 1 {
+				t.Fatalf("tried the install %d times, want once", n)
+			}
+			if !s.Failed || !s.Stopped || s.Installed || s.Asked {
+				t.Fatalf("reported %+v, want it failed and stopped, with nothing installed", s)
+			}
+			return s
+		case <-ctx.Done():
+			t.Fatal("no report")
+			return Status{}
+		}
+	}
+	// until reads reports up to the first that ok says. A check may be under way as what it
+	// goes by changes, so the first one after the change may not show it.
+	until := func(what string, ok func(Status) bool) Status {
+		t.Helper()
+		for i := 0; i < 50; i++ {
+			if s := next(); ok(s) {
+				return s
+			}
+		}
+		t.Fatalf("never %s", what)
+		return Status{}
+	}
+
+	if s := next(); s.Latest != "1.2.4" {
+		t.Fatalf("the failed install reported %+v", s)
+	}
+	lock := path + ".update.lock"
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("no lock file after an install, so looking for another tests nothing: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	tag.Store("v1.2.5")
+	until("found the release out since it stopped", func(s Status) bool { return s.Latest == "1.2.5" && !s.Off })
+
+	fail.Store(true)
+	until("failed a lookup", func(s Status) bool { return s.Latest == "" })
+	for range 3 {
+		next()
+	}
+	fail.Store(false)
+	until("found it again after the failures", func(s Status) bool { return s.Latest == "1.2.5" })
+
+	if out, err := exec.Command("git", "--git-dir", gitDir, "config", "murmur.update", "false").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	until("looked with updates off", func(s Status) bool { return s.Off && s.Latest == "1.2.5" })
+
+	off.Store(true)
+	until("stopped asking with MURMUR_NO_UPDATE", func(s Status) bool { return s.Off && s.Latest == "" })
+	n := asks()
+	for range 3 {
+		if s := next(); s.Latest != "" || !s.Off {
+			t.Errorf("with MURMUR_NO_UPDATE it reported %+v", s)
+		}
+	}
+	if got := asks(); got != n {
+		t.Errorf("with MURMUR_NO_UPDATE it asked GitHub %d times", got-n)
+	}
+
+	mu.Lock()
+	for i := 1; i < len(asked); i++ {
+		if gap := asked[i].Sub(asked[i-1]); gap < every {
+			t.Errorf("ask %d came %v after the one before, want at least an hour (%v here)", i+1, gap, every)
+		}
+	}
+	mu.Unlock()
+	if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("took the update lock again: %v", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "old" {
+		t.Errorf("the binary is %q, %v", b, err)
 	}
 }
 

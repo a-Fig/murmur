@@ -67,7 +67,16 @@ information in the request; a network failure waits quietly for the next hour. A
     yet, as while an installer writes it, is no daemon to restart onto. A daemon whose updater has
     stopped installing (a binary it can't replace) goes on watching, since there, after a sudo
     install to `/usr/local/bin` say, only an installer puts a new binary in place. Its report says
-    it stopped (`Status.Stopped`), as it no longer returns. The watch misses an update at another
+    it stopped (`Status.Stopped`), as it no longer returns. It also looks for a newer release as it
+    stops, if it hasn't found one, and then every hour, so About can say how to install it (#1344):
+    where the update lock can't be taken, the install fails before it looks, and About said "Up to
+    date". That lookup (`lookStopped`) never tries the install or the lock again, and a working
+    one doesn't clear `Failed` or `Stopped`. It goes by the machine's shared answers, as any hourly
+    check does, so it adds at most one lookup an hour: one request on the stable channel. On
+    nightly it is one for each 100 releases, usually one, and one more when a nightly is held back.
+    A failed one waits for the next hour. It ignores changed settings and other daemons' answers
+    until then. With updates off it looks all the same, and with `MURMUR_NO_UPDATE` it asks nothing.
+    The watch misses an update at another
     path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
     After those, each clone's daemon is restarted by hand. A development build doesn't watch.
     Daemons that start together check together, and one takes the update lock: the others
@@ -95,7 +104,8 @@ information in the request; a network failure waits quietly for the next hour. A
   when updates are off here or the last check failed, which it says apart. It learns the latest
   release from the updater, else from the `latest.json` a daemon in this clone recorded, and never
   asks GitHub itself; `mur version` hears of newer releases the same way, and prints the install
-  command. Settings shows no commands (Tyler, 2026-11-22).
+  command. Settings shows one command, the installer's, only when the updater can't install
+  (#1217, *Update now* below; before that none, Tyler, 2026-11-22).
 - **About's version row** (#1114, Tyler, 2026-11-23, from the v3 design of #1018) says where this
   stands: `mur <version>` with the daemon's protocol and when it last learned of a release ("Checked
   5 minutes ago") under it, and on the right a dot with "Up to date", or a warning dot with "X

@@ -138,7 +138,7 @@ type Version struct {
 	CanInstall bool `json:"canInstall,omitempty"`
 	// Install is the command that installs Latest by hand, for this OS (#1217), when this daemon's
 	// updater has stopped and the installers write the binary running here. Stuck is that binary's
-	// path when they don't: it is updated where it lives, or removed for the installer's.
+	// path when they don't: it is updated where it lives.
 	Install string `json:"install,omitempty"`
 	Stuck   string `json:"stuck,omitempty"`
 	// Installing says a person asked for Latest to be installed and the daemon is at it.
