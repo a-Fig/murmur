@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -460,6 +461,46 @@ func TestRemoveRecordTakesTheSettingsForAllReposWithTheLastClone(t *testing.T) {
 	}
 	if kept, err := removeRecord(dir, map[string]bool{b.ID(): true}); err != nil || kept != 0 || exists(dir) {
 		t.Errorf("with the last clone gone: kept %d, err %v; the folder is still there: %v", kept, err, exists(dir))
+	}
+}
+
+// The updaters' shared answers (#1177, update/shared.go) are beside the clones' files too. Neither
+// they nor the settings for all repos are a clone, to the uninstall or to the page's list.
+func TestOnlyClonesFilesAreClones(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "clones")
+	a, b := clones.Clone{GitDir: filepath.Join(root, "a", ".git")}, clones.Clone{GitDir: filepath.Join(root, "b", ".git")}
+	for _, c := range []clones.Clone{a, b} {
+		if err := os.MkdirAll(c.GitDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := clones.Add(dir, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers := []string{"releases.json", "releases.json.tmp", "releases.lock"}
+	settings := []string{clones.AllReposFile, clones.AllReposFile + ".lock", ".all-repos-123"}
+	for _, name := range slices.Concat(answers, settings) {
+		write(t, filepath.Join(dir, name), "{}")
+	}
+	if list, err := clones.List(dir, func(string) bool { return true }); err != nil || len(list) != 2 {
+		t.Errorf("the page's list: %v, %v; want the two clones", list, err)
+	}
+	if kept, err := removeRecord(dir, map[string]bool{a.ID(): true}); err != nil || kept != 1 {
+		t.Errorf("with b left: kept %d, %v; want 1", kept, err)
+	}
+	for _, name := range slices.Concat(answers, settings) {
+		if !exists(filepath.Join(dir, name)) {
+			t.Errorf("with b left, %s is gone", name)
+		}
+	}
+	if kept, err := removeRecord(dir, map[string]bool{b.ID(): true}); err != nil || kept != 0 {
+		t.Errorf("with the last clone gone: kept %d, %v; want 0", kept, err)
+	}
+	for _, name := range settings {
+		if exists(filepath.Join(dir, name)) {
+			t.Errorf("with the last clone gone, %s is still there", name)
+		}
 	}
 }
 
