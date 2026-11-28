@@ -561,11 +561,11 @@ func TestUnwritableInstallLogsOnceAndWatches(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if s := <-reports; !s.Failed {
+	if s := <-reports; !s.Failed || !s.Stopped {
 		t.Errorf("the failed check reported %+v", s)
 	}
 	install <- "1.2.4"
-	if s := <-reports; !s.Failed || !s.Asked || s.Error == "" {
+	if s := <-reports; !s.Failed || !s.Asked || s.Error == "" || !s.Stopped {
 		t.Errorf("Update now while stopped reported %+v", s)
 	}
 	time.Sleep(100 * time.Millisecond) // an hourly check every millisecond would have run by now
@@ -579,6 +579,37 @@ func TestUnwritableInstallLogsOnceAndWatches(t *testing.T) {
 	<-done
 	if n := strings.Count(logs.String(), "disabled until restart"); n != 1 {
 		t.Fatalf("logged it %d times: %s", n, logs)
+	}
+}
+
+// Run goes on after a swap that can't ever work, so its report says it installs nothing more, with
+// the release it found. Any other failure is tried again.
+func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
+	was := osFiles
+	t.Cleanup(func() { osFiles = was })
+	for _, c := range []struct {
+		err     error
+		stopped bool
+	}{{os.ErrPermission, true}, {errNoLink, true}, {errors.New("the swap failed"), false}} {
+		t.Run(c.err.Error(), func(t *testing.T) {
+			osFiles = files{rename: func(_, _ string) error { return c.err }, link: os.Link}
+			srv := releases(t, "v1.2.4", []rel{{"v1.2.4", false}})
+			path := filepath.Join(t.TempDir(), "mur")
+			if err := os.WriteFile(path, []byte("old"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			var got []Status
+			Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64",
+				Client: srv.Client(), Getenv: noEnv, Report: func(s Status) {
+					got = append(got, s)
+					cancel()
+				}}, func() { t.Error("restarted after a failed swap") })
+			if len(got) != 1 || !got[0].Failed || got[0].Latest != "1.2.4" || got[0].Stopped != c.stopped {
+				t.Errorf("reported %+v, want one failed check that found 1.2.4, with Stopped %v", got, c.stopped)
+			}
+		})
 	}
 }
 

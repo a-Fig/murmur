@@ -66,8 +66,8 @@ information in the request; a network failure waits quietly for the next hour. A
     versions from one file. It restarts only once the file answers `version`: one that doesn't run
     yet, as while an installer writes it, is no daemon to restart onto. A daemon whose updater has
     stopped (a binary it can't replace) goes on watching, since there, after a sudo install to
-    `/usr/local/bin` say, only an installer puts a new binary in place. A development build doesn't
-    watch. Daemons that start together check together, and one takes the update lock: the others
+    `/usr/local/bin` say, only an installer puts a new binary in place. Its report says it stopped
+    (`Status.Stopped`), as it no longer returns. A development build doesn't watch. Daemons that start together check together, and one takes the update lock: the others
     find it held, report nothing failed, and check again 10 s later, by when the watch has usually
     restarted them onto what it installed. Windows refuses a rename over a file any process has
     open, whatever it shares, and each watch has the binary open for a moment (antivirus a new

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -225,6 +227,70 @@ func TestUpdateNow(t *testing.T) {
 	}
 	if err := eu.InstallNow(ctx, "0.3.1"); err == nil || len(eu.install) != 0 {
 		t.Errorf("installed with MURMUR_NO_UPDATE: %v", err)
+	}
+}
+
+// An updater that can't replace its binary goes on watching for another in its place, so Run
+// doesn't return. The page isn't offered Update now all the same, as it would be refused each time.
+func TestUpdateNowIsNotOfferedWhereItCantInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	t.Setenv("MURMUR_NO_UPDATE", "")
+	_, clone := cloneOf(t, t.TempDir())
+	exe := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lock := exe + ".update.lock"
+	if err := os.WriteFile(lock, nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(lock, 0o600)
+	// Some test environments run as root and can write despite the permission bits.
+	f, err := os.OpenFile(lock, os.O_RDWR, 0o600)
+	if err == nil {
+		f.Close()
+		t.Skip("permissions do not prevent writing")
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+
+	w := newReleaseWatch("0.3.0", filepath.Join(clone, ".git"))
+	// The release is known from an earlier check: this one fails before it asks for any.
+	w.recorded, w.readAt = "0.3.1", time.Now()
+	u := &updateSetting{running: "0.3.0", gitDir: w.gitDir, check: make(chan struct{}, 1), install: make(chan string, 1), releases: w}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	reported := make(chan struct{}, 16)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		update.Run(ctx, update.Options{Version: "0.3.0", GitDir: w.gitDir, Executable: exe, URL: "http://127.0.0.1:1",
+			Check: u.check, Install: u.install, Report: func(s update.Status) {
+				w.report(s)
+				reported <- struct{}{}
+			}}, func() { t.Error("restarted") })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-reported:
+	case <-ctx.Done():
+		t.Fatal("the updater reported nothing")
+	}
+	select {
+	case <-done:
+		t.Fatal("the updater returned, so this tests nothing")
+	default:
+	}
+	if v := w.page(); v.Latest != "0.3.1" || v.Auto || v.CanInstall {
+		t.Errorf("the page is told %+v, want 0.3.1 out with no Update now", v)
+	}
+	if err := u.InstallNow(ctx, "0.3.1"); !errors.Is(err, errUpdaterStopped) || len(u.install) != 0 {
+		t.Errorf("Update now: %v, want %v", err, errUpdaterStopped)
 	}
 }
 
