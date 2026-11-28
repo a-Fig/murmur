@@ -1,13 +1,19 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log"
+	"net"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/a-Fig/murmur/internal/bus"
+	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/web"
 )
 
 // keptRig is a daemon with a message in an inbox that came while its files were kept, with
@@ -170,5 +176,150 @@ func TestAMessageQueuedWithFilesOnIsNotSentFor(t *testing.T) {
 	d.fetchKeptLocked()
 	if d.st.FilesWait[e.ID] == nil {
 		t.Error("kept as it came, and not sent for")
+	}
+}
+
+// fetchRig is keptRig with files let in, the message's files sent for, and a remote that takes a
+// connection and never answers. fetch starts the real fetch, and returns once git has connected.
+func fetchRig(t *testing.T) (d *Daemon, e bus.Event, fetch func(ctx context.Context) <-chan error) {
+	d, e = keptRig(t)
+	allow(d)
+	d.agentRecv.on.Store(false)
+	d.agentRecv.set(true)
+	d.fileOne, d.opt.FilesHeld = make(chan struct{}, 1), 1<<30
+	e.FilesAt = bus.NewFilesAt()
+	d.st.Inbox["bbbbbb"][0].Event = e
+	d.fetchKeptLocked()
+	if d.st.FilesWait[e.ID] == nil {
+		t.Fatal("not sent for, so this tests nothing")
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	conns := make(chan net.Conn, 10)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			conns <- c
+		}
+	}()
+	dir := filepath.Join(d.dir, "repo.git")
+	for _, args := range [][]string{{"init", "-q", "--bare", dir}, {"-C", dir, "remote", "add", "origin", "git://" + l.Addr().String() + "/x"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	d.repo = &bus.Repo{Git: gitx.Git{Dir: dir}, Remote: "origin", Name: "n", Email: "e@example.invalid"}
+	return d, e, func(ctx context.Context) <-chan error {
+		ended := make(chan error, 1)
+		go func() { ended <- d.fetchFiles(ctx, e, fileTries, &d.agentRecv) }()
+		select {
+		case c := <-conns:
+			t.Cleanup(func() { c.Close() })
+		case err := <-ended:
+			t.Fatalf("the fetch ended before it reached the remote: %v", err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("git never reached the remote")
+		}
+		return ended
+	}
+}
+
+// fetchEnd is how the fetch ended.
+func fetchEnd(t *testing.T, ended <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("the fetch didn't end")
+		return nil
+	}
+}
+
+// A fetch that either switch's going off ended is sent for again, though the switch is on again
+// before git has gone. It read as a remote that couldn't be reached, so it wasn't (Opus review).
+func TestAFetchCutOffBySwitchingOffAndOnIsSentForAgain(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		sw   func(d *Daemon) *fileSwitch
+	}{
+		{"Receive files", func(d *Daemon) *fileSwitch { return &d.agentRecv }},
+		{"the owner's policy", func(d *Daemon) *fileSwitch { return d.repoFiles }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d, e, fetch := fetchRig(t)
+			ended := fetch(context.Background())
+			c.sw(d).set(false)
+			c.sw(d).set(true)
+			err := fetchEnd(t, ended)
+			if !errors.Is(err, errReceiveOff) {
+				t.Errorf("the fetch ended with %v, want %v", err, errReceiveOff)
+			}
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.fetchKeptLocked() // as turning it on does, while the message still waits
+			d.filesFetchedLocked(e.ID, err)
+			if d.st.FilesWait[e.ID] == nil || d.st.Inbox["bbbbbb"][0].FilesDone {
+				t.Error("not sent for again")
+			}
+		})
+	}
+}
+
+// A fetch the daemon's stop ends isn't one a switch ended.
+func TestAFetchCutOffByAShutdownIsNotASwitchGoingOff(t *testing.T) {
+	t.Parallel()
+	_, _, fetch := fetchRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := fetch(ctx)
+	cancel()
+	if err := fetchEnd(t, ended); errors.Is(err, errReceiveOff) || !errors.Is(err, errFetchLater) {
+		t.Errorf("the fetch ended with %v, want %v alone", err, errFetchLater)
+	}
+}
+
+// Nothing reads or queues a message between Receive files going on and what it kept being sent
+// for: SetSettings holds mu throughout. This stops it partway, with the agents' switch on and the
+// page's lock held, and looks.
+func TestReceiveFilesGoesOnWithMuHeld(t *testing.T) {
+	t.Parallel()
+	d, e := keptRig(t)
+	allow(d)
+	d.agentRecv.on.Store(false)
+	d.pageRecv.mu.Lock()
+	saved := make(chan error, 1)
+	go func() {
+		_, err := pageSource{d}.SetSettings(context.Background(), web.Settings{Wake: web.Wake{When: "within"}, Busy: web.BusySubject,
+			ReceiveFiles: true, FilesSet: []string{"receiveFiles", "agentsReceiveOff"}})
+		saved <- err
+	}()
+	for end := time.Now().Add(30 * time.Second); !d.agentRecv.on.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			d.pageRecv.mu.Unlock()
+			t.Fatalf("Receive files never went on (%d saves ended)", len(saved))
+		}
+	}
+	if d.mu.TryLock() {
+		d.mu.Unlock()
+		t.Error("mu is free between the switch going on and the files being sent for")
+	}
+	d.pageRecv.mu.Unlock()
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.st.FilesWait[e.ID] == nil {
+		t.Error("the message's files weren't sent for")
 	}
 }

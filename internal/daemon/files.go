@@ -1436,8 +1436,10 @@ func (d *Daemon) holdFiles(ctx context.Context) (release func(), err error) {
 
 // fetchFilesHeld is fetchFiles for a caller that holds the turn (holdFiles). What stops it is
 // errFetchLater unless it would stop every try: the ref isn't there, or what it holds isn't the
-// message's files. sw is the Receive files switch it fetches for: the agents' or the page's.
-func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw *fileSwitch) error {
+// message's files. sw is the Receive files switch it fetches for: the agents' or the page's. A fetch
+// that a switch's going off ended is errReceiveOff too, though the switch may be on again by then:
+// git can take seconds to go (gitx's WaitDelay).
+func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw *fileSwitch) (err error) {
 	// Checked again here, after the wait for the turn, and the fetch ends if it goes off.
 	if d.refuses(sw, e) {
 		return errReceiveOff
@@ -1445,6 +1447,7 @@ func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw 
 	if d.filesHere(e) {
 		return nil
 	}
+	outer := ctx // ends with the daemon or the page's request, not with a switch
 	ctx, stopRepo := d.repoFiles.receiving(ctx)
 	defer stopRepo()
 	if dev, _ := bus.SplitAddr(e.From); dev != d.device {
@@ -1452,6 +1455,11 @@ func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw 
 		ctx, stop = sw.receiving(ctx)
 		defer stop()
 	}
+	defer func() { // before the stops above, which end ctx
+		if errors.Is(err, errFetchLater) && ctx.Err() != nil && outer.Err() == nil {
+			err = fmt.Errorf("%w: %w", errReceiveOff, err)
+		}
+	}()
 	if e.FilesAt == "" {
 		return bus.ErrNoFile
 	}
