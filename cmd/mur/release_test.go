@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -143,10 +144,10 @@ func TestUpdateNow(t *testing.T) {
 		t.Errorf("installed with updates on: %v", err)
 	}
 
-	// Off here, or the last attempt failed: offered.
+	// Off here, or the last attempt failed: offered, with no command to run by hand (#1217).
 	for _, s := range []update.Status{{Latest: "0.3.1", Off: true}, {Latest: "0.3.1", Failed: true, Error: "download: 503"}} {
 		w.report(s)
-		if v := w.page(); !v.CanInstall {
+		if v := w.page(); !v.CanInstall || v.Install != "" {
 			t.Errorf("not offered after %+v: %+v", s, v)
 		}
 	}
@@ -194,7 +195,7 @@ func TestUpdateNow(t *testing.T) {
 		t.Errorf("an old error shown while installing again: %+v", v)
 	}
 	w.report(update.Status{Latest: "0.3.1", Installed: true, Asked: true})
-	if v := w.page(); v.Installing || v.CanInstall || v.Latest != "0.3.1" {
+	if v := w.page(); v.Installing || v.CanInstall || v.Install != "" || v.Latest != "0.3.1" {
 		t.Errorf("installed: %+v", v)
 	}
 	if err := u.InstallNow(ctx, "0.3.1"); err == nil || !strings.Contains(err.Error(), "restart onto it") {
@@ -209,8 +210,15 @@ func TestUpdateNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.stop()
-	if v := s.page(); v.CanInstall || v.Installing || !strings.Contains(v.InstallError, "stopped") {
+	// The page can't install it now (#1217). The test binary isn't where the installers write, so
+	// the page names it rather than give a command that would install a second copy.
+	if v := s.page(); v.CanInstall || v.Installing || !strings.Contains(v.InstallError, "stopped") || v.Install != "" || v.Stuck == "" || v.Stuck != s.exe {
 		t.Errorf("after the updater stopped: %+v", v)
+	}
+	// One the installers wrote gets their command.
+	s.fromInstaller = true
+	if v := s.page(); v.Install != installLine("0.3.1") || v.Install == "" || v.Stuck != "" {
+		t.Errorf("after the updater stopped, on the installer's binary: %+v", v)
 	}
 	<-su.install
 	if err := su.InstallNow(ctx, "0.3.1"); err == nil || !strings.Contains(err.Error(), "stopped") || len(su.install) != 0 {
@@ -222,7 +230,10 @@ func TestUpdateNow(t *testing.T) {
 	e := newReleaseWatch("0.3.0", t.TempDir())
 	eu := &updateSetting{running: "0.3.0", gitDir: e.gitDir, check: make(chan struct{}, 1), install: make(chan string, 1), releases: e}
 	e.report(update.Status{Latest: "0.3.1", Off: true})
-	if v := e.page(); v.CanInstall {
+	// Nor given a command: the variable may mean a package manager has the binary.
+	e.fromInstaller = true
+	e.stop()
+	if v := e.page(); v.CanInstall || v.Install != "" || v.Stuck != "" {
 		t.Errorf("offered with MURMUR_NO_UPDATE: %+v", v)
 	}
 	if err := eu.InstallNow(ctx, "0.3.1"); err == nil || len(eu.install) != 0 {
@@ -230,67 +241,103 @@ func TestUpdateNow(t *testing.T) {
 	}
 }
 
-// An updater that can't replace its binary goes on watching for another in its place, so Run
-// doesn't return. The page isn't offered Update now all the same, as it would be refused each time.
+// An updater that can't write its binary's folder goes on watching for another binary in its
+// place, so Run doesn't return. Update now, which would be refused each time, isn't offered all the
+// same: the page says how to install by hand (#1217).
 func TestUpdateNowIsNotOfferedWhereItCantInstall(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
-	t.Setenv("MURMUR_NO_UPDATE", "")
-	_, clone := cloneOf(t, t.TempDir())
-	exe := filepath.Join(t.TempDir(), "mur")
-	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	lock := exe + ".update.lock"
-	if err := os.WriteFile(lock, nil, 0o444); err != nil {
+	if self, err = filepath.EvalSymlinks(self); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(lock, 0o600)
-	// Some test environments run as root and can write despite the permission bits.
-	f, err := os.OpenFile(lock, os.O_RDWR, 0o600)
-	if err == nil {
-		f.Close()
-		t.Skip("permissions do not prevent writing")
-	}
-	if !errors.Is(err, os.ErrPermission) {
-		t.Fatal(err)
-	}
+	for _, c := range []struct {
+		name      string
+		installer bool
+	}{{"in the installers' folder", true}, {"elsewhere", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+			t.Setenv("MURMUR_NO_UPDATE", "")
+			if c.installer { // the advice goes by where the running binary is, here the test's
+				if err := os.Mkdir(filepath.Join(home, ".local"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Dir(self), filepath.Join(home, ".local", "bin")); err != nil {
+					t.Skipf("can't make a link here: %v", err)
+				}
+			}
+			_, clone := cloneOf(t, t.TempDir())
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "mur")
+			if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			lock := exe + ".update.lock"
+			if runtime.GOOS == "windows" { // where a folder's mode doesn't stop a write
+				if err := os.WriteFile(lock, nil, 0o444); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Chmod(lock, 0o600)
+			} else {
+				if err := os.Chmod(dir, 0o555); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Chmod(dir, 0o755)
+			}
+			// Some test environments run as root and can write despite the permission bits.
+			f, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
+			if err == nil {
+				f.Close()
+				t.Skip("permissions do not prevent writing")
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
 
-	w := newReleaseWatch("0.3.0", filepath.Join(clone, ".git"))
-	// The release is known from an earlier check: this one fails before it asks for any.
-	w.recorded, w.readAt = "0.3.1", time.Now()
-	u := &updateSetting{running: "0.3.0", gitDir: w.gitDir, check: make(chan struct{}, 1), install: make(chan string, 1), releases: w}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	reported := make(chan struct{}, 16)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		update.Run(ctx, update.Options{Version: "0.3.0", GitDir: w.gitDir, Executable: exe, URL: "http://127.0.0.1:1",
-			Check: u.check, Install: u.install, Report: func(s update.Status) {
-				w.report(s)
-				reported <- struct{}{}
-			}}, func() { t.Error("restarted") })
-	}()
-	defer func() { cancel(); <-done }()
-	select {
-	case <-reported:
-	case <-ctx.Done():
-		t.Fatal("the updater reported nothing")
-	}
-	select {
-	case <-done:
-		t.Fatal("the updater returned, so this tests nothing")
-	default:
-	}
-	if v := w.page(); v.Latest != "0.3.1" || v.Auto || v.CanInstall {
-		t.Errorf("the page is told %+v, want 0.3.1 out with no Update now", v)
-	}
-	if err := u.InstallNow(ctx, "0.3.1"); !errors.Is(err, errUpdaterStopped) || len(u.install) != 0 {
-		t.Errorf("Update now: %v, want %v", err, errUpdaterStopped)
+			w := newReleaseWatch("0.3.0", filepath.Join(clone, ".git"))
+			// The release is known from an earlier check: this one fails before it asks for any.
+			w.recorded, w.readAt = "0.3.1", time.Now()
+			u := &updateSetting{running: "0.3.0", gitDir: w.gitDir, check: make(chan struct{}, 1), install: make(chan string, 1), releases: w}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			reported := make(chan struct{}, 16)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				update.Run(ctx, update.Options{Version: "0.3.0", GitDir: w.gitDir, Executable: exe, URL: "http://127.0.0.1:1",
+					Check: u.check, Install: u.install, Report: func(s update.Status) {
+						w.report(s)
+						reported <- struct{}{}
+					}}, func() { t.Error("restarted") })
+			}()
+			defer func() { cancel(); <-done }()
+			select {
+			case <-reported:
+			case <-ctx.Done():
+				t.Fatal("the updater reported nothing")
+			}
+			time.Sleep(50 * time.Millisecond) // a Run that returned after its report would have by now
+			select {
+			case <-done:
+				t.Fatal("the updater returned, so this tests nothing")
+			default:
+			}
+			install, stuck := "", self
+			if c.installer {
+				install, stuck = installLine("0.3.1"), ""
+			}
+			if v := w.page(); v.Latest != "0.3.1" || v.CanInstall || v.Install != install || v.Stuck != stuck {
+				t.Errorf("the page is told %+v, want 0.3.1 out, no Update now, install %q and stuck %q", v, install, stuck)
+			}
+			if err := u.InstallNow(ctx, "0.3.1"); !errors.Is(err, errUpdaterStopped) || len(u.install) != 0 {
+				t.Errorf("Update now: %v, want %v", err, errUpdaterStopped)
+			}
+		})
 	}
 }
 
@@ -300,7 +347,13 @@ func TestInstallLinePinsPrereleases(t *testing.T) {
 	if l := installLine("0.3.1-nightly.20261109"); !strings.Contains(l, "MURMUR_VERSION") || !strings.Contains(l, "v0.3.1-nightly.20261109") {
 		t.Errorf("prerelease: %s", l)
 	}
-	if l := installLine("0.3.1"); strings.Contains(l, "MURMUR_VERSION") {
+	if l := installLine("0.3.1"); l == "" || strings.Contains(l, "MURMUR_VERSION") {
 		t.Errorf("stable release pinned: %s", l)
+	}
+	// What isn't a release version never reaches a command a person pastes.
+	for _, bad := range []string{"0.3.2+';calc", "0.3.2-x'y", "0.3", ""} {
+		if l := installLine(bad); l != "" {
+			t.Errorf("%q: %s", bad, l)
+		}
 	}
 }

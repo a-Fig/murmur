@@ -65,9 +65,12 @@ information in the request; a network failure waits quietly for the next hour. A
     found the file changed only at its own hourly check, and for up to an hour a machine ran two
     versions from one file. It restarts only once the file answers `version`: one that doesn't run
     yet, as while an installer writes it, is no daemon to restart onto. A daemon whose updater has
-    stopped (a binary it can't replace) goes on watching, since there, after a sudo install to
-    `/usr/local/bin` say, only an installer puts a new binary in place. Its report says it stopped
-    (`Status.Stopped`), as it no longer returns. A development build doesn't watch. Daemons that start together check together, and one takes the update lock: the others
+    stopped installing (a binary it can't replace) goes on watching, since there, after a sudo
+    install to `/usr/local/bin` say, only an installer puts a new binary in place. Its report says
+    it stopped (`Status.Stopped`), as it no longer returns. The watch misses an update at another
+    path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
+    After those, each clone's daemon is restarted by hand. A development build doesn't watch.
+    Daemons that start together check together, and one takes the update lock: the others
     find it held, report nothing failed, and check again 10 s later, by when the watch has usually
     restarted them onto what it installed. Windows refuses a rename over a file any process has
     open, whatever it shares, and each watch has the binary open for a moment (antivirus a new
@@ -113,8 +116,19 @@ information in the request; a network failure waits quietly for the next hour. A
   it", then "Installed" with Restart now, or why it failed.
   - *Not offered* while updates are on and working (they install it within the hour, or at once
     after a change), while an update waits for its restart, once this daemon's updater has
-    stopped (a binary it can't replace), since nothing would act on it, or while
+    stopped installing (a binary it can't replace), since nothing would act on it, or while
     `MURMUR_NO_UPDATE` is set on the daemon, which may mean something else manages the binary.
+    Once the updater has stopped installing, About says how to install it by hand instead (#1217,
+    2026-11-28), and the sidebar's "X is out" points there. When the running binary is in
+    `~/.local/bin`, where both installers write, that is the installer's one line with a copy
+    button (`Version.Install`). Nothing to run follows it: each clone's daemon sees the new binary
+    (*Another binary in place*, above) and its page offers Restart now. Anywhere else the
+    installer would only add a second
+    copy beside the one that runs, so About names the binary (`Version.Stuck`) and says to update
+    it there. Deleting it for the installer's copy isn't offered: `mur join` wrote its path into
+    each agent's MCP entry and hooks, which the installer doesn't rewrite (Opus review). With
+    `MURMUR_NO_UPDATE` it says neither; `mur version` gives its line by the same rule. Before #1217 a person learned the last update failed and
+    found nothing to press.
   - *With updates off* (#1099, 2026-11-22), the updater still checks on the same schedule: at
     start, hourly, and when the page asks, at least 10 s apart. An Off check reads which release a
     check with updates on would install, records it (`latest.json`) and reports it, and stops
