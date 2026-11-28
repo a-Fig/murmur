@@ -35,7 +35,7 @@ func TestTheOwnerLettingFilesInFetchesWhatCameWithoutThem(t *testing.T) {
 	if d.st.FilesWait[e.ID] == nil {
 		t.Fatal("the message's files weren't sent for")
 	}
-	views := d.fileViewsLocked(e)
+	views := d.fileViewsLocked(e, false)
 	want := filepath.Join(d.filesDir(e), "build.log")
 	if len(views) != 1 || views[0].Path != want || !views[0].Fetching {
 		t.Errorf("the file on its way: %+v, want it on its way to %s", views, want)

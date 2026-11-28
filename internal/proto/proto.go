@@ -121,6 +121,10 @@ const MaxPrompt = 4096
 // ProofProtocol is the first protocol whose daemon proves itself (Proof).
 const ProofProtocol = 12
 
+// FromProtocol is the first protocol whose daemon follows a Pi move (Hello.From, #1145). An older
+// one registers the moved server as a new session.
+const FromProtocol = 25
+
 // NotRegistered is the daemon's refusal of a request from a session it doesn't have live. It is
 // answered before the request does anything, so a shell command makes the request again after a
 // new hello (#953).
@@ -555,6 +559,10 @@ type SessionDetail struct {
 	DeviceSeen time.Time `json:"deviceSeen,omitzero"`
 	LastActive time.Time `json:"lastActive,omitzero"`
 	StoppedAt  time.Time `json:"stoppedAt,omitzero"` // a session of this device that has stopped
+	// IdleInT3 says a stopped session of this device is a T3 thread T3 stopped while it was idle:
+	// a message still wakes it through its route, unless NoWake or do not disturb says otherwise,
+	// as send says (#669, #1340).
+	IdleInT3 bool `json:"idleInT3,omitempty"`
 	// Offline says the session is off the mesh, and a message to it is refused: its T3 thread is
 	// settled, archived or deleted (#189), or another thread started it (#188). DelegateOf, for a
 	// session of this device that another thread started, names the session to message instead,

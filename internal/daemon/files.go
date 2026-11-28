@@ -1953,8 +1953,8 @@ func (d *Daemon) fileOf(ctx context.Context, id string, index int) (string, []by
 // A file on its way (fetchKeptLocked) has the path it will be saved at: the session may never read
 // this message again, as its inbox lets go of what it returns, and saveFile renames the file into
 // place whole. Caller holds mu.
-func (d *Daemon) fileViewsLocked(e bus.Event) []proto.FileView {
-	if len(e.Files) == 0 || d.refuses(&d.agentRecv, e) {
+func (d *Daemon) fileViewsLocked(e bus.Event, refused bool) []proto.FileView {
+	if len(e.Files) == 0 || refused {
 		return nil
 	}
 	views := make([]proto.FileView, 0, len(e.Files))
