@@ -411,8 +411,9 @@ in between is met the same way. The daemon refuses that
   paragraph was the subject and was cut at 120 characters (#1021). `--subject` gives one of the agent's own. Three
   words after `send` still mean SUBJECT BODY, the form v0.5.1 documents, with a note on stderr
   giving the new one. A call that worked before sends what it did, unless it was `TO -` (now
-  stdin) or one of its words was `--` or the option (`--subject`, `-subject`, `--subject=…`),
-  which now mean what they say here. Making
+  stdin), one of its words was `--` or the option (`--subject`, `-subject`, `--subject=…`),
+  which now mean what they say here, or its SUBJECT is over 72 characters, which is now refused
+  (Subject length, below). Making
   the subject another way, such as with a small model (#1023), would change `subjectFor` alone.
 - **Subject length** (#876, 2026-11-28). A subject an agent writes is at most 72 characters, and a
   longer one is refused, not cut: nothing is sent, and the error gives its length and the limit
