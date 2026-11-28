@@ -8,7 +8,7 @@ import {
 } from "./state.js";
 import { AuthError, api } from "./api.js";
 import { deny, poll, tokenEra, waitingSends } from "./sync.js";
-import { render, go } from "./render.js";
+import { render, go, goSettings } from "./render.js";
 import {
   liveSessions, quietSessions, hideButton, quietFold, deviceDot, presence, settledFold, deviceLabel, host,
   allConversations, sideSessionBody,
@@ -270,7 +270,7 @@ function sidebarFoot() {
           h("span", { class: "account-name truncate" }, a.name),
           h("span", { class: "name-taken" }, "New name"),
         )
-      : h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => go("settings") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name), ownerBadge(ui.state?.device))
+      : h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => goSettings("device") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name), ownerBadge(ui.state?.device))
     : offer
       ? h("button", { class: "account-chip account-offer", title: offerTip, "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank account-offer-ico", "aria-hidden": "true" }, offer.name[0].toUpperCase()), h("span", { class: "account-name truncate" }, "Use " + offer.name + "?"))
       : h("button", { class: "account-chip account-none", title: "Agents see your name, and send to it.", "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank", "aria-hidden": "true" }, icon("user")), h("span", { class: "account-name truncate" }, "Choose your name"));
@@ -376,7 +376,7 @@ function updateInfo() {
   if (v.auto) return { kind: "auto", text: "Updating to " + v.latest, title: NAME + " installs it on its own." };
   // One this daemon can't install (#1217) is installed by hand, as Settings says.
   const how = v.install || v.stuck ? " Settings says how to install it." : " Settings can install it.";
-  return { kind: "manual", text: v.latest + " is out", title: (v.off ? "Updates are off here." : "The last update failed here.") + how, act: () => go("settings") };
+  return { kind: "manual", text: v.latest + " is out", title: (v.off ? "Updates are off here." : "The last update failed here.") + how, act: () => goSettings("all") };
 }
 
 function updateIcon(info) {

@@ -9,7 +9,7 @@ import {
 import { onlyMine, setOnlyMine } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { deliver, queueSettings, saveSettings, deny, poll } from "./sync.js";
-import { announce, render, go, starRow } from "./render.js";
+import { announce, render, go, goSettings, starRow } from "./render.js";
 import { personBadges } from "./sidebar.js";
 import {
   modelOf, sessionState, dotted, statusDot, prFor, prBadge, presence, settledSessions, isSettled,
@@ -1093,7 +1093,7 @@ function modeNote() {
   if (mode === "online") return null;
   return h(
     "button",
-    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => go("settings") },
+    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => goSettings("device") },
     icon(mode === "invisible" ? "eyeOff" : "bellOff"),
     h("span", null, mode === "invisible" ? "Invisible: your agents here are off " + NAME : "Do not disturb: others' messages to your agents here wait"),
   );
