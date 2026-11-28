@@ -166,10 +166,10 @@ func (w *releaseWatch) page() web.Version {
 		v.InstallError = w.installErr // an error about another release would mislead
 	}
 	// Updates won't install Latest (off here, or the last attempt failed), so a person can, from
-	// the page if this daemon's updater can do it. Once it has stopped, as on a binary it can't
-	// replace, it is done by hand (#1217): with the installer when that writes the binary running
-	// here, else where the binary lives, which the page names. MURMUR_NO_UPDATE may mean a package
-	// manager or Nix has the binary, so it gets neither.
+	// the page if this daemon's updater can do it. Once it installs no more, as on a binary it
+	// can't replace, it is done by hand (#1217): with the installer when that writes the binary
+	// running here, else where the binary lives, which the page names. MURMUR_NO_UPDATE may mean a
+	// package manager or Nix has the binary, so it gets neither.
 	manual := v.Latest != "" && !w.last.Installed && !v.Auto && !w.installing
 	v.CanInstall = manual && !w.envOff && !w.stopped.Load()
 	if manual && !w.envOff && w.stopped.Load() {
