@@ -102,6 +102,14 @@ from it is in [a person on the page](people.md).
   which #656 headed with its details, hold little more than the card does.
 - **Themes** are palettes over the same design. Dim is the default (#939). The daemon includes
   its saved theme in the page's HTML so it can paint in that palette before JavaScript runs.
+  Settings shows a theme before you pick it (#1131): resting a mouse on a theme button, or focusing
+  it, opens a small window with Murmur in that theme, and the page's own theme never changes until a
+  click. The window (`themepeek.js`) is one iframe whose `srcdoc` is built from constants: `<html
+  data-theme>`, a link to `/assets/style.css`, and sample markup in the page's classes. The page's
+  own stylesheet styles it, so it can't drift from the themes. The frame is 1280 x 800 so the desktop
+  layout applies, scaled down; it is sandboxed without scripts, inert, and outside `#root` so renders
+  leave it alone. It fits the content policy as it is: no inline styles, and a srcdoc frame inherits
+  the policy and loads `'self'` assets. A touch chooses on tap and shows no window.
 - **Page preferences** (#941). The theme lives in `murmur/app/theme` in the user's config directory.
   Every daemon reads it on page load, so the same palette follows the app and the browser across
   repos. Only mine and folded Tags live in `.git/murmur/page-preferences.json` because each repo

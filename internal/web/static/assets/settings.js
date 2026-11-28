@@ -481,9 +481,9 @@ function themeSection() {
                 role: "radio",
                 "aria-checked": theme === id ? "true" : "false",
                 tabindex: theme === id ? 0 : -1,
-                "data-tip": THEME_TIPS[id],
+                "aria-description": THEME_TIPS[id], // the popup (themepeek.js) shows it, so no tip too
                 "data-key": "theme-" + id,
-                "data-theme-preview": id,
+                "data-peek": id,
                 onclick: () => setTheme(id),
                 onkeydown: (e) => {
                   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
