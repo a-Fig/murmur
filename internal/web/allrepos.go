@@ -124,23 +124,27 @@ func ReadAllRepos(path string) (AllReposRecord, error) {
 	return r, nil
 }
 
-// whole says each setting the record holds has the write that set it, from 1 to the record's
-// count, and it names a write for no other. A write numbered past the count would be taken again
-// with every later write, and a setting with none would show as set on the tab while no repo takes
-// it.
+// whole says the record has an ID once it has been written, and each setting it holds has the
+// write that set it, from 1 to the record's count. A write numbered past the count would be taken
+// again with every later write, and without a write, or an ID, a setting would show as set on the
+// tab while no repo takes it.
+//
+// Set may name more than the record holds. A newer release's setting is one this daemon doesn't
+// know, and refusing the record for it would take no change here and start a new record at the
+// next save, losing every other setting. That save keeps the name in Set but not the value, so a
+// name this daemon knows may have no value either.
 func (r AllReposRecord) whole() bool {
+	if r.Seq > 0 && r.ID == "" {
+		return false
+	}
 	var none Settings
-	named := 0
 	for _, f := range r.Settings.fields(&none) {
 		seq, ok := r.Set[f.name]
-		if f.has != ok || ok && (seq < 1 || seq > r.Seq) {
+		if f.has && !ok || ok && (seq < 1 || seq > r.Seq) {
 			return false
 		}
-		if ok {
-			named++
-		}
 	}
-	return named == len(r.Set)
+	return true
 }
 
 // SetAllRepos sets every setting change has, for all repos, and returns the record as written.

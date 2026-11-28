@@ -67,15 +67,14 @@ func TestAllReposRecord(t *testing.T) {
 	if r, err := ReadAllRepos(path); err != nil || r.ID != "" {
 		t.Errorf("a record with a busy choice the page wouldn't save: %+v %v, want an empty one", r, err)
 	}
-	// Nor is one whose write numbers don't add up: a setting set at a write past the count would be
-	// taken again with every later write, and one with no write would show as set while no repo
-	// takes it.
+	// So does one whose write numbers don't add up: a setting set at a write past the count would be
+	// taken again with every later write, and one with no write, or in a record with no ID, would
+	// show as set while no repo takes it.
 	for _, rec := range []string{
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":999}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":0}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true}}`,
-		`{"id":"x","seq":2,"settings":{},"set":{"busy":1}}`,
-		`{"id":"x","seq":2,"settings":{"busy":"whole"},"set":{"busy":1,"theme":2}}`,
+		`{"seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":1}}`,
 	} {
 		if err := os.WriteFile(path, []byte(rec), 0o600); err != nil {
 			t.Fatal(err)
@@ -89,6 +88,52 @@ func TestAllReposRecord(t *testing.T) {
 	}
 	if r, err := ReadAllRepos(path); err != nil || r.ID != "x" {
 		t.Errorf("a whole record: %+v %v", r, err)
+	}
+}
+
+// A newer release's setting, in a record an older daemon reads and saves, costs none of the
+// settings the older one knows: it takes them, and its save goes on with the same record. The save
+// keeps the new setting's name and not its value, which the newer daemon reads as not set (Opus's
+// review of fd0fc43b).
+func TestAllReposRecordWithASettingThisReleaseDoesNotKnow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "all-repos.json")
+	if err := os.WriteFile(path, []byte(`{"id":"x","seq":3,"settings":{"busy":"whole","receiveFiles":true,"newer":"on"},`+
+		`"set":{"busy":1,"receiveFiles":2,"newer":3}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReadAllRepos(path)
+	if err != nil || r.ID != "x" || r.Seq != 3 {
+		t.Fatalf("the record: %+v %v, want it read", r, err)
+	}
+	var s Settings
+	if !r.Since(&s, "", 0) || s.Busy != BusyWhole || !s.ReceiveFiles {
+		t.Errorf("from the record: %+v, want busy whole and receiving on", s)
+	}
+
+	on := true
+	if _, err := SetAllRepos(path, AllRepos{SendFiles: &on}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = ReadAllRepos(path)
+	if err != nil || r.ID != "x" || r.Seq != 4 {
+		t.Fatalf("after a save: %+v %v, want the same record at its fourth write", r, err)
+	}
+	a := r.Settings
+	if a.Busy == nil || *a.Busy != BusyWhole || a.ReceiveFiles == nil || !*a.ReceiveFiles || a.SendFiles == nil || !*a.SendFiles {
+		t.Errorf("after a save, the settings are %+v, want busy, receiving and sending", a)
+	}
+	if r.Set["busy"] != 1 || r.Set["receiveFiles"] != 2 || r.Set["newer"] != 3 || r.Set["sendFiles"] != 4 {
+		t.Errorf("after a save, the writes are %v, want each setting's own kept and sendFiles at 4", r.Set)
+	}
+
+	// The daemon that knows a setting whose value was lost so reads the rest, and takes no value
+	// for that one.
+	if err := os.WriteFile(path, []byte(`{"id":"x","seq":2,"settings":{"receiveFiles":true},"set":{"busy":1,"receiveFiles":2}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = Settings{Busy: BusyWhole}
+	if r, err := ReadAllRepos(path); err != nil || r.ID != "x" || !r.Since(&s, "", 0) || s.Busy != BusyWhole || !s.ReceiveFiles {
+		t.Errorf("a record that lost busy's value: %+v %v, taken as %+v; want receiving on and busy left alone", r, err, s)
 	}
 }
 
