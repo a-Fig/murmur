@@ -541,7 +541,9 @@ func (d *Daemon) settingsPath() string { return filepath.Join(d.dir, "settings.j
 
 // loadSettings reads settings.json, or takes the defaults if there is none, it can't be read, or it
 // holds something the page wouldn't have saved. The file is left alone then: the next save replaces
-// it.
+// it. But files are kept from the agents then, both ways, until the person turns Agents too on: the
+// file may have said so, and by default a main switch turned on would be the agents' as well
+// (Opus's review of 6c98d6f0).
 func (d *Daemon) loadSettings() { d.useSettings(os.ReadFile(d.settingsPath())) }
 
 // useSettings is loadSettings, given what reading the file gave.
@@ -559,6 +561,8 @@ func (d *Daemon) useSettings(b []byte, err error) {
 	if err != nil {
 		d.log.Printf("settings.json isn't usable, so the defaults stand: %v", err)
 		d.settings.AllSeq = allUnknown
+		d.settings.AgentsSendOff, d.settings.AgentsReceiveOff = true, true
+		d.applyFiles(d.settings)
 		return
 	}
 	d.settings = read

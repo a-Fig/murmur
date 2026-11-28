@@ -17,7 +17,9 @@ Each device has, for each repo, a main switch each way, **Send files** and **Rec
 **All repos**, which also sets it in repos joined later (#816, [page](page.md)). That goes for
 anyone who used files on a nightly too. Once one is on, a second under it, **Agents too**, says
 whether it is the agents' as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`).
-All are kept in `settings.json` with the page's other settings.
+All are kept in `settings.json` with the page's other settings. If the daemon can't use that file,
+both main switches are off, and Agents too stays off until the person turns it on, even if it was
+on before.
 
 The mesh owner's **Allow files** policy defaults to On. Off stops file sends and downloads
 for the repo, including fetches already under way. Text still arrives. Older daemons may
