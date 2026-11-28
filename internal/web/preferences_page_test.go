@@ -95,20 +95,18 @@ func TestAFailedImportStillReadsTheSavedPreferences(t *testing.T) {
 }
 
 // The theme preview (#1131) is a frame that loads the page's own stylesheet under the page's content
-// policy, so its markup can't carry what the policy blocks, and the frame can't run script.
+// policy, and its document is built with DOM calls, so it carries no markup string, inline style or
+// script.
 func TestThemePeekFrameStaysInsidePolicy(t *testing.T) {
 	b, err := static.ReadFile("static/assets/themepeek.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, bad := range []string{" style=", "<style", "<script", "allow-scripts", "innerHTML"} {
+	for _, bad := range []string{" style=", "<style", "<script", `"script"`, `.style.cssText`} {
 		if strings.Contains(src, bad) {
-			t.Errorf("themepeek.js contains %q, which the frame's policy or its purpose rules out", bad)
+			t.Errorf("themepeek.js contains %q, which the frame's policy rules out", bad)
 		}
-	}
-	if !strings.Contains(src, `"sandbox", "allow-same-origin"`) {
-		t.Error("the preview frame should be sandboxed with allow-same-origin only")
 	}
 	prefs, err := static.ReadFile("static/assets/preferences.js")
 	if err != nil {

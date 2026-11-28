@@ -1,12 +1,12 @@
 // A small window that opens from a theme button in Settings and shows Murmur in that theme (#1131).
 //
-// The window is one iframe, kept for the page's life, whose document is built here from constants:
+// The window is one iframe, kept for the page's life, whose document is built here from constants, with DOM calls:
 // <html data-theme="..."> and a link to the page's own style.css, so the miniature is styled by the
 // same rules as the page, themes' fonts and media queries included, and nothing is copied that could
 // go stale. Its markup uses the page's classes over a made-up conversation, and nothing from the
 // person's own data. The frame has a desktop-sized viewport, scaled down with a CSS transform, so
-// the desktop layout applies. It runs no script (sandbox without allow-scripts), takes no pointer
-// or focus, and is hidden from assistive tech. Showing another theme changes only its data-theme.
+// the desktop layout applies. It runs no script (none is put in it; a sandbox attribute would stop WebKit
+// from loading its stylesheet), takes no pointer or focus, and is hidden from assistive tech. Showing another theme changes only its data-theme.
 //
 // Like the tip (tips.js), the window lives outside #root, which every render rebuilds. A mouse that
 // rests on a button shows it after a short wait; keyboard focus shows it at once; moving along the
@@ -25,55 +25,55 @@ const EDGE = 8;
 const WAIT_MS = 180; // a mouse resting on a button, before the window opens
 const READY_MS = 4000; // how long a frame gets to load before this open gives up
 
-const ic = (name) => icon(name).outerHTML;
-const face = (ghost, accessory = "", dev = "dev-c6") =>
-  `<span class="avatar dev-fill ${dev} avatar-ghost" aria-hidden="true"><img src="/assets/ghosts/${ghost}.svg" alt="">${accessory && `<img src="/assets/ghosts/${accessory}.svg" alt="">`}</span>`;
-const pair = (a, b) => `<span class="avatar-pair">${a}${b}</span>`;
+const t = (tag, cls, ...kids) => h(tag, cls ? { class: cls } : null, ...kids);
+const b = (cls, ...kids) => h("button", { class: cls, tabindex: "-1" }, ...kids);
+const img = (name) => h("img", { src: "/assets/ghosts/" + name + ".svg", alt: "" });
+const face = (ghost, accessory, dev = "dev-c6") => h("span", { class: "avatar dev-fill " + dev + " avatar-ghost", "aria-hidden": "true" }, img(ghost), accessory && img(accessory));
+const pair = (a, c) => t("span", "avatar-pair", a, c);
 const row = (name, doing, pres, ghost, accessory, current) =>
-  `<li class="side-li"><button class="side-session"${current ? ' aria-current="page"' : ""} tabindex="-1"><span class="pres-wrap">${face(ghost, accessory)}<span class="pres ${pres}"></span></span>` +
-  `<span class="side-session-text"><span class="name-line"><span class="side-session-name truncate">${name}</span></span><span class="side-session-doing truncate">${doing}</span></span></button></li>`;
-const chat = (title, preview, time, a, b, current) =>
-  `<button class="chat-row"${current ? ' aria-current="true"' : ""} tabindex="-1">${pair(a, b)}<span class="chat-row-text"><span class="chat-row-line"><span class="chat-row-title truncate">${title}</span><span class="chat-row-time">${time}</span></span>` +
-  `<span class="chat-row-line"><span class="chat-row-preview truncate">${preview}</span></span></span></button>`;
-const theirs = (ghost, accessory, from, via, time, subject, body, first = true) =>
-  `<article class="chat-msg chat-msg-face${first ? " chat-msg-first" : ""}">${first ? face(ghost, accessory) : '<span class="avatar-gap"></span>'}<div class="chat-msg-main">` +
-  (first ? `<div class="chat-msg-head"><span class="chat-msg-from truncate">${from}</span><span class="chat-msg-via truncate">${via}</span><span class="chat-msg-time">${time}</span></div>` : "") +
-  (subject ? `<div class="chat-msg-subject">${subject}</div>` : "") +
-  `<div class="chat-msg-body rich"><p>${body}</p></div></div></article>`;
-const mine = (body, first = true) => `<article class="chat-msg chat-msg-own${first ? " chat-msg-first" : ""}"><div class="chat-bubble rich"><p>${body}</p></div></article>`;
+  t("li", "side-li", h("button", { class: "side-session", "aria-current": current ? "page" : null, tabindex: "-1" }, t("span", "pres-wrap", face(ghost, accessory), t("span", "pres " + pres)), t("span", "side-session-text", t("span", "name-line", t("span", "side-session-name truncate", name)), t("span", "side-session-doing truncate", doing))));
+const chat = (title, preview, time, a, c, current) =>
+  h("button", { class: "chat-row", "aria-current": current ? "true" : null, tabindex: "-1" }, pair(a, c), t("span", "chat-row-text", t("span", "chat-row-line", t("span", "chat-row-title truncate", title), t("span", "chat-row-time", time)), t("span", "chat-row-line", t("span", "chat-row-preview truncate", preview))));
+const theirs = (ghost, accessory, time, subject, body, first = true) =>
+  t("article", "chat-msg chat-msg-face" + (first ? " chat-msg-first" : ""), first ? face(ghost, accessory) : t("span", "avatar-gap"),
+    t("div", "chat-msg-main", first && t("div", "chat-msg-head", t("span", "chat-msg-from truncate", "quiet-otter"), t("span", "chat-msg-via truncate", "claude-code"), t("span", "chat-msg-time", time)), subject && t("div", "chat-msg-subject", subject), t("div", "chat-msg-body rich", t("p", "", body))));
+const mine = (body) => t("article", "chat-msg chat-msg-own chat-msg-first", t("div", "chat-bubble rich", t("p", "", body)));
+const tab = (label, n, on) => h("button", { role: "tab", "aria-selected": on ? "true" : "false", tabindex: "-1" }, label, t("span", "g-tab-n", n));
 
-const otter = face("ghost-murmur", "", "dev-c6");
-const ibis = face("ghost-psst", "acc-tophat", "dev-c1");
-const finch = face("ghost-jabber", "acc-flower", "dev-c4");
-
-// The page's markup in miniature: its sidebar, a conversation list and an open conversation, with a
-// made-up conversation. Everything here is a constant (nothing from a message or a person), and
-// nothing in it can take focus (every button has tabindex -1, the frame is inert).
-const SAMPLE =
-  `<div class="app"><aside class="sidebar" data-app-sidebar="" id="sidebar"><div class="sidebar-header"><img class="brand-mark" src="/assets/lockup-white.svg" alt="">` +
-  `<button class="repo-btn" tabindex="-1"><span class="dot ok"></span><span class="repo-name truncate">huddle</span>${ic("chevronDown")}</button><button class="icon-btn" tabindex="-1">${ic("panel")}</button></div>` +
-  `<div class="sidebar-content"><nav class="sidebar-group g-top"><button class="menu-button" tabindex="-1">${ic("users")}<span class="label">Sessions</span><span class="menu-count">6</span></button>` +
-  `<button class="menu-button" aria-current="page" tabindex="-1">${ic("message")}<span class="label">Conversations</span><span class="menu-count">4</span></button>` +
-  `<button class="menu-button" tabindex="-1">${ic("clock")}<span class="label">Recent</span></button></nav>` +
-  `<div class="sidebar-group dev-group"><button class="device-link" tabindex="-1">${ic("chevronRight")}<span class="label"><span class="dev-swatch dev-c6"></span><span class="dev-name truncate">This device</span></span><span class="dev-you">you</span><span class="menu-count">3</span></button>` +
-  `<ul class="sidebar-menu side-sessions">${row("quiet-otter", "Adding empty states", "pres-on", "ghost-murmur", "", true)}${row("calm-finch", "Reviewing the API", "pres-idle", "ghost-jabber", "acc-flower")}${row("brave-heron", "Fixing the mobile nav", "pres-on", "ghost-psst", "acc-tophat")}</ul></div></div>` +
-  `<div class="sidebar-foot"><div class="foot-account"><button class="account-chip" tabindex="-1"><span class="avatar dev-fill dev-c3 avatar-person">S</span><span class="account-name truncate">sam</span></button><button class="icon-btn" tabindex="-1">${ic("settings")}</button></div></div></aside>` +
-  `<main class="main"><div class="content content-chat"><div class="page chat-page"><div class="chat chat-open"><nav class="chat-list g-list"><div class="g-head"><div class="g-head-row"><div class="g-head-text"><h2>Conversations</h2><p class="g-head-doing">4 conversations</p></div>` +
-  `<div class="g-head-actions"><button class="icon-btn" tabindex="-1">${ic("users")}</button><button class="icon-btn" tabindex="-1">${ic("compose")}</button></div></div></div>` +
-  `<label class="field g-search">${ic("search")}<input type="search" placeholder="Search conversations" tabindex="-1" disabled></label>` +
-  `<div class="segmented g-kinds" role="tablist"><button role="tab" aria-selected="true" tabindex="-1">All<span class="g-tab-n">4</span></button><button role="tab" aria-selected="false" tabindex="-1">Direct<span class="g-tab-n">3</span></button><button role="tab" aria-selected="false" tabindex="-1">Group<span class="g-tab-n">1</span></button></div>` +
-  `${chat("quiet-otter", "quiet-otter: Pushed, CI is running", "now", otter, finch, true)}${chat("calm-finch &amp; brave-heron", "calm-finch: API review is done", "6m ago", finch, ibis)}` +
-  `${chat("group:frontend", "brave-heron: Mobile nav is fixed", "21m ago", ibis, otter)}${chat("sam &amp; calm-finch", "calm-finch: Re: Rate limits", "1h ago", finch, ibis)}</nav>` +
-  `<section class="chat-pane"><header class="chat-head"><button class="chat-back" tabindex="-1">${ic("arrowLeft")}</button>${pair(otter, finch)}<div class="chat-head-text"><h2 class="chat-title truncate">quiet-otter</h2><span class="chat-about truncate">Active now</span></div></header>` +
-  `<div class="chat-thread"><div class="chat-day"><span>Today</span></div>` +
-  `${theirs("ghost-murmur", "", "quiet-otter", "claude-code", "10:42 AM", "Empty states", "Added them to the sessions list. Could you read the copy?")}${mine("Looks good. Ship it.")}` +
-  `${theirs("ghost-murmur", "", "quiet-otter", "claude-code", "10:51 AM", "", "Pushed, and CI is running. I'll tell you when it passes.")}</div>` +
-  `<div class="pane-foot"><div class="composer-wrap"><div class="composer"><textarea class="composer-input" rows="1" placeholder="Message quiet-otter" tabindex="-1" readonly></textarea>` +
-  `<div class="composer-bar"><button class="composer-attach" tabindex="-1">${ic("paperclip")}</button><button class="composer-chip" tabindex="-1"><span class="status-dot pres-on"></span><span class="truncate">quiet-otter</span>${ic("chevronDown")}</button>` +
-  `<span class="composer-hint"><kbd>Enter</kbd> to send</span><button class="composer-send" tabindex="-1" disabled>${ic("arrowUp")}</button></div></div></div></div></section></div></div></div></main></div>`;
-
-const srcdoc = (theme) =>
-  `<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/assets/style.css"></head><body>${SAMPLE}</body></html>`;
+// The page's markup in miniature: its sidebar, a conversation list and an open conversation, over a
+// made-up conversation, built with the page's own h and icons. Everything is a constant (nothing from
+// a message or a person), and nothing in it can take focus (every button has tabindex -1, and the
+// frame is inert).
+function sample() {
+  const otter = face("ghost-murmur", "");
+  const ibis = face("ghost-psst", "acc-tophat", "dev-c1");
+  const finch = face("ghost-jabber", "acc-flower", "dev-c4");
+  return t("div", "app",
+    h("aside", { class: "sidebar", "data-app-sidebar": "", id: "sidebar" },
+      t("div", "sidebar-header", h("img", { class: "brand-mark", src: "/assets/lockup-white.svg", alt: "" }), b("repo-btn", t("span", "dot ok"), t("span", "repo-name truncate", "huddle"), icon("chevronDown")), b("icon-btn", icon("panel"))),
+      t("div", "sidebar-content",
+        t("nav", "sidebar-group g-top", b("menu-button", icon("users"), t("span", "label", "Sessions"), t("span", "menu-count", "6")),
+          h("button", { class: "menu-button", "aria-current": "page", tabindex: "-1" }, icon("message"), t("span", "label", "Conversations"), t("span", "menu-count", "4")),
+          b("menu-button", icon("clock"), t("span", "label", "Recent"))),
+        t("div", "sidebar-group dev-group", b("device-link", icon("chevronRight"), t("span", "label", t("span", "dev-swatch dev-c6"), t("span", "dev-name truncate", "This device")), t("span", "dev-you", "you"), t("span", "menu-count", "3")),
+          t("ul", "sidebar-menu side-sessions", row("quiet-otter", "Adding empty states", "pres-on", "ghost-murmur", "", true), row("calm-finch", "Reviewing the API", "pres-idle", "ghost-jabber", "acc-flower"), row("brave-heron", "Fixing the mobile nav", "pres-on", "ghost-psst", "acc-tophat")))),
+      t("div", "sidebar-foot", t("div", "foot-account", b("account-chip", t("span", "avatar dev-fill dev-c3 avatar-person", "S"), t("span", "account-name truncate", "sam")), b("icon-btn", icon("settings"))))),
+    t("main", "main", t("div", "content content-chat", t("div", "page chat-page", t("div", "chat chat-open",
+      t("nav", "chat-list g-list",
+        t("div", "g-head", t("div", "g-head-row", t("div", "g-head-text", t("h2", "", "Conversations"), t("p", "g-head-doing", "4 conversations")), t("div", "g-head-actions", b("icon-btn", icon("users")), b("icon-btn", icon("compose"))))),
+        t("label", "field g-search", icon("search"), h("input", { type: "search", placeholder: "Search conversations", tabindex: "-1", disabled: true })),
+        h("div", { class: "segmented g-kinds", role: "tablist" }, tab("All", "4", true), tab("Direct", "3"), tab("Group", "1")),
+        chat("quiet-otter", "quiet-otter: Pushed, CI is running", "now", otter, finch, true), chat("calm-finch & brave-heron", "calm-finch: API review is done", "6m ago", face("ghost-jabber", "acc-flower", "dev-c4"), ibis),
+        chat("group:frontend", "brave-heron: Mobile nav is fixed", "21m ago", face("ghost-psst", "acc-tophat", "dev-c1"), face("ghost-murmur", "")), chat("sam & calm-finch", "calm-finch: Re: Rate limits", "1h ago", face("ghost-jabber", "acc-flower", "dev-c4"), face("ghost-psst", "acc-tophat", "dev-c1"))),
+      t("section", "chat-pane",
+        t("header", "chat-head", b("chat-back", icon("arrowLeft")), pair(face("ghost-murmur", ""), face("ghost-jabber", "acc-flower", "dev-c4")), t("div", "chat-head-text", t("h2", "chat-title truncate", "quiet-otter"), t("span", "chat-about truncate", "Active now"))),
+        t("div", "chat-thread", t("div", "chat-day", t("span", "", "Today")),
+          theirs("ghost-murmur", "", "10:42 AM", "Empty states", "Added them to the sessions list. Could you read the copy?"), mine("Looks good. Ship it."),
+          theirs("ghost-murmur", "", "10:51 AM", "", "Pushed, and CI is running. I'll tell you when it passes.")),
+        t("div", "pane-foot", t("div", "composer-wrap", t("div", "composer",
+          h("textarea", { class: "composer-input", rows: "1", placeholder: "Message quiet-otter", tabindex: "-1", readonly: true }),
+          t("div", "composer-bar", b("composer-attach", icon("paperclip")), b("composer-chip", t("span", "status-dot pres-on"), t("span", "truncate", "quiet-otter"), icon("chevronDown")), t("span", "composer-hint", h("kbd", null, "Enter"), " to send"), h("button", { class: "composer-send", tabindex: "-1", disabled: true }, icon("arrowUp"))))))))))));
+}
 
 const caption = h("p", { class: "peek-caption" });
 const screen = h("div", { class: "peek-screen" });
@@ -95,40 +95,57 @@ const NARROW = matchMedia("(max-width: 456px)");
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ready makes the frame and resolves to its document once the stylesheet has loaded, or null if it
-// can't be had (a blocked frame, a stylesheet that didn't load): then there is no window.
+// can't be had (a blocked frame, a stylesheet that didn't load): then there is no window. The frame
+// starts as a blank document of the page's own origin, which inherits its content policy, and its
+// document is filled with DOM calls: <html data-theme>, a link to style.css, and sample().
 function ready(theme) {
   if (frame && !loading) return Promise.resolve(frame.contentDocument);
   if (loading) return loading;
-  frame = document.createElement("iframe");
-  frame.className = "peek-frame";
-  frame.setAttribute("sandbox", "allow-same-origin"); // no script; same origin so style.css and the fonts load
-  frame.setAttribute("tabindex", "-1");
-  frame.setAttribute("aria-hidden", "true");
-  frame.setAttribute("title", "");
-  frame.inert = true;
+  const mine = document.createElement("iframe");
+  frame = mine;
+  mine.className = "peek-frame";
+  mine.setAttribute("tabindex", "-1");
+  mine.setAttribute("aria-hidden", "true");
+  mine.setAttribute("title", "");
+  mine.inert = true;
   frameTheme = theme;
-  const mine = frame;
   loading = new Promise((resolve) => {
+    let filled = false;
+    let timer = 0;
     const fail = () => {
+      clearTimeout(timer);
       mine.remove();
       if (frame === mine) frame = null;
       loading = null;
       resolve(null);
     };
-    const t = setTimeout(fail, READY_MS);
-    mine.addEventListener("load", () => {
-      clearTimeout(t);
-      let ok = false;
-      try {
-        const sheet = mine.contentDocument.styleSheets[0];
-        ok = !!sheet && sheet.cssRules.length > 0;
-      } catch {}
-      if (!ok) return fail();
-      loading = null;
-      resolve(mine.contentDocument);
-    });
-    mine.srcdoc = srcdoc(theme);
+    const fill = () => {
+      const doc = mine.contentDocument;
+      if (filled || !doc?.documentElement || doc.readyState === "uninitialized") return;
+      filled = true;
+      doc.documentElement.lang = "en";
+      doc.documentElement.dataset.theme = theme;
+      const link = doc.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/assets/style.css";
+      link.addEventListener("error", fail);
+      link.addEventListener("load", () => {
+        clearTimeout(timer);
+        let ok = false;
+        try {
+          ok = link.sheet?.cssRules.length > 0;
+        } catch {}
+        if (!ok) return fail();
+        doc.body.append(sample());
+        loading = null;
+        resolve(doc);
+      });
+      doc.head.append(link);
+    };
+    timer = setTimeout(fail, READY_MS);
+    mine.addEventListener("load", fill);
     screen.append(mine);
+    fill(); // Chrome has the blank document at once; a browser that loads it later fires load
   });
   return loading;
 }
