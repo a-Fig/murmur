@@ -943,3 +943,27 @@ func TestAccountCallsNeedTheToken(t *testing.T) {
 		t.Errorf("a refused call reached the source: %q %q %+v", f.sends, f.read, f.state.Account)
 	}
 }
+
+// A person's message is never refused for a long first line (#876): the page sends it whole, and
+// the subject is made of its opening words (SplitText).
+func TestAPersonsLongFirstLineIsSent(t *testing.T) {
+	f := newFake()
+	h := start(t, f, noPRs)
+	long := strings.Repeat("word ", 40) + "end"
+	b, _ := json.Marshal(map[string]string{"to": "quiet-otter", "text": long})
+	resp := h.do("POST", "/api/send", "127.0.0.1:"+h.port, testToken, string(b))
+	resp.Body.Close()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if resp.StatusCode != http.StatusOK || !reflect.DeepEqual(f.sends, []string{"quiet-otter: " + long}) {
+		t.Errorf("a long first line: %d, sent %q", resp.StatusCode, f.sends)
+	}
+	for _, c := range []struct{ in, subject string }{
+		{strings.Repeat("y", MaxSubject), strings.Repeat("y", MaxSubject)},
+		{strings.Repeat("y", MaxSubject+1), strings.Repeat("y", MaxSubject-1) + "…"},
+	} {
+		if subject, _ := SplitText(c.in); subject != c.subject {
+			t.Errorf("SplitText of %d characters: %q", len(c.in), subject)
+		}
+	}
+}

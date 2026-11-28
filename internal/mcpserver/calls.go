@@ -265,11 +265,8 @@ func text(s string) *mcp.CallToolResult {
 
 // oneLine cuts a status to what the daemon keeps of it (bus.OneLine at 120). The daemon reads a
 // request's line only up to a cap, before its token is checked, so a line far longer than it keeps
-// could otherwise make a request too long to be read at all. subjectLine cuts a subject shorter
-// still, to maxSubject.
+// could otherwise make a request too long to be read at all.
 func oneLine(s string) string { return bus.OneLine(s, maxLine) }
-
-func subjectLine(s string) string { return web.CutSubject(bus.OneLine(s, math.MaxInt)) }
 
 // statusLine is the status a session sets, cut to the line the daemon keeps (oneLine), after it
 // is checked for secrets as written: only the cleaned line goes to the daemon, and dropping a
@@ -282,53 +279,29 @@ func statusLine(doing string) (string, error) {
 	return oneLine(doing), nil
 }
 
-// subjectAndBody is what a send carries of the subject and body an agent gave. A subject is cut
-// to one line of maxSubject characters, so a send with no body and a longer subject, or one of several
-// lines, would lose the rest without a word (#1021). It is taken as the whole text instead, and
-// subjectFor makes it a subject and body. A send with a body would lose the rest of such a subject
-// the same way (#1049), so what subjectFor leaves of the subject goes at the top of the body, where
-// a turn shows it and hides a subject that only repeats it (view.RepeatsSubject). A subject whose
-// lines joined fit in one loses nothing and is joined, as before. Only if the body would go over
-// the daemon's cap is the subject cut as before, rather than a send that went out refused. A body
-// is blank as the daemon judges one, after the invisible characters it drops, and only if the
-// daemon would take it: one over its cap is the agent's to hear about (#1037).
+// subjectAndBody is what a send carries of the subject and body an agent gave. A subject over
+// maxSubject characters is refused, and nothing is sent (#876): an agent that has to fit what it
+// means in a line writes a short one, where a subject cut for it ran on to the page's edge. Nothing
+// of it is cut, or moved into the body, as the agent still has its text to say again. The length is
+// counted as the daemon keeps the subject, cleaned onto one line and without the invisible
+// characters it drops, so a subject of several lines that fits once joined is joined, as before.
+// where is what the refusal calls the place for the rest: "body" for the tool, "TEXT" for
+// `mur send --subject`, "BODY" for the old form.
 //
-// The subject is checked for secrets here as the agent wrote it, as only its cleaned line goes to
-// the daemon, which checks that. The daemon checks a body both ways, as dropping a zero-width space
-// can join a key to the next word, so that AKIA…EXAMPLE<U+200B>note ends in no word boundary: as a
-// subject, a key so written went out (#1044). subjectFor checks the first line it makes one of, and
-// what it leaves goes in the body, which the daemon checks as written.
-func subjectAndBody(subject, body string) (string, string, error) {
-	blank := len(body) <= bus.MaxBody && strings.TrimSpace(bus.Text(body, math.MaxInt)) == ""
-	cut := func() (string, string, error) {
-		if err := scrub.Check(subject); err != nil {
-			return "", "", err
-		}
-		return subjectLine(subject), body, nil
-	}
-	if subjectLine(subject) == strings.TrimSpace(subject) {
-		return cut()
-	}
-	if blank {
-		return subjectFor(subject)
-	}
-	if utf8.RuneCountInString(bus.OneLine(subject, math.MaxInt)) <= maxSubject {
-		return cut() // its lines joined lose nothing
-	}
-	s, rest, err := subjectFor(subject)
-	if err != nil && !errors.Is(err, errTooLong) {
+// The subject is checked for secrets here as the agent wrote it, before its length, as only its
+// cleaned line goes to the daemon, which checks that. The daemon checks a body both ways, as
+// dropping a zero-width space can join a key to the next word, so that AKIA…EXAMPLE<U+200B>note
+// ends in no word boundary: as a subject, a key so written went out (#1044). A body is the
+// daemon's to judge, and one over its cap is its refusal.
+func subjectAndBody(subject, body, where string) (string, string, error) {
+	if err := scrub.Check(subject); err != nil {
 		return "", "", err
 	}
-	if err != nil || s == "" {
-		return cut()
+	line := bus.OneLine(bus.Text(subject, math.MaxInt), math.MaxInt)
+	if n := utf8.RuneCountInString(line); n > maxSubject {
+		return "", "", fmt.Errorf("not sent: the subject is %d characters, and the most is %d. Say it in fewer words, and put the details in %s.", n, maxSubject, where)
 	}
-	if rest == "" {
-		return s, body, nil
-	}
-	if joined := rest + "\n\n" + body; len(joined) <= bus.MaxBody {
-		return s, joined, nil
-	}
-	return cut()
+	return line, body, nil
 }
 
 // errTooLong is subjectFor's refusal of a text whose body would be over the daemon's cap. The
@@ -336,16 +309,15 @@ func subjectAndBody(subject, body string) (string, string, error) {
 var errTooLong = fmt.Errorf("not sent: the message is over %d KB, and the bus keeps everything forever; split it into several messages", bus.MaxBody>>10)
 
 // subjectFor makes the subject of a message an agent wrote as one text, and the body that goes
-// with it: `mur send TO TEXT`, and a send tool call whose subject is the whole text (subjectAndBody).
-// It splits the text as the page splits a person's (web.SplitText): a first line that fits is the
-// subject and the rest is the body; otherwise the opening words are the subject and the body has
-// the whole text. The first line is the first with something the daemon keeps, and it fits or not
-// as the daemon keeps it, without the invisible characters it drops, which take no room (#1037).
-// The body is the text as written, not as cleaned: the daemon checks it for secrets both ways, as
-// dropping a zero-width space can join a key to the next word. A first line that ends in "…" and
-// starts the rest, as a cut one would, keeps the whole text in the body, as a turn shows the body
-// alone then (view.RepeatsSubject). Every agent's send that needs a subject made gets it here, so
-// making it another way, such as with a small model (#1023), is a change to this function alone.
+// with it, for `mur send TO TEXT`. The agent wrote no subject, so there is none to refuse (#876):
+// Murmur makes one, as the page does for a person (web.SplitText). A first line that fits is the
+// subject and the rest is the body; otherwise the opening words are the subject, cut at a word to
+// maxSubject characters, and the body has the whole text. The first line is the first with
+// something the daemon keeps, and it fits or not as the daemon keeps it, without the invisible
+// characters it drops, which take no room (#1037). The body is the text as written, not as
+// cleaned: the daemon checks it for secrets both ways, as dropping a zero-width space can join a
+// key to the next word. A first line that ends in "…" and starts the rest, as a cut one would,
+// keeps the whole text in the body, as a turn shows the body alone then (view.RepeatsSubject).
 func subjectFor(text string) (subject, body string, err error) {
 	whole := strings.TrimSpace(text)
 	first, rest := "", text
@@ -372,9 +344,11 @@ func subjectFor(text string) (subject, body string, err error) {
 	return subject, body, nil
 }
 
-// maxSubject is the longest subject a send makes: what fits on one line of a message on the page
-// in the app's default window (#876), as web.SplitText cuts a person's. maxLine is the longest
-// line the daemon keeps, of a status or a subject, which older senders' subjects still reach.
+// maxSubject is the longest subject a send has: what fits on one line of a message on the page in
+// the app's default window (#876). A subject an agent writes over it is refused; one Murmur makes
+// of a text, as web.SplitText does for a person's, is cut to it. maxLine is the longest
+// line the daemon keeps, of a status or a subject, which the subject of an older sender still
+// reaches.
 const (
 	maxSubject = web.MaxSubject
 	maxLine    = 120

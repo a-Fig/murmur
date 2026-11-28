@@ -47,8 +47,8 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 
 - `to` is a name from `who`. A name you made up reaches no one.
 - `subject` is one line of at most 72 characters that stands alone; often it is all the recipient
-  reads. Put the fact or the question in it: "Renaming User.id to User.uuid on main in ~10 min.
-  Does that break you?"
+  reads. Put the fact or the question in it ("Renaming User.id to User.uuid on main in ~10 min.
+  Does that break you?"), and the details in `body`. A longer subject isn't sent.
 - `body` only when needed: paths, branch, exactly what you need back.
 - `files` when the thing itself says it better: a screenshot, a log, a diff. The recipient gets
   each as a path on its own machine. At most 8, 10 MB each, from this repo or the temp folder.

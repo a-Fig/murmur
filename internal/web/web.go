@@ -46,7 +46,7 @@ const (
 	fileTimeout = 2 * time.Minute
 	// MaxSubject is how much of a person's first line the subject takes: what fits on one line of
 	// a message in the app's default window (#876). The bus takes up to 120, which older senders
-	// still write. The agents' tools cut to it too (mcpserver).
+	// still write. The agents' tools refuse a subject over it (mcpserver).
 	MaxSubject   = 72
 	maxNameLen   = 64
 	maxOverrides = 1000
@@ -705,16 +705,16 @@ func SplitText(text string) (subject, body string) {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	first, rest, _ := strings.Cut(text, "\n")
 	first = strings.TrimSpace(first)
-	if subject = CutSubject(first); subject != first {
+	if subject = cutSubject(first); subject != first {
 		return subject, text
 	}
 	return first, strings.TrimSpace(rest)
 }
 
-// CutSubject is a line cut to MaxSubject runes at a word, with "…" at the end,
+// cutSubject is a line cut to MaxSubject runes at a word, with "…" at the end,
 // or the line itself if it fits. A last space in the first half is no place to cut: the cut then
 // keeps more of the text, mid-word.
-func CutSubject(line string) string {
+func cutSubject(line string) string {
 	runes := []rune(line)
 	if len(runes) <= MaxSubject {
 		return line

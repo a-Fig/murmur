@@ -10,11 +10,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// A subject or a status goes to the daemon cut: a subject to maxSubject (#876), a status to what
-// the daemon keeps of it, 120 characters. The daemon reads a request's line only up to a cap, so
-// a subject far longer than that beside a full body would otherwise make the send too long to be
-// read at all (Sol review of #313, 2026-11-09).
-func TestSubjectAndStatusAreCutBeforeTheyAreSent(t *testing.T) {
+// A status goes to the daemon cut to what the daemon keeps of it, 120 characters, and a subject
+// goes whole, or is refused when over maxSubject (#876). The daemon reads a request's line only up
+// to a cap, so a line far longer than it keeps, beside a full body, would otherwise make the send
+// too long to be read at all (Sol review of #313, 2026-11-09).
+func TestStatusIsCutAndSubjectIsKeptBeforeTheyAreSent(t *testing.T) {
 	f := &fakeDaemon{}
 	p := repo(t, true, f)
 	if _, err := p.RecordConsent(); err != nil {
@@ -25,7 +25,7 @@ func TestSubjectAndStatusAreCutBeforeTheyAreSent(t *testing.T) {
 	ctx := context.Background()
 	long := strings.Repeat("<", 12<<10)
 	for _, call := range []*mcp.CallToolParams{
-		{Name: "send", Arguments: map[string]any{"to": "quiet-otter", "subject": long, "body": strings.Repeat("<", 32<<10)}},
+		{Name: "send", Arguments: map[string]any{"to": "quiet-otter", "subject": long[:maxSubject], "body": strings.Repeat("<", 32<<10)}},
 		{Name: "status", Arguments: map[string]any{"doing": long}},
 	} {
 		if res, err := cs.CallTool(ctx, call); err != nil || res.IsError {

@@ -211,7 +211,7 @@ func sendRequest(args []string, stdin io.Reader, stderr io.Writer) (proto.Reques
 			}
 		}
 		req := proto.Request{Op: proto.OpSend, To: words[0]}
-		req.Subject, req.Body, err = subjectAndBody(subject, body)
+		req.Subject, req.Body, err = subjectAndBody(subject, body, "TEXT")
 		return req, err
 	case !given && len(words) == 2:
 		text, err := sendText(words[1], stdin)
@@ -232,7 +232,7 @@ func sendRequest(args []string, stdin io.Reader, stderr io.Writer) (proto.Reques
 		fmt.Fprintf(stderr, "%[1]s send TO SUBJECT BODY is the old form, and still works. "+
 			"The new one takes the message as one text: %[1]s send TO TEXT, or %[1]s send TO --subject SUBJECT TEXT.\n", brand.Command)
 		req := proto.Request{Op: proto.OpSend, To: words[0]}
-		req.Subject, req.Body, err = subjectAndBody(words[1], body)
+		req.Subject, req.Body, err = subjectAndBody(words[1], body, "BODY")
 		return req, err
 	}
 	return proto.Request{}, fmt.Errorf("usage: %[1]s send TO TEXT, or %[1]s send TO --subject SUBJECT [TEXT], with TEXT in quotes; - as TEXT reads it from standard input", brand.Command)
