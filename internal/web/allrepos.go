@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -103,9 +104,9 @@ func (r AllReposRecord) Since(s *Settings, id string, seq int64) bool {
 	return any
 }
 
-// ReadAllRepos reads the record at path; one that isn't there, or isn't one, is empty.
+// ReadAllRepos reads the record at path; one that isn't there, or isn't one, is empty. A setting in
+// it that this release can't read counts as having no value (readable), and the rest are read.
 func ReadAllRepos(path string) (AllReposRecord, error) {
-	var r AllReposRecord
 	var b []byte
 	err := retryShared(func() (err error) {
 		b, err = os.ReadFile(path)
@@ -116,31 +117,65 @@ func ReadAllRepos(path string) (AllReposRecord, error) {
 		return err
 	})
 	if err != nil || b == nil {
-		return r, err
+		return AllReposRecord{}, err
 	}
-	if json.Unmarshal(b, &r) != nil || r.Settings.check() != nil || !r.whole() {
+	var file struct {
+		AllReposRecord
+		Settings map[string]json.RawMessage `json:"settings"` // in place of the record's own
+	}
+	if json.Unmarshal(b, &file) != nil {
 		return AllReposRecord{}, nil // a file in a shape this doesn't know sets nothing
+	}
+	r := file.AllReposRecord
+	r.Settings = readable(file.Settings)
+	if !r.whole() {
+		return AllReposRecord{}, nil
 	}
 	return r, nil
 }
 
-// whole says the record has an ID once it has been written, and each setting it holds has the
-// write that set it, from 1 to the record's count. A write numbered past the count would be taken
-// again with every later write, and without a write, or an ID, a setting would show as set on the
-// tab while no repo takes it.
+// readable is the settings in raw, by their JSON names, that this release can read. Each is decoded
+// on its own, as strictly as a save from the page: one whose name, type or value a newer release
+// brought is left out, and costs no other. So is a wake with a field this release doesn't know,
+// as taking the rest of it could mean something else.
+func readable(raw map[string]json.RawMessage) AllRepos {
+	var all AllRepos
+	for name, value := range raw {
+		b, err := json.Marshal(map[string]json.RawMessage{name: value})
+		if err != nil {
+			continue
+		}
+		var one AllRepos
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&one) == nil && one.check() == nil {
+			merge(&all, one)
+		}
+	}
+	return all
+}
+
+// whole says the record has an ID once it has been written, each setting it holds has the write
+// that set it, and every write it names is from 1 to its count. A write numbered past the count
+// would be taken again with every later write, and without a write, or an ID, a setting would show
+// as set on the tab while no repo takes it.
 //
-// Set may name more than the record holds. A newer release's setting is one this daemon doesn't
-// know, and refusing the record for it would take no change here and start a new record at the
-// next save, losing every other setting. That save keeps the name in Set but not the value, so a
-// name this daemon knows may have no value either.
+// Set may name more than the record holds. A newer release's setting, or a value it added to one,
+// is something this daemon can't read, and refusing the record for it would take no change here
+// and start a new record at the next save, losing every other setting. That save keeps the name in
+// Set but not the value, so a name this daemon knows may have no value either.
 func (r AllReposRecord) whole() bool {
 	if r.Seq > 0 && r.ID == "" {
 		return false
 	}
+	for _, seq := range r.Set {
+		if seq < 1 || seq > r.Seq {
+			return false
+		}
+	}
 	var none Settings
 	for _, f := range r.Settings.fields(&none) {
-		seq, ok := r.Set[f.name]
-		if f.has && !ok || ok && (seq < 1 || seq > r.Seq) {
+		if _, ok := r.Set[f.name]; f.has && !ok {
 			return false
 		}
 	}

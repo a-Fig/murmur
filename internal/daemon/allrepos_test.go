@@ -3,8 +3,11 @@ package daemon_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/a-Fig/murmur/internal/clones"
 	"github.com/a-Fig/murmur/internal/web"
 )
 
@@ -90,5 +93,35 @@ func TestAllReposSettingsReachEveryClone(t *testing.T) {
 	})
 	if code, body := pc.call("GET", "/api/settings/all", pc.token, ""); code != http.StatusOK || body == "{}\n" {
 		t.Errorf("the later clone's page reads the settings for all repos: %d %s", code, body)
+	}
+}
+
+// A daemon takes the settings it can read from a record that also holds ones a newer release wrote,
+// and leaves the others as its repo has them. A save from its page goes on with the same record
+// (Opus's review of fd0fc43b).
+func TestAllReposSettingsFromANewerRelease(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, clones.AllReposFile)
+	if err := os.WriteFile(path, []byte(`{"id":"x","seq":4,"settings":{"wake":{"when":"never"},"busy":"loud","receiveFiles":"images","newer":"on"},`+
+		`"set":{"wake":1,"busy":2,"receiveFiles":3,"newer":4}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = dir, true })
+	pa := a.page()
+	if s := settingsOf(t, pa); s.Wake.When != web.WakeNever || s.Busy != web.BusySubject || s.ReceiveFiles {
+		t.Errorf("from a newer release's record: %+v, want wake never, and busy and receiving left as they were", s)
+	}
+
+	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"sendFiles":true}`); code != http.StatusOK {
+		t.Fatalf("PUT /api/settings/all: %d %s", code, body)
+	}
+	if s := settingsOf(t, pa); s.Wake.When != web.WakeNever || s.Busy != web.BusySubject || s.ReceiveFiles || !s.SendFiles {
+		t.Errorf("after a save: %+v, want sending on and the rest as it was", s)
+	}
+	r, err := web.ReadAllRepos(path)
+	if err != nil || r.ID != "x" || r.Seq != 5 || r.Settings.Wake == nil || r.Settings.Wake.When != web.WakeNever ||
+		r.Settings.SendFiles == nil || !*r.Settings.SendFiles || r.Settings.Busy != nil || r.Settings.ReceiveFiles != nil {
+		t.Errorf("the record after a save: %+v %v, want the same one at its fifth write, with wake and sending", r, err)
 	}
 }

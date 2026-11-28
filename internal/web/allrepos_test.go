@@ -56,7 +56,7 @@ func TestAllReposRecord(t *testing.T) {
 		t.Errorf("nothing is new since the last write, but Since copied something")
 	}
 
-	// A value the page wouldn't save is refused, and a file in a shape this doesn't know sets nothing.
+	// A value the page wouldn't save is refused. In the file, it counts as no value.
 	bad := Wake{When: WakeNever, Minutes: 3}
 	if _, err := SetAllRepos(path, AllRepos{Wake: &bad}); err == nil {
 		t.Errorf("a wake of never with minutes was saved")
@@ -64,13 +64,17 @@ func TestAllReposRecord(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"id":"x","seq":3,"settings":{"busy":"loud"},"set":{"busy":3}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := ReadAllRepos(path); err != nil || r.ID != "" {
-		t.Errorf("a record with a busy choice the page wouldn't save: %+v %v, want an empty one", r, err)
+	if r, err := ReadAllRepos(path); err != nil || r.ID != "x" || r.Seq != 3 || r.Settings != (AllRepos{}) {
+		t.Errorf("a record with a busy choice the page wouldn't save: %+v %v, want it read with nothing set", r, err)
 	}
-	// So does one whose write numbers don't add up: a setting set at a write past the count would be
+	// A file in a shape this doesn't know sets nothing, and starts over at the next save. So does
+	// one whose write numbers don't add up: a setting set at a write past the count would be
 	// taken again with every later write, and one with no write, or in a record with no ID, would
 	// show as set while no repo takes it.
 	for _, rec := range []string{
+		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":1}`,
+		`{"id":"x","seq":1,"settings":["receiveFiles"],"set":{"receiveFiles":1}}`,
+		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":1,"newer":999}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":999}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":0}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true}}`,
@@ -137,6 +141,61 @@ func TestAllReposRecordWithASettingThisReleaseDoesNotKnow(t *testing.T) {
 	}
 }
 
+// So is a setting this release knows with something in it that it can't read, such as a choice a
+// newer release added or a type it changed: that one counts as having no value, and the rest are
+// taken and kept. The page's own saves are as strict as before (TestAllReposAPI).
+func TestAllReposRecordWithAValueThisReleaseCannotRead(t *testing.T) {
+	for _, c := range []struct{ name, setting, value string }{
+		{"a busy choice it doesn't know", "busy", `"loud"`},
+		{"a wake choice it doesn't know", "wake", `{"when":"sometimes"}`},
+		{"a wake with a field it doesn't know", "wake", `{"when":"always","except":"nights"}`},
+		{"a busy choice of another type", "busy", `{"show":"whole"}`},
+		{"a wake of another type", "wake", `"never"`},
+		{"a switch of another type", "sendFiles", `"images"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "all-repos.json")
+			if err := os.WriteFile(path, []byte(`{"id":"x","seq":2,"settings":{"`+c.setting+`":`+c.value+`,"receiveFiles":true},`+
+				`"set":{"`+c.setting+`":1,"receiveFiles":2}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// check says r is the record at write seq, and that a daemon takes the settings it can
+			// read and leaves the other as its repo has it.
+			check := func(when string, r AllReposRecord, seq int64, agentsOff bool) {
+				t.Helper()
+				if r.ID != "x" || r.Seq != seq || r.Set[c.setting] != 1 || r.Set["receiveFiles"] != 2 {
+					t.Errorf("%s: %+v, want the same record at write %d", when, r, seq)
+				}
+				own := Settings{Wake: Wake{When: WakeWithin, Minutes: 7}, Busy: BusySubject}
+				got := own
+				if !r.Since(&got, "", 0) || !got.ReceiveFiles || got.AgentsSendOff != agentsOff {
+					t.Errorf("%s: taken as %+v, want receiving on and agentsSendOff %v", when, got, agentsOff)
+				}
+				if got.Wake != own.Wake || got.Busy != own.Busy || got.SendFiles != own.SendFiles || slices.Contains(got.FilesSet, "sendFiles") {
+					t.Errorf("%s: taken as %+v, want %s left as the repo has it", when, got, c.setting)
+				}
+			}
+			r, err := ReadAllRepos(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("read", r, 2, false)
+
+			off := true
+			if _, err := SetAllRepos(path, AllRepos{AgentsSendOff: &off}); err != nil {
+				t.Fatal(err)
+			}
+			if r, err = ReadAllRepos(path); err != nil {
+				t.Fatal(err)
+			}
+			check("read after a save", r, 3, true)
+			if r.Set["agentsSendOff"] != 3 {
+				t.Errorf("after a save, the writes are %v, want agentsSendOff at 3", r.Set)
+			}
+		})
+	}
+}
+
 func TestAllReposAPI(t *testing.T) {
 	if resp := startAllRepos(t, "", nil).do("GET", "/api/settings/all", "", testToken, ""); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a page without a record: %d, want 404, so it shows no All repos tab", resp.StatusCode)
@@ -152,6 +211,18 @@ func TestAllReposAPI(t *testing.T) {
 	}
 	if resp := h.do("PUT", "/api/settings/all", "127.0.0.1:"+h.port, testToken, `{"mode":"dnd"}`); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("availability, which stays per repo: %d, want 400", resp.StatusCode)
+	}
+	// One bad value refuses the whole save, unlike one in the file: nothing is written.
+	for _, body := range []string{
+		`{"receiveFiles":true,"busy":"loud"}`, `{"receiveFiles":true,"sendFiles":"images"}`,
+		`{"receiveFiles":true,"wake":{"when":"always","except":"nights"}}`, `{"receiveFiles":true,"newer":"on"}`,
+	} {
+		if resp := h.do("PUT", "/api/settings/all", "127.0.0.1:"+h.port, testToken, body); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("a save of %s: %d, want 400", body, resp.StatusCode)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) || changed != 0 {
+		t.Errorf("after refused saves: the record's error is %v, and changed ran %d times; want no record and none", err, changed)
 	}
 	got := decode[AllRepos](t, h.ok("PUT", "/api/settings/all", `{"receiveFiles":true}`))
 	if got.ReceiveFiles == nil || !*got.ReceiveFiles || got.Wake != nil || changed != 1 {
