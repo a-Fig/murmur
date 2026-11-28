@@ -33,8 +33,9 @@ type releaseWatch struct {
 	installErr string
 	// envOff says MURMUR_NO_UPDATE is set for this daemon, which Update now doesn't override.
 	envOff bool
-	// stopped says this daemon's updater has returned (a binary it can't replace, a build from
-	// source), so nothing it is asked for happens until the daemon restarts. It is set under mu.
+	// stopped says this daemon's updater has returned (a build from source) or only watches (a
+	// binary it can't replace), so nothing it is asked for happens until the daemon restarts. It
+	// is set under mu.
 	stopped atomic.Bool
 	// exe is the running binary, links resolved, as the updater replaces it; fromInstaller says
 	// it is where both installers put it (~/.local/bin), so running one replaces it.
@@ -85,6 +86,9 @@ func (w *releaseWatch) report(s update.Status) {
 	if s.Installed {
 		w.installing, w.installErr = false, ""
 	}
+	if s.Stopped {
+		w.stopLocked() // after the answer above, whose error says why
+	}
 }
 
 // ask notes a person's request to install version, unless one is on its way already: it says
@@ -109,6 +113,12 @@ var errUpdaterStopped = errors.New("this daemon's updater has stopped; restart t
 func (w *releaseWatch) stop() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.stopLocked()
+}
+
+// stopLocked is stop, also for an updater that says it can't replace its binary and only watches
+// for another in its place (update.Status.Stopped). Caller holds mu.
+func (w *releaseWatch) stopLocked() {
 	w.stopped.Store(true)
 	if w.installing {
 		w.installing, w.installErr = false, errUpdaterStopped.Error()
@@ -156,10 +166,10 @@ func (w *releaseWatch) page() web.Version {
 		v.InstallError = w.installErr // an error about another release would mislead
 	}
 	// Updates won't install Latest (off here, or the last attempt failed), so a person can, from
-	// the page if this daemon's updater can do it. Once it has stopped, as on a binary it can't
-	// replace, it is done by hand (#1217): with the installer when that writes the binary running
-	// here, else where the binary lives, which the page names. MURMUR_NO_UPDATE may mean a package
-	// manager or Nix has the binary, so it gets neither.
+	// the page if this daemon's updater can do it. Once it installs no more, as on a binary it
+	// can't replace, it is done by hand (#1217): with the installer when that writes the binary
+	// running here, else where the binary lives, which the page names. MURMUR_NO_UPDATE may mean a
+	// package manager or Nix has the binary, so it gets neither.
 	manual := v.Latest != "" && !w.last.Installed && !v.Auto && !w.installing
 	v.CanInstall = manual && !w.envOff && !w.stopped.Load()
 	if manual && !w.envOff && w.stopped.Load() {
