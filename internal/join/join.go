@@ -19,7 +19,6 @@ import (
 	"github.com/a-Fig/murmur/internal/gitx"
 	"github.com/a-Fig/murmur/internal/publicrepo"
 	"github.com/a-Fig/murmur/internal/t3"
-	"github.com/a-Fig/murmur/internal/termtext"
 )
 
 // Env is the user's machine as join sees it: where it writes, which of the agent programs are
@@ -404,18 +403,9 @@ func setUp(ctx context.Context, gitDir string) error {
 		var ge *gitx.Error
 		stderr := ""
 		if errors.As(err, &ge) {
-			stderr = termtext.Clean(ge.Stderr) // the remote can choose some of it, and the error quotes a line (#1332)
+			stderr = ge.Stderr
 		}
-		if sshAuthFailed(stderr) {
-			return fmt.Errorf("ssh didn't let join into %s. If `git fetch %s` works, your ssh key has a passphrase: add it to ssh-agent (`ssh-add`), since join can't ask for it. Then run `%s join` again",
-				remote, remote, brand.Command)
-		}
-		said := firstFatal(stderr)
-		if said == "" {
-			said = err.Error()
-		}
-		return fmt.Errorf("couldn't reach %s (%s) to see whether this repo is set up for %s; check that `git fetch %s` works, then run `%s join` again",
-			remote, said, brand.Product, remote, brand.Command)
+		return unreachable(remote, stderr)
 	case len(refs) == 0:
 		// A repo whose section was pushed without the refs (by an older init, or a --no-push one) lands
 		// here too, and join doesn't read the files to tell: the sentence covers it.
@@ -427,30 +417,46 @@ func setUp(ctx context.Context, gitDir string) error {
 	return nil
 }
 
-// sshAuthFailed reports whether git's stderr says ssh couldn't authenticate with a key.
+// unreachable is join's error for a remote its ls-remote couldn't read, given git's stderr. It only
+// chooses between messages of its own and quotes none of git's text. git hides only some
+// credentials, so a line of it can hold a token ("could not read Password for
+// 'https://TOKEN@host'"), and an agent's transcript keeps what join prints. The remote can choose
+// some of the text too. `git fetch` shows the user the rest.
+func unreachable(remote, stderr string) error {
+	switch {
+	case sshAuthFailed(stderr):
+		return fmt.Errorf("ssh didn't let join into %[1]s. If `git fetch %[1]s` works, your ssh key may have a passphrase: add it to ssh-agent (`ssh-add`), since join can't ask for it. Then run `%[2]s join` again",
+			remote, brand.Command)
+	case needsSignIn(stderr):
+		return fmt.Errorf("%[1]s needs a sign-in, which join can't ask for. Save it in a git credential helper, so that `git fetch %[1]s` works without asking, then run `%[2]s join` again",
+			remote, brand.Command)
+	}
+	return fmt.Errorf("couldn't reach %[1]s to see whether this repo is set up for %[2]s; check that `git fetch %[1]s` works, then run `%[3]s join` again",
+		remote, brand.Product, brand.Command)
+}
+
+// sshAuthFailed reports whether git's stderr says ssh couldn't authenticate with a key. A key whose
+// passphrase ssh can't ask for reads the same (OpenSSH 9.6). The word passphrase alone isn't looked
+// for: a repo's name or a credential helper's output can have it.
 func sshAuthFailed(stderr string) bool {
 	for _, line := range strings.Split(stderr, "\n") {
 		if strings.Contains(line, "Permission denied (") && strings.Contains(line, "publickey") {
 			return true
 		}
 	}
-	return strings.Contains(stderr, "passphrase")
+	return false
 }
 
-// firstFatal is the line of git's stderr that says what went wrong: its first "fatal:" line, or
-// else its first line that isn't a warning, such as ssh's "Permanently added ...". "" if none.
-func firstFatal(stderr string) string {
-	first := ""
+// needsSignIn reports whether git's stderr says it had to ask for a username or a password, as for
+// an HTTPS remote whose sign-in isn't saved.
+func needsSignIn(stderr string) bool {
 	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "fatal:"):
-			return line
-		case first == "" && line != "" && !strings.HasPrefix(strings.ToLower(line), "warning:"):
-			first = line
+		if strings.HasPrefix(line, "fatal: could not read Username") || strings.HasPrefix(line, "fatal: could not read Password") {
+			return true
 		}
 	}
-	return first
+	return false
 }
 
 // How long a join may take in all, and how long one step runs before the join says it is still on
