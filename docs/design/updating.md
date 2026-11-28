@@ -6,6 +6,22 @@ daemon start and hourly, with updates off too (it then installs nothing), and wi
 information in the request; a network failure waits quietly for the next hour. A development build
 (`-dev`) never updates itself. Versions from before the updater need one manual install to get it.
 
+- **One check per machine** (#1177). Every daemon on the machine checks on that schedule, but the
+  first to check in an hour asks GitHub, under a lock in the machine's clone-record directory
+  (`internal/clones`), and records its answer there (`releases.json`): the release on its channel,
+  with its assets, or why the ask failed. Every other daemon takes that answer while it is younger
+  than its own hour, so the machine asks once an hour, not once per clone, and every page says the
+  same. A failed ask is taken for 5 minutes only, so one blip at GitHub doesn't hold every clone
+  back for the hour. Daemons that start together check together: one that finds the lock held
+  waits up to 30 s for the other's answer, then takes what is recorded or asks GitHub itself,
+  unrecorded. A check a person asks for (a changed setting, Update now) asks GitHub all the same.
+  The record counts its writes, and a daemon that sees another's write checks within seconds,
+  taking the answer and reading the setting again, so the daemons' hours fall together. A recorded
+  release names the URLs its binary and `SHA256SUMS` come from, and whoever can write the record
+  (`MURMUR_CLONES_DIR` moves it) could name others, so one whose assets aren't
+  `https://github.com/a-Fig/murmur/releases/download/<tag>/<name>` is no answer. A failed install
+  isn't shared: it shows on the page of the daemon that tried, and the next daemon to check tries
+  it again.
 - **Download and install.** The daemon downloads its `mur-<os>-<arch>[.exe]` asset and the release's
   `SHA256SUMS`, checks the hash, and stages the file beside the running binary's resolved target.
   The downloads never leave https (2026-11-09), since whoever could serve the binary over plain http
@@ -41,6 +57,24 @@ information in the request; a network failure waits quietly for the next hour. A
   reconnect through the grace. Running MCP servers keep their loaded binary until their sessions
   restart. The protocol number ([daemon](daemon.md)) still handles clients and daemons that can't
   talk; release versions are not a second protocol.
+  - *Another binary in place* (#1177, Tyler, 2026-11-23: the daemons on a machine behave as one
+    application). One binary serves every clone, and each clone's daemon has its own updater. Each
+    looks at its executable every 5 s (`Options.Watch`), and once another file is there (another
+    clone's update, `install.ps1`, `install.sh`) it restarts onto it the same way, with updates off
+    too, and its page offers the restart with the version `<binary> version` prints. Before, each
+    found the file changed only at its own hourly check, and for up to an hour a machine ran two
+    versions from one file. It restarts only once the file answers `version`: one that doesn't run
+    yet, as while an installer writes it, is no daemon to restart onto. A daemon whose updater has
+    stopped installing (a binary it can't replace) goes on watching, since there, after a sudo
+    install to `/usr/local/bin` say, only an installer puts a new binary in place. Its report says
+    it stopped (`Status.Stopped`), as it no longer returns. The watch misses an update at another
+    path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
+    After those, each clone's daemon is restarted by hand. A development build doesn't watch.
+    Daemons that start together check together, and one takes the update lock: the others
+    find it held, report nothing failed, and check again 10 s later, by when the watch has usually
+    restarted them onto what it installed. Windows refuses a rename over a file any process has
+    open, whatever it shares, and each watch has the binary open for a moment (antivirus a new
+    one too), so an install's rename into place is tried again for up to 5 s.
 - **The page's socket is handed over** (#255, decided 2026-11-09 from Sol's pre-release review). The
   old daemon passes its listening socket to the new one (descriptor 3 on Unix, the same handle on
   Windows, named by `MURMUR_PAGE_LISTENER`), with the page's address and token beside it in
@@ -82,13 +116,14 @@ information in the request; a network failure waits quietly for the next hour. A
   it", then "Installed" with Restart now, or why it failed.
   - *Not offered* while updates are on and working (they install it within the hour, or at once
     after a change), while an update waits for its restart, once this daemon's updater has
-    stopped (a binary it can't replace), since nothing would act on it, or while
+    stopped installing (a binary it can't replace), since nothing would act on it, or while
     `MURMUR_NO_UPDATE` is set on the daemon, which may mean something else manages the binary.
-    Once the updater has stopped, About says how to install it by hand instead (#1217,
+    Once the updater has stopped installing, About says how to install it by hand instead (#1217,
     2026-11-28), and the sidebar's "X is out" points there. When the running binary is in
     `~/.local/bin`, where both installers write, that is the installer's one line with a copy
-    button (`Version.Install`), then `mur stop` and `mur ui`, since nothing starts the daemon
-    again until a session or the page asks. Anywhere else the installer would only add a second
+    button (`Version.Install`). Nothing to run follows it: each clone's daemon sees the new binary
+    (*Another binary in place*, above) and its page offers Restart now. Anywhere else the
+    installer would only add a second
     copy beside the one that runs, so About names the binary (`Version.Stuck`) and says to update
     it there. Deleting it for the installer's copy isn't offered: `mur join` wrote its path into
     each agent's MCP entry and hooks, which the installer doesn't rewrite (Opus review). With
@@ -109,8 +144,9 @@ information in the request; a network failure waits quietly for the next hour. A
   `murmur.channel prerelease` (#244, so a release runs on our own machines before a stable tag
   sends it to everyone, `docs/releasing.md`), and On is neither. Both
   are read on each check, so a change needs no restart; the page's change also asks its daemon for a
-  check within seconds (at least 10 s apart, against GitHub's hourly allowance per address), while
-  other clones' daemons and `mur updates` wait for the hourly one.
+  check within seconds (at least 10 s apart, against GitHub's hourly allowance per address), and
+  that check's answer, recorded for the machine, has every other clone's daemon check within
+  seconds too (#1177). `mur updates` waits for the hourly one.
   - *Overrides.* A repo's own git config, the system's, and `MURMUR_NO_UPDATE=1` on the daemon
     still win, as git's order has them. The page and `mur updates` show the machine's choice and,
     under it, what applies here and why ("Off here: this repo's git config sets murmur.update"),
