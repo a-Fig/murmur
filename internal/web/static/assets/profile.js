@@ -4,7 +4,7 @@
 
 import { icon } from "./icons.js";
 import { h, when, ago, agoEl, plural } from "./dom.js";
-import { ui, fromName, toName, findSession, findPerson, isPerson, myName, personOnline } from "./state.js";
+import { ui, fromName, toName, findSession, findPerson, isPerson, myName, personOnline, hasLeft } from "./state.js";
 import { go } from "./render.js";
 import { personBadges } from "./sidebar.js";
 import { PERSON_TIPS, presence, settledSessions, host, deviceLabel, hideButton } from "./sessions.js";
@@ -137,10 +137,11 @@ function worksWith(name) {
   return [...n].sort((a, b) => b[1] - a[1]).slice(0, MATES_MAX);
 }
 
-// A person holds no group tags: their groups are those they have written in.
+// A person holds no group tags: their groups are those they have written in, but for those this
+// page's person has left (#1267).
 function groupsWrittenIn(name) {
   const out = new Set();
-  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === name) out.add(m.to);
+  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === name && !(name === myName() && hasLeft(m.to))) out.add(m.to);
   return [...out].sort();
 }
 
