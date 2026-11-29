@@ -262,7 +262,8 @@ function tagField(s, key) {
         close();
       } else if (e.key === "Enter" && !committing(e)) {
         e.preventDefault();
-        const add = e.target.value.split(/[\s,]+/).filter(Boolean);
+        // In lower case, as the daemon keeps them, so a wish is for the name the state will have.
+        const add = e.target.value.toLowerCase().split(/[\s,]+/).filter(Boolean);
         ui.tagInput = null;
         if (add.length > 0) changeTags(s, key, add, []);
         else render();

@@ -28,7 +28,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
   };
   const session = { name: "a", addr: "laptop/a", tags: [{ name: "reviewing", src: "human" }, { name: "model:opus-5.5", src: "human" }] };
   const ctx = {
-    ui: { token: "t", state: { devices: [{ id: "laptop", sessions: [session] }] }, outbox: [], tagging: new Set(), tagInput: null, rowErrors: {}, tagMenu: null, notice: "" },
+    ui: { token: "t", state: { devices: [{ id: "laptop", sessions: [session] }] }, outbox: [], tagInput: null, rowErrors: {}, tagMenu: null, notice: "" },
     document: { hidden: false }, window: {},
     stateAskedAt: 0, h: el, render: () => {}, poll: () => {}, deny: () => {},
     fetch: (path, init) => {
@@ -57,7 +57,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
   await tick();
   console.log("then: " + log.join(", ") + " | still wanted " + [...(ctx.tagsOf(session).names)]);
 
-  // A tag with a meaning of its own isn't one tagSessions puts on or takes off: it goes straight.
+  // A tag with a meaning of its own goes through the queue as well, with no wish, as the lists don't show it.
   log.length = 0;
   session.tags = [{ name: "model:opus-5.5", src: "human" }];
   chip("model:opus-5.5").props.onclick();
@@ -68,7 +68,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
 
 // A tag taken off with its × goes through the queue the tag menu uses, a session's changes one after
 // another, so the × clicked just after an add can't reach the daemon first and leave the tag on
-// (#1378). A tag the menu doesn't handle (model:, hidden) is taken off as it always was.
+// (#1378). A tag the menu doesn't handle (model:, hidden) goes through it as well.
 func TestRemovingATagWithItsXWaitsForAnAddBeforeIt(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

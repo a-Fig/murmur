@@ -106,6 +106,35 @@ async function scenario(tags, run) {
     await s.release();
     s.log.push("+ error [" + s.error() + "] notice [" + s.notice() + "] shown " + s.shows());
   }));
+  // F: "+ Tag" with capitals sends and shows the names in lower case, and Hidden isn't shown.
+  console.log("F: " + await scenario([], async (s) => {
+    s.plus("Urgent, Hidden Model:Opus-5.5 group:Launch"); await tick();
+    s.log.push("shown " + s.shows() + " waiting " + s.waiting());
+  }));
+  // G: the × on ui, then UI with "+ Tag" before the device has applied either: one wish, for ui.
+  console.log("G: " + await scenario([{ name: "ui", src: "human" }], async (s) => {
+    s.cross("ui"); await tick();
+    s.plus("UI"); await tick();
+    s.log.push("shown " + s.shows() + " waiting " + s.waiting());
+  }));
+  // H: a refused change drops its own wish, and not a newer one for the same tag.
+  console.log("H: " + await scenario([{ name: "bad", src: "human" }], async (s) => {
+    s.cross("bad"); await tick();
+    s.plus("bad"); await tick();
+    await s.release();
+    s.log.push("waiting [" + s.waiting() + "]");
+    await s.release();
+    s.log.push("waiting [" + s.waiting() + "]");
+  }));
+  // I: a wish goes once its request is done and a state asked for after that agrees.
+  console.log("I: " + await scenario([], async (s) => {
+    s.plus("ui"); await tick();
+    await s.release();
+    s.log.push("waiting [" + s.waiting() + "]");
+    s.session.tags = [{ name: "ui", src: "human" }];
+    s.ctx.stateAskedAt = Date.now() + 1000;
+    s.log.push("waiting [" + s.waiting() + "] shown " + s.shows());
+  }));
 })().catch((e) => { console.error(e); process.exit(1); });
 `
 
@@ -142,6 +171,10 @@ func TestTagChangesFromTheRowKeepTheOrderTheyWereMade(t *testing.T) {
 		"C: sent add x, in flight 1, shown review,ui,x waiting x,ui,review, done add x, sent add ui,model:opus-5.5,hidden,review, done add ui,model:opus-5.5,hidden,review",
 		"D: sent add x, in flight 1, done add x, sent remove model:opus-5.5, done remove model:opus-5.5, sent add hidden, done add hidden",
 		"E: sent remove bad, done remove bad, × error [nope] notice [] shown bad, sent add bad,other, done add bad,other, + error [nope] notice [] shown bad",
+		"F: sent add urgent,hidden,model:opus-5.5,group:launch, shown group:launch,urgent waiting urgent,group:launch, done add urgent,hidden,model:opus-5.5,group:launch",
+		"G: sent remove ui, shown ui waiting ui, done remove ui, sent add ui, done add ui",
+		"H: sent remove bad, done remove bad, sent add bad, waiting [bad], done add bad, waiting []",
+		"I: sent add ui, done add ui, waiting [ui], waiting [] shown ui",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
