@@ -60,8 +60,10 @@ func TestADamagedStateFileIsKept(t *testing.T) {
 			if got, _ := os.ReadFile(kept[0]); !bytes.Equal(got, bad) {
 				t.Errorf("the copy isn't the damaged file byte for byte: %q", got)
 			}
-			if fi, err := os.Stat(kept[0]); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
-				t.Errorf("the copy's mode: %v %v, want 0600 as state.json's", fi.Mode(), err)
+			if fi, err := os.Stat(kept[0]); err != nil {
+				t.Errorf("the copy: %v", err)
+			} else if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+				t.Errorf("the copy's mode is %v, want 0600 as state.json's", fi.Mode())
 			}
 			if !strings.Contains(logs.String(), "kept as "+kept[0]) {
 				t.Errorf("the log doesn't say where it went:\n%s", logs.String())

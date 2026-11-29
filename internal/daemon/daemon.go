@@ -459,6 +459,9 @@ type Daemon struct {
 	// savesHeld puts off saveLocked while a page of a log is applied, under mu throughout, so the
 	// page saves state.json once and not once for each tags event in it (see applyPageLocked).
 	savesHeld bool
+	// keptState is where the start kept a copy of a state.json that doesn't decode, before the
+	// identity could rewrite it (keepDamagedState), so loadState keeps no second one.
+	keptState string
 
 	mu         sync.Mutex
 	sessions   map[string]*session
@@ -1534,6 +1537,12 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
 		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
+	// A damaged state.json is kept before the identity can rewrite it (#1380).
+	kept, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	d.keptState = kept
 	device, signKey, boxKey, err := loadIdentity(dir, opt.Log, sealedLocally(ctx, gitx.Git{Dir: opt.GitDir}))
 	if err != nil {
 		return nil, err
@@ -1872,10 +1881,14 @@ func (d *Daemon) loadState() error {
 		if len(b) == 0 {
 			d.log.Printf("state.json is empty, starting fresh: %v", err)
 		} else {
-			// Kept before anything here saves over it, so a person can look at what was in it.
-			kept, kerr := keepBadState(d.statePath(), b, time.Now())
-			if kerr != nil {
-				return fmt.Errorf("state.json can't be read (%v), and a copy of it couldn't be kept (%w), so the daemon didn't start, which leaves the file as it is", err, kerr)
+			// Kept before anything here saves over it, so a person can look at what was in it: by
+			// the start, before the identity could rewrite it (keepDamagedState), else here.
+			kept := d.keptState
+			if kept == "" {
+				var kerr error
+				if kept, kerr = keepBadState(d.statePath(), b, time.Now()); kerr != nil {
+					return badStateError(d.statePath(), err, kerr)
+				}
 			}
 			d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
 		}

@@ -2255,6 +2255,15 @@ func (d *Daemon) liveNamesLocked() map[string]bool {
 func (d *Daemon) pruneInboxes() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// Saved once, at the end, if anything went: each step only takes entries out of the state, and
+	// nothing is sent or deleted on the way, so no step needs its own save. One for each, flushed,
+	// held mu for seconds when many sessions' stops ran out at once (Opus's review of #1403).
+	changed := false
+	defer func() {
+		if changed {
+			d.saveLocked()
+		}
+	}()
 	if time.Since(d.started) > catchUpWindow {
 		d.pending = nil
 		d.dropHeldLocked()
@@ -2262,7 +2271,7 @@ func (d *Daemon) pruneInboxes() {
 	for id, at := range d.st.Stopped {
 		if d.stopSpentLocked(id, at) {
 			d.dropStoppedLocked(id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	for id := range d.pushedAt {
@@ -2274,7 +2283,7 @@ func (d *Daemon) pruneInboxes() {
 		return
 	}
 	if d.pruneSessionNamesLocked(time.Now()) {
-		d.saveLocked()
+		changed = true
 	}
 	// Nobody an earlier daemon's stop ended is waited for any longer (awaitedLocked). Only those:
 	// this runs after a push that the daemon's own stop cut short too, and the marks that stop is
@@ -2282,20 +2291,20 @@ func (d *Daemon) pruneInboxes() {
 	for id := range d.st.Downed {
 		if d.st.Stopped[id].Before(d.started) {
 			delete(d.st.Downed, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	for id := range d.st.Inbox {
 		if _, stopped := d.st.Stopped[id]; id != proto.CLISession && id != bus.PersonSession && d.sessions[id] == nil && !stopped {
 			delete(d.st.Inbox, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	// Credited commits are kept as long as the session's inbox is.
 	for id := range d.st.Commits {
 		if _, stopped := d.st.Stopped[id]; d.sessions[id] == nil && !stopped {
 			delete(d.st.Commits, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	// A thread is kept for a session while it can have messages: it is running or stopped within
@@ -2303,21 +2312,21 @@ func (d *Daemon) pruneInboxes() {
 	for id := range d.st.T3Routes {
 		if _, stopped := d.st.Stopped[id]; d.sessions[id] == nil && !stopped {
 			delete(d.st.T3Routes, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	// So is the Codex thread it gave up, which says whose its messages are (keptForLocked).
 	for id := range d.st.ThreadLeft {
 		if _, stopped := d.st.Stopped[id]; d.sessions[id] == nil && !stopped {
 			delete(d.st.ThreadLeft, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	// And the key it was the later of two servers on (uniqueKeyLocked).
 	for id := range d.st.Later {
 		if _, stopped := d.st.Stopped[id]; d.sessions[id] == nil && !stopped {
 			delete(d.st.Later, id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	// The tags and mutes it kept by its ID, if its name never landed, go with its inbox as well.
@@ -2325,7 +2334,7 @@ func (d *Daemon) pruneInboxes() {
 		id, pending := strings.CutPrefix(key, tagKeyOf("", ""))
 		if _, stopped := d.st.Stopped[id]; pending && d.sessions[id] == nil && !stopped {
 			d.dropPendingKeyLocked(id)
-			d.saveLocked()
+			changed = true
 		}
 	}
 	for key := range d.st.Tags {

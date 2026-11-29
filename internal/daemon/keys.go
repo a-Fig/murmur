@@ -63,6 +63,10 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 	if err := proc.Protect(dir); err != nil {
 		return "", err
 	}
+	// As a daemon's start does: loadIdentity may rewrite a damaged state.json (#1380).
+	if _, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now()); err != nil {
+		return "", err
+	}
 	device, sign, box, err := loadIdentity(dir, nil, sealedLocally(ctx, gitx.Git{Dir: gitDir}))
 	if err != nil {
 		return "", err
