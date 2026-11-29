@@ -178,12 +178,22 @@ reads the record of this machine's clones (`internal/clones`).
 - **What the clones share goes with the last of them** (#1347, 2026-11-28): the settings for all
   repos (`all-repos.json`) and the record of update checks (`releases.json`), each with its lock and
   half-written files. For one set and then the other, uninstall takes the lock, counts the clones
-  again, since one may have joined meanwhile, and deletes the files, the lock's last. A clone that
-  rejoined after uninstall left it counts, and so does a clone's file still being written, for a
-  minute. If the lock is in use for 2 seconds or a file can't be deleted, uninstall leaves what is
-  left and says so. That doesn't fail it, and another run finishes. A file it doesn't know stays, and
-  so does the folder. Joining takes neither lock, so a clone that joins after the last count joins
-  without the settings.
+  again, since one may have joined meanwhile, and deletes the files, the lock's last. Each count
+  lists the folder twice, as one listing can miss a file renamed while it is made. A clone's file
+  still being written counts if it is dated within a minute of now, so one can still be deleted if
+  the clock jumps or the join pauses for longer. If the lock is in use for 2 seconds or a file can't
+  be deleted, uninstall leaves what is left and says so. That doesn't fail it, and another run
+  finishes once it safely can. Links, folders and files it doesn't know stay, and no run removes
+  them. That includes the record's own folder if it is a link, and a link or folder in a lock's
+  place, with the files it is the lock of. If `all-repos.json` is left, a clone joined after a
+  reinstall takes its settings, which can include the file switches. Joining takes neither lock, so
+  a clone that joins after the last count joins without the settings, and if the folder goes as it
+  joins, its record may not be written until its daemon next starts.
+- **A clone that rejoined after uninstall left it stays on the record** (#1347). Uninstall looks for
+  its consent before it deletes the clone's file and again after, and puts the file back if the
+  clone joined in between. If it can't, uninstall reports a problem and keeps what the clones share.
+  A crash between the two still loses the file, and a clone that leaves at that moment can stay on
+  the record.
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
   after, while another daemon locks the file made in its place. Both would write, and one save of
   the settings could be lost. So the updater, a save of the settings and uninstall each check that

@@ -14,9 +14,10 @@ information in the request; a network failure waits quietly for the next hour. A
   same. A failed ask is taken for 5 minutes only, so one blip at GitHub doesn't hold every clone
   back for the hour. Daemons that start together check together: one that finds the lock held
   waits up to 30 s for the other's answer, then takes what is recorded or asks GitHub itself,
-  unrecorded. It does the same once `mur uninstall` has taken the directory away, and doesn't make
-  it again (#1347, [joining.md](joining.md#mur-uninstall)). A check a person asks for (a changed
-  setting, Update now) asks GitHub all the same.
+  unrecorded. Once `mur uninstall` has taken the directory away, a daemon still running asks GitHub
+  itself, without waiting, and doesn't make the directory again (#1347,
+  [joining.md](joining.md#mur-uninstall)). A check a person asks for (a changed setting, Update now)
+  asks GitHub all the same.
   The record counts its writes, and a daemon that sees another's write checks within seconds,
   taking the answer and reading the setting again, so the daemons' hours fall together. A recorded
   release names the URLs its binary and `SHA256SUMS` come from, and whoever can write the record

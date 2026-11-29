@@ -140,18 +140,21 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		r.Did = append(r.Did, "Removed "+strings.Join(rec.removed, ", ")+" from "+record)
 	}
 	for _, h := range rec.held {
-		r.Notes = append(r.Notes, "Not all removed from "+record+": "+h+". Running uninstall again removes what is left, once it safely can")
+		r.Notes = append(r.Notes, "Not all removed from "+record+": "+h)
 	}
 
 	var left []string
-	if rec.kept == 0 && len(rec.others) > 0 {
+	if rec.link {
+		left = append(left, "The folder of the record of this machine's clones ("+record+"), which is a link: uninstall leaves the link and the folder it points to.")
+	}
+	if len(rec.others) > 0 {
 		left = append(left, "The folder of the record of this machine's clones ("+record+"), as it still holds "+strings.Join(rec.others, ", ")+
 			", which uninstall doesn't remove.")
 	}
 	if e.RemoveApp != nil && os.Getenv(clones.DirEnv) == "" && os.Getenv(brand.SessionsDirEnv) == "" {
 		left = append(left, e.RemoveApp(&r)...) // not where a test named its own folders, as removeUserFolder
 	}
-	left = append(left, removeUserFolder(&r, rec.kept > 0)...)
+	left = append(left, removeUserFolder(&r, rec)...)
 
 	if len(r.Did) == 0 && len(r.Problems) == 0 && len(left) == 0 && len(rec.held) == 0 {
 		r.Did = []string{"Nothing to remove: " + brand.Product + " wasn't set up for any agent here"}
@@ -300,8 +303,19 @@ type recordRemoval struct {
 	removed []string // the files that went, other than clones', by name
 	held    []string // which files the clones shared stay though no clone does, and why
 	others  []string // what else is in the folder, by name, when no clone is kept
+	link    bool     // the folder is a link, which stays
 	gone    bool     // the folder isn't there now
 }
+
+// errNotFile is why files stay when their lock is a link or a folder, which another uninstall
+// leaves too.
+var errNotFile = errors.New("isn't an ordinary file, so uninstall leaves it and the files it is the lock of")
+
+// removeFile and readDir are os.Remove and os.ReadDir. Variables, for the tests.
+var (
+	removeFile = os.Remove
+	readDir    = os.ReadDir
+)
 
 // removeRecord deletes, from the record of this machine's clones, the files of the clones done
 // says finished, by ID, and any file left half written. If that leaves no clone, it deletes what
@@ -309,22 +323,24 @@ type recordRemoval struct {
 func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return recordRemoval{gone: true}, nil
+		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+			return recordRemoval{gone: true}, nil
+		}
+		return recordRemoval{link: true}, errors.New("it is a link to a folder that isn't there now, which may hold the record")
 	}
 	if err != nil {
 		return r, err
 	}
-	// A clone that joined again since this uninstall left it stays, whatever done says (#1347).
-	joined, err := clones.List(dir, Joined)
+	list, err := clones.List(dir, func(string) bool { return true })
 	if err != nil {
 		return r, err
 	}
-	rejoined := map[string]bool{}
-	for _, c := range joined {
-		rejoined[c.ID()] = true
+	byID := map[string]clones.Clone{}
+	for _, c := range list {
+		byID[c.ID()] = c
 	}
 	remove := func(name string) error {
-		err := os.Remove(filepath.Join(dir, name))
+		err := removeFile(filepath.Join(dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -333,49 +349,93 @@ func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error)
 		}
 		return err
 	}
+	var lost []error
 	for _, en := range entries {
 		name := en.Name()
 		id, isJSON := strings.CutSuffix(name, ".json")
-		if en.Type().IsRegular() && (strings.HasPrefix(name, ".clone-") && !onRecord(en) || isJSON && done[id] && !rejoined[id]) {
-			if err := remove(name); err != nil {
-				return r, err
+		half := strings.HasPrefix(name, ".clone-") && !onRecord(en)
+		// A clone that joined again since this uninstall left it stays, whatever done says (#1347).
+		c, known := byID[id]
+		rejoined := func() bool { return known && Joined(c.GitDir) }
+		if !en.Type().IsRegular() || !half && !(isJSON && done[id] && !rejoined()) {
+			continue
+		}
+		if err := remove(name); err != nil {
+			return r, errors.Join(append(lost, err)...)
+		}
+		// A join records consent before it writes the clone's file, so one that wrote it after the
+		// look above, and lost it just now, is seen here.
+		if !half && rejoined() {
+			if err := clones.Add(dir, c); err != nil {
+				lost = append(lost, fmt.Errorf("%s joined again while this ran, and couldn't be put back, so running uninstall again won't find it: %w", c.Top(), err))
 			}
 		}
 	}
+	if len(lost) > 0 {
+		return r, errors.Join(lost...) // what the clones share stays for them
+	}
+
+	// What stays for a clone, such as a lock its daemon has just made, isn't something that
+	// couldn't be removed.
+	keep := func(n int) (recordRemoval, error) {
+		r.kept, r.held = n, nil
+		return r, nil
+	}
+	const retry = ". Running uninstall again removes what is left, once it safely can"
+	stuck := map[string]bool{} // the sets held says stay, by lock
 	for _, s := range sharedByClones {
 		kept, err := removeShared(dir, s, remove)
 		if kept > 0 {
-			r.kept = kept
-			return r, nil
+			return keep(kept)
 		}
 		if err != nil {
-			r.held = append(r.held, s.what+": "+err.Error())
+			stuck[s.lock] = true
+			why := s.what + ": " + err.Error()
+			if !errors.Is(err, errNotFile) {
+				why += retry
+			}
+			r.held = append(r.held, why)
 		}
 	}
-	os.Remove(dir) // fails, and stays, while something else is in it
-	entries, err = os.ReadDir(dir)
+	// Not if it is a link: another uninstall couldn't find what is left where it points. IsDir is
+	// false for a junction too.
+	fi, err := os.Lstat(dir)
+	if err == nil && fi.IsDir() {
+		os.Remove(dir) // fails, and stays, while something is in it
+		_, err = os.Lstat(dir)
+	}
 	if errors.Is(err, os.ErrNotExist) {
-		r.gone = true
+		r.gone, r.held = true, nil
 		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	r.link = !fi.IsDir()
+	entries, err = listRecord(dir)
+	if err != nil {
+		return r, err
+	}
+	if n := cloneCount(entries); n > 0 {
+		return keep(n)
 	}
 	for _, en := range entries {
 		name := en.Name()
+		i := slices.IndexFunc(sharedByClones, func(s shared) bool { return name == s.lock || s.is(name) })
 		switch {
-		case onRecord(en):
-			r.kept++
-		case !slices.ContainsFunc(sharedByClones, func(s shared) bool { return name == s.lock || s.is(name) }):
+		case i < 0 || !en.Type().IsRegular():
 			r.others = append(r.others, name)
-		case len(r.held) == 0:
-			r.held = append(r.held, name+": it was there again after it was removed, or isn't an ordinary file")
+		case !stuck[sharedByClones[i].lock]:
+			r.held = append(r.held, name+" is still there, or there again"+retry)
 		}
 	}
-	return r, err
+	return r, nil
 }
 
 // onRecord says a file in the record's folder is a clone's, or one that is being written: deleting
-// that would fail the write, and leave a clone that is joining off the record. One older than a
-// minute was left by a write that didn't finish. One gone since it was listed may be in place now,
-// under a name the listing doesn't have.
+// that would fail the write, and leave a clone that is joining off the record. One dated more than
+// a minute from now, either way, was left by a write that didn't finish. One gone since it was
+// listed may be in place now, under a name the listing doesn't have.
 func onRecord(en os.DirEntry) bool {
 	if !en.Type().IsRegular() {
 		return false
@@ -384,21 +444,44 @@ func onRecord(en os.DirEntry) bool {
 		return clones.IsCloneFile(en.Name())
 	}
 	fi, err := en.Info()
-	return err != nil || time.Since(fi.ModTime()) < time.Minute
+	return err != nil || time.Since(fi.ModTime()).Abs() < time.Minute
 }
 
-// countClones is how many clones are on the record now.
-func countClones(dir string) (n int, err error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+// listRecord is what either of two listings of the record's folder has. One can miss a file that is
+// renamed while it is made, as a clone's is when it is put in place: on btrfs one did in 43 of
+// 60,000 tries, and a second had it each time (the review of #1347).
+func listRecord(dir string) (all []os.DirEntry, err error) {
+	seen := map[string]bool{}
+	for range 2 {
+		entries, err := readDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, en := range entries {
+			if !seen[en.Name()] {
+				seen[en.Name()] = true
+				all = append(all, en)
+			}
+		}
 	}
+	return all, nil
+}
+
+// cloneCount is how many of entries are on the record. A clone whose file was put in place between
+// listRecord's listings can count twice.
+func cloneCount(entries []os.DirEntry) (n int) {
 	for _, en := range entries {
 		if onRecord(en) {
 			n++
 		}
 	}
-	return n, err
+	return n
+}
+
+// countClones is how many clones are on the record now.
+func countClones(dir string) (int, error) {
+	entries, err := listRecord(dir)
+	return cloneCount(entries), err
 }
 
 // shared is files the clones share in the record's folder, which go with the last clone, and the
@@ -441,7 +524,7 @@ func removeShared(dir string, s shared, remove func(name string) error) (kept in
 	}
 	path := filepath.Join(dir, s.lock)
 	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return 0, errors.New(s.lock + " isn't an ordinary file")
+		return 0, fmt.Errorf("%s %w", s.lock, errNotFile)
 	}
 	// Taking the lock makes its file, so it is taken only if there is something to delete.
 	files := func() (names []string, locked bool, err error) {
@@ -506,6 +589,8 @@ func removeShared(dir string, s shared, remove func(name string) error) (kept in
 	if err != nil && runtime.GOOS == "windows" {
 		// This process's own handle on the lock's file refused that, so another process's would
 		// too. Once this one is closed, the file goes only if no daemon has it open, locked or not.
+		// That is safe only while Windows refuses to delete a file opened this way, which proc's
+		// TestStillAt checks.
 		letGo()
 		err = retry(s.lock)
 	}
@@ -519,8 +604,8 @@ func removeShared(dir string, s shared, remove func(name string) error) (kept in
 // them; a server still running keeps its record, since it reads its moves there until its session
 // ends, and the folder stays for it. What stays is returned, for the report's "Left for you". A
 // folder a test or a user named in place of the default one (clones.DirEnv, brand.SessionsDirEnv)
-// is left alone: it may not be Murmur's to delete. kept says clones were kept on the record.
-func removeUserFolder(r *Report, kept bool) (left []string) {
+// is left alone: it may not be Murmur's to delete. rec is what became of the record.
+func removeUserFolder(r *Report, rec recordRemoval) (left []string) {
 	if os.Getenv(clones.DirEnv) != "" || os.Getenv(brand.SessionsDirEnv) != "" {
 		return nil
 	}
@@ -579,7 +664,7 @@ func removeUserFolder(r *Report, kept bool) (left []string) {
 		why = append(why, fmt.Sprintf("the records of %d agent %s whose %s server still runs, each removed when its session ends",
 			len(live), plural(len(live), "session", "sessions"), brand.Product))
 	}
-	if kept && slices.Contains(names, "clones") {
+	if rec.kept > 0 && slices.Contains(names, "clones") {
 		why = append(why, "the record of the clones kept above")
 	}
 	if slices.Contains(names, "app") {
@@ -589,8 +674,12 @@ func removeUserFolder(r *Report, kept bool) (left []string) {
 	if len(why) > 0 {
 		held += " (" + strings.Join(why, "; ") + ")"
 	}
+	again := ", or run uninstall again"
+	if rec.link || len(rec.others) > 0 {
+		again = "" // which would leave those again
+	}
 	return []string{brand.Product + "'s folder in your config directory (" + dir + "), which still holds " + held +
-		". Once nothing in it is in use, delete the folder, or run uninstall again."}
+		". Once nothing in it is in use, delete the folder" + again + "."}
 }
 
 // readConfig is a user config file's text for an edit, "" for one that isn't there: a regular file
