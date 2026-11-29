@@ -156,6 +156,22 @@ func copyFile(from, to string) error {
 // The price is that text such as `"https://host","a@b"` loses more than it needs to.
 var userinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@`)
 
+// rawSlash is an http(s) URL whose password holds a raw /, ? or # (`http://user:AAA/BBB@host/x`),
+// which is no valid URL. For a raw /, git reads `AAA` as a port, fails, and prints the whole
+// address; userinfo can't take that out, since it stops at the first /. For ? and #, git prints the
+// address without its login, and what showed it was Murmur's own join message. A non-digit in the
+// "port" tells it from a real one, so `http://host:8080/a@b` stays; the user name may be empty. It
+// goes before userinfo, and only for http and https: with every scheme it would shorten
+// `ssh://git@host:org/repo@v1` a second time, and errors are cleaned twice. Even so a second pass
+// can change http(s) text again (`https://git@github.com:org/repo@v1` becomes
+// `https://github.com:org/repo@v1`, then `https://v1`): text is lost, no login shows. The text up
+// to the last @ before a space or quote goes, so `http://localhost:3000,http://localhost:5173/@vite/client`
+// becomes `http://vite/client`. Not covered, as a pattern can't tell it from a host and a path: a
+// password of digits only before its first / or ?, a raw / in the user name or token, a password
+// that starts with /, a raw @ in the password before its first raw /, one with a quote as well,
+// and any with a space in it. A placeholder such as `http://host:PORT/a@b` loses its middle.
+var rawSlash = regexp.MustCompile(`((?i:https?)://)[^\s/?#@:\[\]'"]*:[^\s/?#@'"]*[^\s/?#@'"0-9][^\s/?#@'"]*[/?#][^\s'"]*@`)
+
 // afterPath is a URL's query and fragment, up to the next space. A remote's URL can carry a token in
 // its query (`?access_token=…`), and git puts the URL in its own messages, query and all; the page's
 // address carries its token in its fragment (`#token=…`).
@@ -166,6 +182,7 @@ var afterPath = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s?#]*)([?#])[^
 // and a log line can hold one from git's stderr or an error. Whatever followed the URL up to the
 // next space, such as a closing quote, goes with its query.
 func Redact(s string) string {
+	s = rawSlash.ReplaceAllString(s, "$1")
 	s = userinfo.ReplaceAllString(s, "$1")
 	return afterPath.ReplaceAllString(s, "${1}${2}REDACTED")
 }
