@@ -3155,6 +3155,11 @@ a.g-pr:hover {
   font-size: 0.75rem;
   font-weight: 500;
 }
+.g-head:has(> .g-head-nav) .badge.tag.waiting {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 22%, transparent);
+  color: var(--muted-foreground);
+}
 .g-head:has(> .g-head-nav) .session-tags > .btn {
   height: auto;
   padding: 0.125rem 0.5rem;
