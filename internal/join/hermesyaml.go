@@ -311,12 +311,20 @@ func yamlListHas(text, list, name string) (bool, error) {
 }
 
 // addYAMLPlugin adds name to plugins.enabled in text, making the list, and plugins, where they
-// aren't there. changed is false where name is there already.
+// aren't there. changed is false where name is there already. A plugins that holds a list, not the
+// mapping Hermes documents, is refused (#1363): findKey passes over list items, so an enabled added
+// there would sit beside them, which isn't YAML, and Hermes couldn't load the file at all. Only join
+// checks this here; uninstall finds no enabled there and leaves the file as it is. The check looks
+// past the block's end, as findKey ends the block at a bare - at the key's own indent, and in YAML
+// an item can't come next unless it is the block's.
 func addYAMLPlugin(text, name string) (out string, changed bool, err error) {
 	y := splitYAML(text)
 	plugins, pluginsEnd, hasPlugins, l, hasList, err := pluginsList(y, "enabled")
 	if err != nil {
 		return text, false, err
+	}
+	if hasPlugins && holdsList(y, plugins, len(y.lines)) {
+		return text, false, yamlFormErr("plugins, on line %d, holds a list", plugins.line+1)
 	}
 	for _, it := range l.items {
 		if it == name {
@@ -432,17 +440,24 @@ func checkGrantPath(y yamlLines, keys []yamlKey, ends []int, path []string) erro
 		}
 	}
 	for i, k := range keys {
-		for j := k.line + 1; j < ends[i]; j++ {
-			if blankOrComment(y.lines[j]) {
-				continue
-			}
-			if t := strings.TrimSpace(y.lines[j]); t == "-" || strings.HasPrefix(t, "- ") {
-				return yamlFormErr("%s, on line %d, holds a list", strings.Join(path[:i+1], "."), k.line+1)
-			}
-			break
+		if holdsList(y, k, ends[i]) {
+			return yamlFormErr("%s, on line %d, holds a list", strings.Join(path[:i+1], "."), k.line+1)
 		}
 	}
 	return nil
+}
+
+// holdsList says key k, whose block runs to end, holds a block list: its first line that carries
+// something is an item.
+func holdsList(y yamlLines, k yamlKey, end int) bool {
+	for j := k.line + 1; j < end; j++ {
+		if blankOrComment(y.lines[j]) {
+			continue
+		}
+		t := strings.TrimSpace(y.lines[j])
+		return t == "-" || strings.HasPrefix(t, "- ")
+	}
+	return false
 }
 
 // openBlock checks key k holds a block, or nothing yet, and makes a null or {} value the start of
