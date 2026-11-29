@@ -3,6 +3,7 @@ package join
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,14 +76,50 @@ func (s openCodeShape) other() openCodeShape {
 
 func (s openCodeShape) entry(exe string) *jsonedit.Object {
 	o := jsonedit.New()
-	o.Set("type", "local")
-	o.Set("command", append([]any{exe}, toAny(openCodeArgs)...))
-	if s.v2() {
-		o.Set("codemode", false)
-	} else {
-		o.Set("enabled", true)
+	for _, f := range append(s.owned(exe), s.defaults()...) {
+		o.Set(f.path[0], f.val)
 	}
 	return o
+}
+
+// owned are the fields join sets on every join; on an entry that is there, the others stay (#1364).
+func (s openCodeShape) owned(exe string) []entryField {
+	return []entryField{{[]string{"type"}, "local"}, {[]string{"command"}, append([]any{exe}, toAny(openCodeArgs)...)}}
+}
+
+// defaults are the fields join sets only where they are missing: a user who turns Murmur's server
+// off ("enabled": false) keeps it off.
+func (s openCodeShape) defaults() []entryField {
+	if s.v2() {
+		return []entryField{{[]string{"codemode"}, false}}
+	}
+	return []entryField{{[]string{"enabled"}, true}}
+}
+
+// isOpenCodeRemote says an OpenCode server entry is a remote one: {"type": "remote", "url": ...}.
+func isOpenCodeRemote(entry map[string]any) bool {
+	if _, ok := entry["url"]; ok {
+		return true
+	}
+	t, ok := entry["type"]
+	if !ok || t == nil {
+		return false
+	}
+	s, isString := t.(string)
+	return !isString || !strings.EqualFold(s, "local")
+}
+
+// openCodeRemoteAt is the error for a remote server at path in text, nil where there is none.
+func openCodeRemoteAt(text string, path []string) error {
+	raw, found, err := jsonedit.GetIn(text, path)
+	if err != nil || !found {
+		return err
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(raw), &obj) == nil && obj != nil && isOpenCodeRemote(obj) {
+		return remoteEntryError{strings.Join(path, ".")}
+	}
+	return nil
 }
 
 // The allow rules: version 1's key in "permission", version 2's item in "permissions".
@@ -197,13 +234,15 @@ func (e Env) registerOpenCodeAt(ctx context.Context, h agentHome) (did []string,
 
 // registerOpenCodeConfigAt is registerOpenCodeAt's edit of OpenCode's config files, in shape.
 func (e Env) registerOpenCodeConfigAt(h agentHome, shape openCodeShape) (did []string, fresh bool, err error) {
-	entry := shape.entry(e.Exe)
 	path, other := openCodeFile(h.Dir)
 	text, err := readOpenCode(path)
 	if err != nil {
 		return nil, false, err
 	}
-	ed, err := editOpenCode(text, shape, entry, true)
+	ed, err := editOpenCode(text, shape, e.Exe, true)
+	if remote := (remoteEntryError{}); errors.As(err, &remote) {
+		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
 	}
@@ -217,7 +256,7 @@ func (e Env) registerOpenCodeConfigAt(h agentHome, shape openCodeShape) (did []s
 		if err != nil {
 			return nil, false, err
 		}
-		oed, err := editOpenCode(otext, shape, entry, false)
+		oed, err := editOpenCode(otext, shape, e.Exe, false)
 		if err != nil {
 			return nil, false, fmt.Errorf("%s: %w", other, err)
 		}
@@ -302,11 +341,18 @@ type openCodeEdit struct {
 }
 
 // editOpenCode puts Murmur's entries in text in shape, and takes out any of the other shape's.
-// main is the file join writes, which gets the server and the rule whatever it had; the other file
-// gets the server only where it had one, of either shape, and no rule.
-func editOpenCode(text string, shape openCodeShape, entry *jsonedit.Object, main bool) (ed openCodeEdit, err error) {
+// main is the file join writes, which gets the server and the rule whatever it had; an entry there
+// keeps the user's own fields (#1364). The other file gets the server only where it had one, of
+// either shape, made join's whole, and no rule. A remote server named murmur, in either shape, is
+// an error, and nothing is changed.
+func editOpenCode(text string, shape openCodeShape, exe string, main bool) (ed openCodeEdit, err error) {
 	old := shape.other()
 	ed.out = text
+	for _, p := range [][]string{shape.server, old.server} {
+		if err := openCodeRemoteAt(text, p); err != nil {
+			return ed, err
+		}
+	}
 	_, had, err := jsonedit.GetIn(text, shape.server)
 	if err != nil {
 		return ed, err
@@ -315,10 +361,16 @@ func editOpenCode(text string, shape openCodeShape, entry *jsonedit.Object, main
 	if err != nil {
 		return ed, err
 	}
-	if main || had || hadOld {
-		if ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, entry); err != nil {
-			return ed, err
-		}
+	entry := shape.entry(exe)
+	switch {
+	case main:
+		ed.out, ed.set, _, err = mergeServerEntry(ed.out, shape.server, entry, shape.owned(exe), shape.defaults(),
+			isOpenCodeRemote, remoteEntryError{strings.Join(shape.server, ".")})
+	case had || hadOld:
+		ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, entry)
+	}
+	if err != nil {
+		return ed, err
 	}
 	// The other shape's server and rule go, and what held them if nothing else is left in it: an
 	// empty "permissions" is still one OpenCode 1 refuses.

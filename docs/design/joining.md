@@ -104,6 +104,22 @@ Everything it writes is outside the repo's tracked files:
   also writes no hook or allow rule when its server couldn't be registered, for any reason. Join and uninstall in
   a scratch home also refuse a home whose `mcp.json`, `hooks.json`, permissions file, record or
   skills are links to files outside the temporary folder (#995).
+- **OpenCode's, Antigravity's and Muse's entries** (#1364, 2026-11-29). Join sets its own fields on
+  a `murmur` entry the user already has and keeps the rest, as for Cursor and Kiro: OpenCode's `type`
+  and `command`, Antigravity's `command` and `args`, Muse's `command`, `args`, `mode` and its own
+  variables in `env` (a variable the user added stays). OpenCode's `enabled` (version 1) and
+  `codemode` (version 2) are set only on a new entry, so a server turned off by hand stays off. A
+  remote `murmur` entry is refused, and nothing is written: OpenCode's `"type": "remote"` or a `url`;
+  Antigravity's `serverUrl`, `httpUrl` or `url`; Muse's as Cursor's. Where OpenCode has both
+  `opencode.json` and `opencode.jsonc`, the entry in the one read first is still made join's whole,
+  so its fields don't merge into the one join writes. Their uninstalls take the whole entry out, as
+  before, without listing the user's fields.
+- **Grok's hook file** (#1364). `hooks/murmur.json` is join's while it is exactly what join writes
+  for a command in one of the forms join writes, whatever path that names: it has been the same
+  since Grok first got the hook (#225) but for that command, so a file from an older join, or from a
+  binary that has since moved, is updated. Any other file there (a longer timeout, a hook of the
+  user's own, a link) is left as it is, with a note on how to get join's back; Murmur's server is
+  still registered. Uninstall is unchanged: it takes out a file that has ` hook grok` in it.
 - **The skills** carry the judgment the tool descriptions don't: when Murmur is worth a turn, and
   how to coordinate over several messages (#206). The third, `murmur-manager`, has a session run a
   team of agents as its user's GEM, general engineering manager (#548, #779); a model may load it

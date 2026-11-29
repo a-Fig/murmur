@@ -85,7 +85,18 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 	entry.Set("args", toAny(museArgs))
 	entry.Set("env", env)
 	entry.Set("mode", "optional")
-	out, changed, err := jsonedit.SetIn(text, []string{"mcpServers", brand.MCPServer}, entry)
+	// On an entry that is there, join sets its own fields, and its own variables in env, and keeps
+	// the rest: a variable or a field the user added stays (#1364).
+	owned := []entryField{{[]string{"command"}, e.Exe}, {[]string{"args"}, toAny(museArgs)}}
+	for _, v := range museEnv() {
+		owned = append(owned, entryField{[]string{"env", v}, "${" + v + ":-}"})
+	}
+	owned = append(owned, entryField{[]string{"mode"}, "optional"})
+	out, changed, _, err := mergeServerEntry(text, []string{"mcpServers", brand.MCPServer}, entry, owned, nil,
+		isRemoteServer, remoteEntryError{"mcpServers." + brand.MCPServer})
+	if remote := (remoteEntryError{}); errors.As(err, &remote) {
+		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
 	}
