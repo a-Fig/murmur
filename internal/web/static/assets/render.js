@@ -16,6 +16,7 @@ import { settingsPage, loadAllRepos } from "./settings.js";
 import { profilePage } from "./profile.js";
 import { loadUpdates } from "./updates.js";
 import { refreshTip } from "./tips.js";
+import { refreshPeek } from "./themepeek.js";
 
 export { announce, render, go, goSettings, setView, starRow };
 
@@ -239,6 +240,7 @@ function render() {
   document.title = (unreadCount() ? "(" + unreadCount() + ") " : "") + NAME; // tellApp says the same
   tellApp();
   refreshTip();
+  refreshPeek();
   queueMicrotask(markOpenRead);
 }
 
