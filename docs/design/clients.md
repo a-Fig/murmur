@@ -406,14 +406,36 @@ in between is met the same way. The daemon refuses that
   idle comes from T3's database (#699), and a message waits for the turn's end.
 - **One text** (2026-11-22, #1027). `mur send TO TEXT` takes the whole message, and `subjectFor`
   in `internal/mcpserver` makes its subject as the page does (`web.SplitText`): the first line if
-  it fits, else the opening words, with the whole text in the body. Agents wrote
-  `mur send NAME "<paragraph>"` to the old `TO SUBJECT [BODY]` anyway, so the paragraph was the
-  subject and was cut at 120 characters (#1021). `--subject` gives one of the agent's own. Three
+  it fits, else the opening words, with the whole text in the body (#876: cut at 72, not 120).
+  Agents wrote `mur send NAME "<paragraph>"` to the old `TO SUBJECT [BODY]` anyway, so the
+  paragraph was the subject and was cut at 120 characters (#1021). `--subject` gives one of the agent's own. Three
   words after `send` still mean SUBJECT BODY, the form v0.5.1 documents, with a note on stderr
   giving the new one. A call that worked before sends what it did, unless it was `TO -` (now
-  stdin) or one of its words was `--` or the option (`--subject`, `-subject`, `--subject=…`),
-  which now mean what they say here. The send tool's
-  subject-only call goes through `subjectFor` too, so a subject a model writes (#1023) would change
-  that function alone.
+  stdin), one of its words was `--` or the option (`--subject`, `-subject`, `--subject=…`),
+  which now mean what they say here, or its SUBJECT is over 72 characters, which is now refused
+  (Subject length, below). Making
+  the subject another way, such as with a small model (#1023), would change `subjectFor` alone.
+- **Subject length** (#876, 2026-11-28). A subject an agent writes is at most 72 characters, and a
+  longer one is refused, not cut: nothing is sent, and the error gives its length and the limit
+  (`subjectAndBody`: the send tool, `mur send --subject`, and SUBJECT in the old
+  `mur send TO SUBJECT BODY`). Tyler's rule: agents' subjects ran far too long, so they are made to
+  fit what they mean in the window. A subject Murmur makes is cut instead: `mur send TO TEXT` has no
+  subject of the agent's own, so there is nothing for it to rewrite, and `subjectFor` takes the first
+  line if it fits and else the opening words, cut at a word with "…", with the whole text in the
+  body, as the page does for a person. The length is counted as the daemon keeps a subject: onto one line, without
+  the invisible characters it drops, so a subject of several lines that fits once joined is sent.
+  Nothing of a refused subject is split off or moved into the body (#1021, #1049): the agent still
+  has its text. The secret check comes first, so a long subject
+  with a key in it is reported as the key, and the error never quotes the subject. 72 is what fits on
+  one line of a message on the page in the app's default window, 1280 px wide: 72 to 82 characters of
+  three ordinary subjects, measured in Chromium. Wider windows fit 96 to 103, since the message
+  column stops at 46rem; 1024 px and a phone fit about 40. The conversation list's preview shows
+  about 27 characters at any width, so no subject fits there. Before, subjects went to 120
+  characters, a heading that wrapped to two lines. A person's long first line isn't refused: the page
+  cuts it at 72 at a word (`web.SplitText`) and keeps the whole text in the body. Statuses keep
+  their 120. The bus and the daemon still take 120 (`bus.OneLine` in `Clean`, `serve.go`), as MCP
+  servers of older binaries stay running until their sessions restart, so the limit applies once a
+  session runs the new version. The send tool's description, the murmur skill and
+  `docs/agents/use.md` give the number, so agents write to it.
 - **Not covered.** Files and `tell_me` in `mur send`; a harness outside T3, which has no thread ID
   to name its session by.
