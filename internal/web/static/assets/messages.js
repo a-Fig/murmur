@@ -1,7 +1,7 @@
 // The Messages view: conversations and their list, chat messages and receipts, and the composer.
 
 import { icon } from "./icons.js";
-import { h, when, ago, stamp, agoEl, plural, root } from "./dom.js";
+import { h, when, ago, stamp, agoEl, plural, root, committing } from "./dom.js";
 import {
   NAME, POLL_MS, NARROW, ui, devices, nameOf, fromName, toName, findSession, sessionCount, me, myName,
   primaryOffer, isPerson, findPerson, personOnline, unreadIds, hasLeft,
@@ -1038,7 +1038,7 @@ function composerFor(key, send, onchange) {
   };
   el.onkeydown = (e) => {
     // On a phone Enter is a new line, and the button sends.
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !NARROW.matches) {
+    if (e.key === "Enter" && !e.shiftKey && !committing(e) && !NARROW.matches) {
       e.preventDefault();
       send();
     }
