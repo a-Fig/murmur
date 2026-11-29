@@ -96,8 +96,9 @@ For agents with no Murmur tools, in a T3 Code thread's shell:
   mur who [TAG...]              list the sessions in this repo, as the who tool does
   mur send TO TEXT|-            send a message, as the send tool does: TO is a name from who, or several
                                 separated by commas, and - reads TEXT from standard input. The subject is
-                                TEXT's first line, or its opening words; --subject SUBJECT sets it, and
-                                TEXT is then the body
+                                TEXT's first line, or its opening words if that is over 72 characters;
+                                --subject SUBJECT sets it (at most 72 characters; a longer one isn't
+                                sent), and TEXT is then the body
   mur inbox                     read and clear the messages that came as notices
   mur status [TEXT]             set the line others see in who for what you are working on
   mur lookup NAME [--messages N]
