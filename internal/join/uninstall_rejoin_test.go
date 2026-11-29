@@ -247,8 +247,6 @@ func TestUninstallLastListing(t *testing.T) {
 			func(r recordRemoval, err error) bool { return !r.gone && errors.Is(err, broken) }},
 		{"the second fails", last + 1, false, func(*testing.T, string, string) error { return broken },
 			func(r recordRemoval, err error) bool { return !r.gone && errors.Is(err, broken) }},
-		{"not found, but the folder is there", last, false, func(*testing.T, string, string) error { return fs.ErrNotExist },
-			func(r recordRemoval, err error) bool { return !r.gone && !r.link && errors.Is(err, fs.ErrNotExist) }},
 		{"a link's folder goes", last, true, func(t *testing.T, _, real string) error {
 			if err := os.Rename(real, real+"-away"); err != nil {
 				t.Error(err)
@@ -296,6 +294,96 @@ func takeAway(t *testing.T, dir, _ string) error {
 
 func isGone(r recordRemoval, err error) bool {
 	return err == nil && r.gone && !r.link && len(r.held) == 0
+}
+
+// A clone that joins can make the folder between a last listing that doesn't find it and the look
+// that tells whether it is gone. Then it is listed again, and the clone is found. If each listing
+// doesn't find a folder that is there, that is an error, and never a record that has gone.
+func TestUninstallListsAgainWhenAJoinMakesTheFolderLast(t *testing.T) {
+	const last = 6 // as in TestUninstallLastListing
+	start := func(t *testing.T) string {
+		setSharedWait(t, 20*time.Millisecond)
+		dir := filepath.Join(t.TempDir(), "clones")
+		mustMakeDir(t, dir)
+		write(t, filepath.Join(dir, "releases.lock"), "")
+		takeLock = func(string) (*proc.Held, error) { return nil, proc.ErrLocked }
+		t.Cleanup(func() { takeLock = proc.Lock })
+		return dir
+	}
+	for name, at := range map[string]int{"before the first": last, "before the second": last + 1} {
+		t.Run(name, func(t *testing.T) {
+			dir := start(t)
+			var f clones.Clone
+			n := onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+				if n != at {
+					return os.ReadDir(dir)
+				}
+				takeAway(t, dir, "")
+				entries, err := os.ReadDir(dir)
+				f = recorded(t, dir, "f")
+				return entries, err
+			})
+			r, err := removeRecord(dir, nil)
+			if err != nil || r.kept != 1 || r.gone || r.link || len(r.held) != 0 || int(n.Load()) != at+2 {
+				t.Errorf("%+v, %v, after %d listings; want 1 kept after %d", r, err, n.Load(), at+2)
+			}
+			wantIn(t, dir, f.ID()+".json")
+		})
+	}
+	t.Run("each time", func(t *testing.T) {
+		dir := start(t)
+		n := onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+			switch {
+			case n < last:
+				return os.ReadDir(dir)
+			case n > last+20:
+				return nil, errors.New("listed more than 20 times")
+			}
+			return nil, &fs.PathError{Op: "open", Path: dir, Err: fs.ErrNotExist}
+		})
+		r, err := removeRecord(dir, nil)
+		if !errors.Is(err, fs.ErrNotExist) || r.gone || r.link || r.first || int(n.Load()) != last+4 {
+			t.Errorf("%+v, %v, after %d listings; want the listing's error after %d", r, err, n.Load(), last+4)
+		}
+		wantIn(t, dir, "releases.lock")
+	})
+}
+
+// A clone whose leave didn't finish isn't done, in either of Uninstall's loops: it stays on the
+// record, and so does what the clones share. The second loop doesn't leave again one that the first
+// did.
+func TestUninstallKeepsACloneWhoseLeaveDidNotFinish(t *testing.T) {
+	for _, joined := range []bool{true, false} {
+		name := "the second loop, of clones that left before"
+		if joined {
+			name = "the first loop, of joined clones"
+		}
+		t.Run(name, func(t *testing.T) {
+			sb, record := uninstallSandbox(t)
+			p, _ := clone(t)
+			if joined {
+				if _, err := p.RecordConsent(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := clones.Clone{GitDir: p.GitDir}
+			if err := clones.Add(record, c); err != nil {
+				t.Fatal(err)
+			}
+			shareIn(t, record)
+			hook := filepath.Join(p.Top, filepath.FromSlash(hookFile))
+			write(t, hook, "{") // which a leave can't read, so can't finish
+			r, err := Uninstall(context.Background(), sb.Env, joined)
+			s := r.String()
+			if err == nil || Joined(p.GitDir) || !strings.Contains(s, "Kept 1 clone on") {
+				t.Errorf("%v, joined %v; want the clone left, and kept on the record:\n%s", err, Joined(p.GitDir), s)
+			}
+			if n := strings.Count(s, ": hook: "); n != 1 {
+				t.Errorf("the clone was left %d times, want 1:\n%s", n, s)
+			}
+			wantIn(t, record, append([]string{c.ID() + ".json"}, sharedNames...)...)
+		})
+	}
 }
 
 // With a clone kept on a record whose folder is a link, the report doesn't say another uninstall
@@ -380,6 +468,16 @@ func TestUninstallDoesNotSayToDeleteWhatMayRecordAClone(t *testing.T) {
 				}
 				return os.ReadDir(dir)
 			})
+		}, "Problems above"},
+		{"a link to a folder that isn't there", func(t *testing.T, dir string, _ clones.Clone) {
+			real := filepath.Join(t.TempDir(), "real")
+			if err := os.Rename(dir, real); err != nil {
+				t.Fatal(err)
+			}
+			linkOrSkip(t, real, dir)
+			if err := os.Rename(real, real+"-away"); err != nil {
+				t.Fatal(err)
+			}
 		}, "Problems above"},
 		{"a clone's file that is a link", func(t *testing.T, dir string, _ clones.Clone) {
 			linkOrSkip(t, filepath.Join(filepath.Dir(dir), "away.json"), filepath.Join(dir, "0123456789abcdef.json"))

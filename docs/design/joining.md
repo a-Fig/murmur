@@ -197,9 +197,11 @@ reads the record of this machine's clones (`internal/clones`).
   share. After the second, `mur join --leave` in that clone comes before another uninstall, which
   wouldn't find the clone, and could delete what the clones share while it is still joined. A crash
   between the two looks still loses the file, a clone that leaves at that moment can stay on the
-  record, and an uninstall that runs between them can delete what the clones share. This covers only
-  that deletion. A joined clone can still lose its record elsewhere in an uninstall or a leave
-  (#1350).
+  record, and an uninstall that counts the clones between them can delete what they share, even one
+  that saw this clone's consent or put its file back before. In a case-sensitive folder on Windows,
+  clones whose paths differ only in case share an ID, so the look may be in the other's git
+  directory (not tested). This covers only that deletion. A joined clone can still lose its record
+  elsewhere in an uninstall or a leave (#1350).
 - **A record whose folder is a link to one that isn't there is a problem**, not a record that has
   gone (#1347). Uninstall says to bring the folder back, or to delete the link if the folder is gone
   for good. If it is Murmur's own folder that is such a link, the record still counts as gone

@@ -472,14 +472,24 @@ func removeRecord(dir string, done map[string]clones.Clone) (r recordRemoval, er
 			os.Remove(dir) // fails, and stays, while something is in it
 		}
 	}
-	entries, err = listRecord(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		// Gone, if nothing is there, whichever uninstall removed it. A link to no folder is there.
-		if fi, lerr := os.Lstat(dir); errors.Is(lerr, os.ErrNotExist) {
+	for try := 1; ; try++ {
+		if entries, err = listRecord(dir); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		// Gone, if nothing is there, whichever uninstall removed it. A link to no folder is there. If
+		// a folder is, a clone that joins made it since, so it is listed again. One look tells them
+		// apart: a folder could be made between two.
+		fi, lerr := os.Lstat(dir)
+		if errors.Is(lerr, os.ErrNotExist) {
 			r.gone, r.link, r.held = true, false, nil
 			return r, nil
-		} else if lerr == nil && !fi.IsDir() {
+		}
+		if lerr == nil && !fi.IsDir() {
 			r.link, r.first, err = true, true, errNoTarget
+			break
+		}
+		if lerr != nil || try == 5 {
+			break
 		}
 	}
 	if err != nil {
