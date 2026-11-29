@@ -172,8 +172,9 @@ Existing history keeps the protection it had when written. Keep secrets out of m
 GitHub Actions workflow that runs a pull request's code with a write token (`pull_request_target`):
 such a workflow gives a stranger's code the team keys and access to Team message history.
 
-**Files are off until you turn them on**, sending and receiving each, per repo, in `mur ui`'s
-Settings, where you can also keep them from your agents. An agent sends files only from the repo or the
+**Files are off until you turn them on**, sending and receiving each, in `mur ui`'s Settings: for
+one repo, or in All repos for every repo on this device and any you join later. You can keep them
+from your agents there too. An agent sends files only from the repo or the
 temp folder, and Murmur reads them for it, outside any sandbox the agent runs in.
 
 **In Hermes, Murmur is a plugin.** Hermes runs every plugin inside its gateway with your
