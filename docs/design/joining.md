@@ -198,8 +198,10 @@ reads the record of this machine's clones (`internal/clones`).
   wouldn't find the clone, and could delete what the clones share while it is still joined. A crash
   between the two looks still loses the file, a clone that leaves at that moment can stay on the
   record, and an uninstall that counts the clones between them can delete what they share, even one
-  that saw this clone's consent or put its file back before. In a case-sensitive folder on Windows,
-  clones whose paths differ only in case share an ID, so the look may be in the other's git
+  that saw this clone's consent or put its file back before. So can a single uninstall that saw the
+  consent and kept the file, if a leave that began before the clone rejoined then deletes that file,
+  which leaves the clone joined and off the record (#1350, #1357). In a case-sensitive folder on
+  Windows, clones whose paths differ only in case share an ID, so the look may be in the other's git
   directory (not tested). This covers only that deletion. A joined clone can still lose its record
   elsewhere in an uninstall or a leave (#1350).
 - **A record whose folder is a link to one that isn't there is a problem**, not a record that has
@@ -210,7 +212,10 @@ reads the record of this machine's clones (`internal/clones`).
   (#1347), unless the clones are gone for good: not the record, Murmur's folder, or what that folder
   or its `sessions` links to. Deleting it could hide joined clones from every later uninstall. That
   is so when a clone is kept, the record couldn't be read or cleaned up, or a file in it named as a
-  clone's is a link. The report points to where it says more instead.
+  clone's is a link. The report points to where it says more instead. A clone that joins after the
+  last listing isn't covered: the report can still say to delete the folder. Nor does this keep what
+  the clones share: the counts skip a clone's file that is a link, which Murmur doesn't make, so
+  those files can still be deleted while it is there (#1356).
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
   after, while another daemon locks the file made in its place. Both would write, and one save of
   the settings could be lost. So the updater, a save of the settings and uninstall each check that
