@@ -216,7 +216,7 @@ func TestUninstallKeepsACloneThatJoinsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	shareIn(t, dir)
-	r, err := removeRecord(dir, map[string]bool{e.ID(): true})
+	r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e})
 	if err != nil || r.kept != 1 {
 		t.Errorf("%+v, %v; want 1 kept", r, err)
 	}

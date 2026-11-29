@@ -189,11 +189,21 @@ reads the record of this machine's clones (`internal/clones`).
   reinstall takes its settings, which can include the file switches. Joining takes neither lock, so
   a clone that joins after the last count joins without the settings, and if the folder goes as it
   joins, its record may not be written until its daemon next starts.
-- **A clone that rejoined after uninstall left it stays on the record** (#1347). Uninstall looks for
-  its consent before it deletes the clone's file and again after, and puts the file back if the
-  clone joined in between. If it can't, uninstall reports a problem and keeps what the clones share.
-  A crash between the two still loses the file, and a clone that leaves at that moment can stay on
-  the record.
+- **Uninstall looks for a clone's consent before it deletes the file of a clone it left** (#1347),
+  in case the clone rejoined, and again after, when it puts the file back if the clone joined in
+  between. It knows the clone from leaving it. Until the review of 1a0c3576 it read the record again
+  instead, and deleted the file of a joined clone that reading missed. A consent it can't look for
+  counts as there, and is a problem, as is a file it can't put back. Either keeps what the clones
+  share. After the second, `mur join --leave` in that clone comes before another uninstall, which
+  wouldn't find the clone, and could delete what the clones share while it is still joined. A crash
+  between the two looks still loses the file, a clone that leaves at that moment can stay on the
+  record, and an uninstall that runs between them can delete what the clones share. This covers only
+  that deletion. A joined clone can still lose its record elsewhere in an uninstall or a leave
+  (#1350).
+- **A record whose folder is a link to one that isn't there is a problem**, not a record that has
+  gone (#1347). Uninstall says to bring the folder back, or to delete the link if the folder is gone
+  for good. If it is Murmur's own folder that is such a link, the record still counts as gone
+  (#1352).
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
   after, while another daemon locks the file made in its place. Both would write, and one save of
   the settings could be lost. So the updater, a save of the settings and uninstall each check that

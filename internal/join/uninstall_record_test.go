@@ -132,7 +132,7 @@ func TestUninstallDoesNotDeleteTheFileOfACloneThatJoinedAgain(t *testing.T) {
 		t.Error("deleted the file of a clone that had joined again")
 		return os.Remove(path)
 	})
-	if r, err := removeRecord(dir, map[string]bool{e.ID(): true}); err != nil || r.kept != 1 {
+	if r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e}); err != nil || r.kept != 1 {
 		t.Errorf("%+v, %v; want 1 kept", r, err)
 	}
 }
@@ -151,7 +151,7 @@ func TestUninstallPutsBackACloneThatJoinsAsItIsDeleted(t *testing.T) {
 		}
 		return os.Remove(path)
 	})
-	if r, err := removeRecord(dir, map[string]bool{e.ID(): true}); err != nil || r.kept != 1 {
+	if r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e}); err != nil || r.kept != 1 {
 		t.Errorf("%+v, %v; want 1 kept", r, err)
 	}
 	wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
@@ -172,7 +172,7 @@ func TestUninstallSaysWhenACloneCannotBePutBack(t *testing.T) {
 		}
 		return os.Mkdir(path, 0o700) // which no file can be renamed over
 	})
-	r, err := removeRecord(dir, map[string]bool{e.ID(): true})
+	r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e})
 	if err == nil || !strings.Contains(err.Error(), filepath.Dir(e.GitDir)+" joined again while this ran, and couldn't be put back") {
 		t.Errorf("%+v, %v; want that the clone couldn't be put back", r, err)
 	}
@@ -215,6 +215,9 @@ func TestUninstallListsTheRecordTwice(t *testing.T) {
 			}
 			readDir = func(string) ([]os.DirEntry, error) {
 				calls++
+				if calls == 0 {
+					return os.ReadDir(dir) // the one that picks the files to delete
+				}
 				if calls%2 == 1 {
 					if c.first == "fails" {
 						calls = 0 // the next call starts a pair
@@ -229,7 +232,7 @@ func TestUninstallListsTheRecordTwice(t *testing.T) {
 			if n, err := countClones(dir); fails && !errors.Is(err, broken) || !fails && (n != 1 || err != nil) {
 				t.Errorf("one count: %d, %v; want 1, or the listing's error if one fails", n, err)
 			}
-			calls = 0
+			calls = -1
 			r, err := removeRecord(dir, nil)
 			if fails {
 				if !errors.Is(err, broken) || r.kept != 0 {
@@ -340,6 +343,13 @@ func TestUninstallLeavesALinkedRecord(t *testing.T) {
 			r, err := removeRecord(dir, nil)
 			if err == nil || r.gone || !r.link || !strings.Contains(err.Error(), "a link to a folder that isn't there now") {
 				t.Errorf("with its folder away: %+v, %v; want that it isn't there", r, err)
+			}
+			rep, err := Uninstall(context.Background(), sb.Env, false)
+			if err == nil || strings.Contains(err.Error(), "Running it again retries") || !strings.Contains(err.Error(), "see above for what to do") {
+				t.Errorf("with its folder away, the error: %v", err)
+			}
+			if s := rep.String(); !strings.Contains(s, "Bring that folder back and run uninstall again, or delete the link if the folder is gone for good") {
+				t.Errorf("with its folder away, the report doesn't say what to do:\n%s", s)
 			}
 			if _, err := os.Lstat(dir); err != nil {
 				t.Errorf("with its folder away, the link went: %v", err)

@@ -60,8 +60,8 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 	// Each clone is left first, so that nothing still joined is left with no server to serve it.
 	// A clone whose leave didn't take its consent away stops the uninstall there. done are the
 	// clones whose cleanup finished, by ID: only their records are deleted, so that a rerun finds
-	// the rest (Sol's reviews of #409).
-	done := map[string]bool{}
+	// the rest (Sol's reviews of #409). seen has those whose cleanup didn't finish too.
+	seen, done := map[string]bool{}, map[string]clones.Clone{}
 	for _, c := range joined {
 		ok, err := e.leaveClone(ctx, &r, record, c)
 		if err != nil {
@@ -70,7 +70,10 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		if Joined(c.GitDir) {
 			return r, fmt.Errorf("%s is still joined in %s, so nothing else was removed; see above", brand.Product, c.Top())
 		}
-		done[c.ID()] = ok
+		seen[c.ID()] = true
+		if ok {
+			done[c.ID()] = c
+		}
 	}
 
 	// Per user: every agent configuration join registers in.
@@ -113,14 +116,17 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		problem("reading the record of this machine's clones", err)
 	}
 	for _, c := range all {
-		if _, seen := done[c.ID()]; seen {
+		if seen[c.ID()] {
 			continue
 		}
 		ok, err := e.leaveClone(ctx, &r, record, c)
 		if err != nil {
 			problem("leaving "+c.Top(), err)
 		}
-		done[c.ID()] = ok && err == nil
+		seen[c.ID()] = true
+		if ok && err == nil {
+			done[c.ID()] = c
+		}
 	}
 
 	rec, err := removeRecord(record, done)
@@ -160,7 +166,10 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		r.Did = []string{"Nothing to remove: " + brand.Product + " wasn't set up for any agent here"}
 	}
 	r.Left = append(e.leftovers(), left...)
-	if len(r.Problems) > 0 {
+	switch {
+	case rec.first:
+		return r, errors.New("not everything was removed; see above for what to do before running it again")
+	case len(r.Problems) > 0:
 		return r, errors.New("not everything was removed; see above. Running it again retries")
 	}
 	return r, nil
@@ -305,39 +314,60 @@ type recordRemoval struct {
 	others  []string // what else is in the folder, by name, when no clone is kept
 	link    bool     // the folder is a link, which stays
 	gone    bool     // the folder isn't there now
+	first   bool     // the error says what to do before another uninstall
 }
+
+// errNoTarget is for a record whose folder is a link to one that isn't there now.
+var errNoTarget = errors.New("it is a link to a folder that isn't there now, which may hold the record. " +
+	"Bring that folder back and run uninstall again, or delete the link if the folder is gone for good")
 
 // errNotFile is why files stay when their lock is a link or a folder, which another uninstall
 // leaves too.
 var errNotFile = errors.New("isn't an ordinary file, so uninstall leaves it and the files it is the lock of")
 
-// removeFile and readDir are os.Remove and os.ReadDir. Variables, for the tests.
+// removeFile, readDir and statFile are os.Remove, os.ReadDir and os.Stat. Variables, for the tests.
 var (
 	removeFile = os.Remove
 	readDir    = os.ReadDir
+	statFile   = os.Stat
 )
 
-// removeRecord deletes, from the record of this machine's clones, the files of the clones done
-// says finished, by ID, and any file left half written. If that leaves no clone, it deletes what
-// the clones shared there too, and then the folder once it is empty.
-func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error) {
-	entries, err := os.ReadDir(dir)
+// rejoined says whether the clone, which this uninstall left, has joined again. Unlike Joined, it
+// says when that can't be told: a clone is off the record only if its consent isn't there.
+func rejoined(c clones.Clone) (bool, error) {
+	_, err := statFile(Place{GitDir: c.GitDir}.consentPath())
 	if errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-			return recordRemoval{gone: true}, nil
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// removeRecord deletes, from the record of this machine's clones, the files of the clones in done,
+// by ID, and any file left half written. If that leaves no clone, it deletes what the clones shared
+// there too, and then the folder once it is empty.
+func removeRecord(dir string, done map[string]clones.Clone) (r recordRemoval, err error) {
+	var entries []os.DirEntry
+	for try := 1; ; try++ {
+		if entries, err = readDir(dir); err == nil {
+			break
 		}
-		return recordRemoval{link: true}, errors.New("it is a link to a folder that isn't there now, which may hold the record")
+		if !errors.Is(err, os.ErrNotExist) {
+			return r, err
+		}
+		fi, lerr := os.Lstat(dir)
+		switch {
+		case errors.Is(lerr, os.ErrNotExist):
+			return recordRemoval{gone: true}, nil
+		case lerr != nil:
+			return r, lerr
+		case !fi.IsDir():
+			return recordRemoval{link: true, first: true}, errNoTarget
+		case try == 5: // a clone that joins can make the folder between the two looks
+			return r, err
+		}
 	}
-	if err != nil {
-		return r, err
-	}
-	list, err := clones.List(dir, func(string) bool { return true })
-	if err != nil {
-		return r, err
-	}
-	byID := map[string]clones.Clone{}
-	for _, c := range list {
-		byID[c.ID()] = c
+	if fi, err := os.Lstat(dir); err == nil {
+		r.link = !fi.IsDir()
 	}
 	remove := func(name string) error {
 		err := removeFile(filepath.Join(dir, name))
@@ -349,30 +379,59 @@ func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error)
 		}
 		return err
 	}
-	var lost []error
+	var problems []error
 	for _, en := range entries {
 		name := en.Name()
+		if !en.Type().IsRegular() {
+			continue
+		}
+		if strings.HasPrefix(name, ".clone-") {
+			if !onRecord(en) {
+				if err := remove(name); err != nil {
+					return r, errors.Join(append(problems, err)...)
+				}
+			}
+			continue
+		}
 		id, isJSON := strings.CutSuffix(name, ".json")
-		half := strings.HasPrefix(name, ".clone-") && !onRecord(en)
-		// A clone that joined again since this uninstall left it stays, whatever done says (#1347).
-		c, known := byID[id]
-		rejoined := func() bool { return known && Joined(c.GitDir) }
-		if !en.Type().IsRegular() || !half && !(isJSON && done[id] && !rejoined()) {
+		c, ok := done[id]
+		if !isJSON || !ok {
+			continue
+		}
+		unsure := func(err error) {
+			problems = append(problems, fmt.Errorf("%s may have joined again while this ran, so it stays on the record: %w", c.Top(), err))
+		}
+		// A clone that joined again since this uninstall left it stays (#1347). The clones are done's,
+		// not read from the record again: that can miss one.
+		if joined, err := rejoined(c); err != nil {
+			unsure(err)
+			continue
+		} else if joined {
 			continue
 		}
 		if err := remove(name); err != nil {
-			return r, errors.Join(append(lost, err)...)
+			return r, errors.Join(append(problems, err)...)
 		}
 		// A join records consent before it writes the clone's file, so one that wrote it after the
 		// look above, and lost it just now, is seen here.
-		if !half && rejoined() {
-			if err := clones.Add(dir, c); err != nil {
-				lost = append(lost, fmt.Errorf("%s joined again while this ran, and couldn't be put back, so running uninstall again won't find it: %w", c.Top(), err))
+		joined, err := rejoined(c)
+		if !joined && err == nil {
+			continue
+		}
+		if aerr := clones.Add(dir, c); aerr != nil {
+			what := "joined again"
+			if err != nil {
+				what = "may have joined again (" + err.Error() + ")"
 			}
+			r.first = true
+			problems = append(problems, fmt.Errorf("%s %s while this ran, and couldn't be put back: %w. Run `%s join --leave` in that clone before running uninstall again, which won't find it",
+				c.Top(), what, aerr, brand.Command))
+		} else if err != nil {
+			unsure(err)
 		}
 	}
-	if len(lost) > 0 {
-		return r, errors.Join(lost...) // what the clones share stays for them
+	if len(problems) > 0 {
+		return r, errors.Join(problems...) // what the clones share stays for them
 	}
 
 	// What stays for a clone, such as a lock its daemon has just made, isn't something that
@@ -399,20 +458,21 @@ func removeRecord(dir string, done map[string]bool) (r recordRemoval, err error)
 	}
 	// Not if it is a link: another uninstall couldn't find what is left where it points. IsDir is
 	// false for a junction too.
-	fi, err := os.Lstat(dir)
-	if err == nil && fi.IsDir() {
-		os.Remove(dir) // fails, and stays, while something is in it
-		_, err = os.Lstat(dir)
+	if fi, err := os.Lstat(dir); err == nil {
+		if r.link = !fi.IsDir(); !r.link {
+			os.Remove(dir) // fails, and stays, while something is in it
+		}
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		r.gone, r.held = true, nil
-		return r, nil
-	}
-	if err != nil {
-		return r, err
-	}
-	r.link = !fi.IsDir()
 	entries, err = listRecord(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		// Gone, if nothing is there, whichever uninstall removed it. A link to no folder is there.
+		if fi, lerr := os.Lstat(dir); errors.Is(lerr, os.ErrNotExist) {
+			r.gone, r.link, r.held = true, false, nil
+			return r, nil
+		} else if lerr == nil && !fi.IsDir() {
+			r.link, r.first, err = true, true, errNoTarget
+		}
+	}
 	if err != nil {
 		return r, err
 	}

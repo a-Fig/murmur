@@ -1,0 +1,327 @@
+package join
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/a-Fig/murmur/internal/clones"
+	"github.com/a-Fig/murmur/internal/proc"
+)
+
+// rejoin is what a join writes, in its order: the consent, then the clone's file.
+func rejoin(t *testing.T, dir string, c clones.Clone) {
+	t.Helper()
+	if _, err := (Place{GitDir: c.GitDir}).RecordConsent(); err != nil {
+		t.Error(err)
+	}
+	if err := clones.Add(dir, c); err != nil {
+		t.Error(err)
+	}
+}
+
+// onReadDir runs f in place of each listing, with its number from 1. The first is the one that
+// picks the files to delete.
+func onReadDir(t *testing.T, f func(n int, dir string) ([]os.DirEntry, error)) *atomic.Int32 {
+	t.Helper()
+	var n atomic.Int32
+	readDir = func(dir string) ([]os.DirEntry, error) { return f(int(n.Add(1)), dir) }
+	t.Cleanup(func() { readDir = os.ReadDir })
+	return &n
+}
+
+// A clone that joined again stays though its file can't be read: the uninstall knows its git
+// directory, and looks for its consent there.
+func TestUninstallKeepsAJoinedCloneItCannotRead(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "clones")
+	e := recorded(t, dir, "e")
+	rejoin(t, dir, e)
+	shareIn(t, dir)
+	write(t, filepath.Join(dir, e.ID()+".json"), "{")
+	if r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e}); err != nil || r.kept != 1 {
+		t.Errorf("%+v, %v; want 1 kept", r, err)
+	}
+	wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
+}
+
+// Two uninstalls. The second lists the folder, with the clone's file in it. The first deletes that
+// file as the clone joins again. The second goes on until it is about to look for the clone's
+// consent, or to delete the file. The first then puts the file back and ends, and the second must
+// not delete it.
+func TestUninstallKeepsACloneAnotherUninstallPutsBack(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "clones")
+	e := recorded(t, dir, "e")
+	shareIn(t, dir)
+	done := map[string]clones.Clone{e.ID(): e}
+	deleted, goOn, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var paused atomic.Bool // the first is between deleting the file and looking again
+	letFirstEnd := func() {
+		if paused.CompareAndSwap(true, false) {
+			close(goOn)
+			<-ended
+		}
+	}
+	var first recordRemoval
+	var firstErr error
+	onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+		entries, err := os.ReadDir(dir)
+		if n == 1 {
+			go func() {
+				defer close(ended)
+				first, firstErr = removeRecord(dir, done)
+			}()
+			select {
+			case <-deleted:
+			case <-ended:
+				t.Error("the first uninstall didn't delete the clone's file")
+			}
+		}
+		return entries, err
+	})
+	statFile = func(path string) (os.FileInfo, error) {
+		letFirstEnd()
+		return os.Stat(path)
+	}
+	t.Cleanup(func() { statFile = os.Stat })
+	var once sync.Once
+	onRemove(t, e.ID()+".json", func(path string) error {
+		isFirst := false
+		once.Do(func() { isFirst = true })
+		if !isFirst {
+			letFirstEnd()
+			return os.Remove(path)
+		}
+		rejoin(t, dir, e)
+		err := os.Remove(path)
+		paused.Store(true)
+		close(deleted)
+		<-goOn
+		return err
+	})
+	r, err := removeRecord(dir, done)
+	select {
+	case <-ended:
+	default:
+		t.Fatal("the first uninstall is still paused")
+	}
+	if firstErr != nil || first.kept != 1 {
+		t.Errorf("the first: %+v, %v; want 1 kept", first, firstErr)
+	}
+	if err != nil || r.kept != 1 {
+		t.Errorf("the second: %+v, %v; want 1 kept", r, err)
+	}
+	wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
+}
+
+// A consent that can't be looked for isn't one that isn't there: the clone's file and what the
+// clones share stay, and the uninstall says why.
+func TestUninstallKeepsACloneWhoseConsentItCannotLookFor(t *testing.T) {
+	broken := errors.New("broken disk")
+	for _, c := range []struct {
+		name    string
+		fails   int // which look for the consent
+		addFail bool
+	}{
+		{"before the deletion", 1, false},
+		{"after it", 2, false},
+		{"after it, and can't be put back", 2, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "clones")
+			e := recorded(t, dir, "e")
+			shareIn(t, dir)
+			looks, deletes := 0, 0
+			statFile = func(path string) (os.FileInfo, error) {
+				if want := (Place{GitDir: e.GitDir}).consentPath(); path != want {
+					t.Errorf("looked at %s, want %s", path, want)
+				}
+				if looks++; looks == c.fails {
+					return nil, &fs.PathError{Op: "stat", Path: path, Err: broken}
+				}
+				return os.Stat(path)
+			}
+			t.Cleanup(func() { statFile = os.Stat })
+			onRemove(t, e.ID()+".json", func(path string) error {
+				deletes++
+				err := os.Remove(path)
+				if err == nil && c.addFail {
+					err = os.Mkdir(path, 0o700) // which no file can be renamed over
+				}
+				return err
+			})
+			r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e})
+			if err == nil || !strings.Contains(err.Error(), "may have joined again") || !strings.Contains(err.Error(), "broken disk") ||
+				strings.Contains(err.Error(), "couldn't be put back") != c.addFail {
+				t.Errorf("%+v, %v; want that the clone may have joined again", r, err)
+			}
+			if looks != c.fails || deletes != c.fails-1 || r.gone || len(r.removed) != 0 {
+				t.Errorf("%d looks, %d deletions, %+v; want %d, %d, and nothing else removed", looks, deletes, r, c.fails, c.fails-1)
+			}
+			wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
+		})
+	}
+}
+
+// What the uninstall says to do when a clone couldn't be put back: another uninstall wouldn't find
+// it, so not that another retries.
+func TestUninstallSaysToLeaveACloneItCannotPutBack(t *testing.T) {
+	sb, dir := uninstallSandbox(t)
+	e := recorded(t, dir, "e")
+	shareIn(t, dir)
+	onRemove(t, e.ID()+".json", func(path string) error {
+		rejoin(t, dir, e)
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		return os.Mkdir(path, 0o700) // which no file can be renamed over
+	})
+	r, err := Uninstall(context.Background(), sb.Env, false)
+	if err == nil || strings.Contains(err.Error(), "Running it again retries") || !strings.Contains(err.Error(), "see above for what to do") {
+		t.Errorf("the error: %v", err)
+	}
+	if s := r.String(); !strings.Contains(s, "couldn't be put back") || !strings.Contains(s, "Run `mur join --leave` in that clone before running uninstall again") {
+		t.Errorf("the report doesn't say what to do:\n%s", s)
+	}
+	wantIn(t, dir, sharedNames...)
+}
+
+// A clone that joins as the uninstall first looks can make the folder between its two looks, which
+// is neither gone nor a link. The uninstall starts again, a few times.
+func TestUninstallStartsAgainWhenAJoinMakesTheFolder(t *testing.T) {
+	t.Run("once", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "clones")
+		var f clones.Clone
+		onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+			entries, err := os.ReadDir(dir)
+			if n == 1 {
+				f = recorded(t, dir, "f")
+				shareIn(t, dir)
+			}
+			return entries, err
+		})
+		if r, err := removeRecord(dir, nil); err != nil || r.kept != 1 || r.link || r.gone {
+			t.Errorf("%+v, %v; want 1 kept", r, err)
+		}
+		wantIn(t, dir, append([]string{f.ID() + ".json"}, sharedNames...)...)
+	})
+	t.Run("each time", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "clones")
+		e := recorded(t, dir, "e")
+		shareIn(t, dir)
+		n := onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+			if n > 20 {
+				return nil, errors.New("listed more than 20 times")
+			}
+			return nil, &fs.PathError{Op: "open", Path: dir, Err: fs.ErrNotExist}
+		})
+		r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e})
+		if !errors.Is(err, fs.ErrNotExist) || r.link || r.gone || n.Load() != 5 {
+			t.Errorf("%+v, %v, after %d listings; want the listing's error after 5", r, err, n.Load())
+		}
+		wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
+	})
+}
+
+// The last two listings. Another uninstall can take the folder away before either, and then it is
+// gone, which is no error. Any other failure is one, and so is a link whose folder went.
+func TestUninstallLastListing(t *testing.T) {
+	broken := errors.New("broken listing")
+	const last = 6 // after the first listing and two for each of the two counts
+	for _, c := range []struct {
+		name string
+		at   int
+		link bool
+		do   func(t *testing.T, dir, real string) error // the listing's error, or nil to list
+		want func(r recordRemoval, err error) bool
+	}{
+		{"the folder goes before the first", last, false, takeAway, isGone},
+		{"the folder goes before the second", last + 1, false, takeAway, isGone},
+		{"the first fails", last, false, func(*testing.T, string, string) error { return broken },
+			func(r recordRemoval, err error) bool { return !r.gone && errors.Is(err, broken) }},
+		{"the second fails", last + 1, false, func(*testing.T, string, string) error { return broken },
+			func(r recordRemoval, err error) bool { return !r.gone && errors.Is(err, broken) }},
+		{"not found, but the folder is there", last, false, func(*testing.T, string, string) error { return fs.ErrNotExist },
+			func(r recordRemoval, err error) bool { return !r.gone && !r.link && errors.Is(err, fs.ErrNotExist) }},
+		{"a link's folder goes", last, true, func(t *testing.T, _, real string) error {
+			if err := os.Rename(real, real+"-away"); err != nil {
+				t.Error(err)
+			}
+			return nil
+		}, func(r recordRemoval, err error) bool { return !r.gone && r.link && errors.Is(err, errNoTarget) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setSharedWait(t, 20*time.Millisecond)
+			root := t.TempDir()
+			dir := filepath.Join(root, "clones")
+			real := dir
+			if c.link {
+				real = filepath.Join(root, "elsewhere")
+				mustMakeDir(t, real)
+				linkOrSkip(t, real, dir)
+			}
+			write(t, filepath.Join(real, "releases.lock"), "")
+			// Another uninstall has the lock, so this one leaves its file and gets to the last listings.
+			takeLock = func(string) (*proc.Held, error) { return nil, proc.ErrLocked }
+			t.Cleanup(func() { takeLock = proc.Lock })
+			n := onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+				if n == c.at {
+					if err := c.do(t, dir, real); err != nil {
+						return nil, err
+					}
+				}
+				return os.ReadDir(dir)
+			})
+			r, err := removeRecord(dir, nil)
+			if int(n.Load()) != c.at || !c.want(r, err) {
+				t.Errorf("%+v, %v, after %d listings", r, err, n.Load())
+			}
+		})
+	}
+}
+
+// takeAway removes the record's folder, as another uninstall that finishes does.
+func takeAway(t *testing.T, dir, _ string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Error(err)
+	}
+	return nil
+}
+
+func isGone(r recordRemoval, err error) bool {
+	return err == nil && r.gone && !r.link && len(r.held) == 0
+}
+
+// With a clone kept on a record whose folder is a link, the report doesn't say another uninstall
+// would remove Murmur's folder, which holds the link.
+func TestUninstallOfALinkedRecordWithACloneKept(t *testing.T) {
+	for kind, link := range linkKinds {
+		t.Run(kind, func(t *testing.T) {
+			sb, _ := uninstallSandbox(t)
+			dir := defaultRecord(t, sb)
+			real := filepath.Join(sb.root, "elsewhere")
+			if err := clones.Add(real, clones.Clone{GitDir: filepath.Join(sb.root, "unmounted", ".git")}); err != nil {
+				t.Fatal(err)
+			}
+			mustMakeDir(t, filepath.Dir(dir))
+			link(t, real, dir)
+			r, err := Uninstall(context.Background(), sb.Env, false)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, r)
+			}
+			s := r.String()
+			if !strings.Contains(s, "Kept 1 clone on") || !strings.Contains(s, "the record of the clones kept above") || !strings.Contains(s, "which is a link") {
+				t.Errorf("the report doesn't say what stays:\n%s", s)
+			}
+			if strings.Contains(s, "or run uninstall again") {
+				t.Errorf("the report says another uninstall would remove Murmur's folder:\n%s", s)
+			}
+		})
+	}
+}
