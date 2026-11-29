@@ -10,7 +10,7 @@ import { AuthError, api } from "./api.js";
 import { deny } from "./sync.js";
 import { render, go } from "./render.js";
 import { pickSession } from "./sidebar.js";
-import { shownSessions, tagChips, tagButton, openTagMenu } from "./tags.js";
+import { shownSessions, tagChips, tagButton, openTagMenu, queueTagChange } from "./tags.js";
 import { conversations, avatar } from "./messages.js";
 import { startChat } from "./picker.js";
 
@@ -101,7 +101,8 @@ function quietSessions(d) {
 async function setHidden(s, on) {
   ui.notice = "";
   try {
-    await api("/api/tags", { method: "POST", body: JSON.stringify({ addr: s.addr, add: on ? [HIDDEN] : [], remove: on ? [] : [HIDDEN] }) });
+    // In the session's queue, behind a change made just before (#1378).
+    await queueTagChange(s.addr, () => api("/api/tags", { method: "POST", body: JSON.stringify({ addr: s.addr, add: on ? [HIDDEN] : [], remove: on ? [] : [HIDDEN] }) }));
     hideWanted.set(s.addr, on);
   } catch (e) {
     if (e instanceof AuthError) return deny(e.token);

@@ -66,7 +66,6 @@ const ui = {
   conversationAnchor: null, // a message in it
   chatListTop: 0,
   muting: new Set(),
-  tagging: new Set(), // the sessions whose tags are being changed, by their row key
   tagInput: null, // the row key of the session whose tag field is open
   tagFilter: null, // a tag: the session lists show only the sessions with it
   tagMenu: null, // { addrs, x, top or bottom, q, err }: the tag menu, open on those sessions

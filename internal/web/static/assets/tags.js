@@ -22,7 +22,7 @@ import { openFullView } from "./profile.js";
 export {
   groupMembers, inGroup, liveGroups, isGroupTag, membersButton, tagsLine, profileLine, validTag, tagWanted,
   tagsOf, shownSessions, sessionByAddr, tagChips, tagsGroup, tagButton, openTagMenu, closeTagMenu, tagMenu,
-  closeProfile, placeProfile, profileCard, tagQueues, groupJoins, groupMisses, tagSessions, forgetJoins,
+  closeProfile, placeProfile, profileCard, tagQueues, queueTagChange, groupJoins, groupMisses, tagSessions, forgetJoins,
 };
 
 // Everyone reaches every session in the repo; a device's chat reaches every session on it, and a
@@ -185,7 +185,6 @@ function tagsLine(s) {
   const tags = Array.isArray(s.tags) ? s.tags : [];
   const addr = s.addr || s.name;
   const key = "t-" + addr;
-  const busy = ui.tagging.has(key);
   const { waiting } = tagsOf(s);
   // The row opens the session's messages; nothing in here should.
   const stop = (e) => e.stopPropagation();
@@ -207,24 +206,19 @@ function tagsLine(s) {
             "aria-label": "Remove " + t.name,
             title: "Remove " + t.name,
             "data-key": key + "-rm-" + t.name,
-            disabled: busy,
-            // Through the tag menu's queue, so it can't land before an add made just before it (#1378).
-            // A tag with a meaning of its own (OWN_MEANING, model:) isn't among the names tagSessions
-            // knows a session to have, so those and a session without an address go straight.
-            onclick: () => (s.addr && sortsBy(t.name) ? tagSessions([s], t.name, false) : changeTags(addr, key, [], [t.name])),
+            onclick: () => changeTags(s, key, [], [t.name]),
           },
           "×",
         ),
       ),
     ),
     ui.tagInput === key
-      ? tagField(addr, key)
+      ? tagField(s, key)
       : h(
           "button",
           {
             class: "btn btn-ghost btn-xs",
             "data-key": key + "-add",
-            disabled: busy,
             onclick: () => {
               ui.tagInput = key;
               delete ui.rowErrors[key];
@@ -250,7 +244,7 @@ function profileLine(d, s) {
   );
 }
 
-function tagField(addr, key) {
+function tagField(s, key) {
   const close = () => {
     ui.tagInput = null;
     render();
@@ -270,7 +264,7 @@ function tagField(addr, key) {
         e.preventDefault();
         const add = e.target.value.split(/[\s,]+/).filter(Boolean);
         ui.tagInput = null;
-        if (add.length > 0) changeTags(addr, key, add, []);
+        if (add.length > 0) changeTags(s, key, add, []);
         else render();
       }
     },
@@ -281,17 +275,35 @@ function tagField(addr, key) {
   return h("span", { class: "field" }, input);
 }
 
-async function changeTags(addr, key, add, remove) {
-  ui.tagging.add(key);
+// A change from the row's × or "+ Tag" (#1378): one request, in the session's queue with the tag
+// menu's, so the last thing the person did is the last the device hears whichever control it was.
+// Each tag the lists show gets a wish, as the menu's changes do, which replaces an older one for the
+// same tag; a tag with a meaning of its own (OWN_MEANING, model:) isn't shown, so it has none. An
+// error shows in the row, as it always has.
+async function changeTags(s, key, add, remove) {
+  const addr = s.addr || s.name;
+  const wishes = [];
+  if (s.addr) {
+    for (const [names, on] of [[add, true], [remove, false]]) {
+      for (const name of names.filter(sortsBy)) {
+        if (!tagWanted.has(addr)) tagWanted.set(addr, new Map());
+        const wish = { on, done: 0 };
+        tagWanted.get(addr).set(name, wish);
+        wishes.push([name, wish]);
+      }
+    }
+  }
   delete ui.rowErrors[key];
   render();
   try {
-    await api("/api/tags", { method: "POST", body: JSON.stringify({ addr, add, remove }) });
+    await queueTagChange(addr, () => api("/api/tags", { method: "POST", body: JSON.stringify({ addr, add, remove }) }));
+    for (const [, wish] of wishes) wish.done = Date.now();
   } catch (e) {
+    const w = tagWanted.get(addr);
+    for (const [name, wish] of wishes) if (w?.get(name) === wish) w.delete(name); // a later one has its own
     if (e instanceof AuthError) return deny(e.token);
     ui.rowErrors[key] = e.message;
   }
-  ui.tagging.delete(key);
   render();
   poll();
 }
