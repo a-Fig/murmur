@@ -49,6 +49,18 @@ ctx.ui.messages = [messages[2]];
 console.log("settled: " + ctx.findSettled().map((r) => r.name + " " + (r.last <= NOW ? "not ahead" : "AHEAD")).join(", "));
 ctx.ui.messages = [messages[0]];
 console.log("settled earlier: " + ctx.findSettled().map((r) => r.name + " " + (r.last === messages[0].sortAt)).join(", "));
+
+// Several messages from clocks ahead that came together share a sortAt; the sender's time then says
+// which is latest, whatever order they came in, and with that the same the one kept last wins.
+const last = (list) => {
+  ctx.ui.messages = list;
+  const r = ctx.findSettled().find((r) => r.name === "a");
+  return r.lastMsg.id + (r.last === NOW ? " at arrival" : " AT " + r.last);
+};
+const f1 = mk("f1", at(30, 11, 0), NOW), f2 = mk("f2", at(30, 12, 0), NOW), f3 = mk("f3", at(30, 9, 0), NOW);
+console.log("ahead together: " + [last([f1, f2, f3]), last([f3, f2, f1]), last([f2, f1, f3])].join(", "));
+const g1 = mk("g1", at(30, 11, 0), NOW), g2 = mk("g2", at(30, 11, 0), NOW);
+console.log("same clock too: " + [last([g1, g2]), last([g2, g1])].join(", "));
 `
 
 // Day dividers and the grouping of a sender's run go by the time a message is placed at, as the
@@ -81,6 +93,8 @@ func TestDayDividersFollowTheOrderNotTheSendersClock(t *testing.T) {
 		"shown: early 29, late 29, ahead 30",
 		"settled: a not ahead, b not ahead",
 		"settled earlier: a true, b true",
+		"ahead together: f2 at arrival, f2 at arrival, f2 at arrival",
+		"same clock too: g2 at arrival, g1 at arrival",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

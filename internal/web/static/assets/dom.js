@@ -41,7 +41,7 @@ function when(s) {
 // in sync.js), so a sender's fast clock can't put tomorrow's date among today's. Null when it has none.
 function orderedAt(m) {
   const t = when(m.at);
-  return t && Math.min(t, m.sortAt ?? t);
+  return t && Math.min(t, m.sortAt ?? Date.now());
 }
 
 function ago(t) {

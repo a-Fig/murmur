@@ -298,14 +298,19 @@ function findSettled() {
   const seen = new Map();
   const note = (name, addr, m) => {
     if (!name || running.has(name) || (addr && runningAddrs.has(addr)) || name.includes("/") || isPerson(name)) return;
-    const r = seen.get(name) || { name, device: "", last: 0, lastMsg: null, peers: new Set() };
+    const r = seen.get(name) || { name, device: "", last: 0, lastOwn: 0, lastMsg: null, peers: new Set() };
     if (addr && addr.includes("/")) {
       r.device = addr.split("/")[0];
       r.addr = addr;
     }
-    const t = orderedAt(m) || 0; // never later than it arrived, so a fast clock isn't a "Stopped" still to come
-    if (t > r.last) {
+    // The time it shows is never later than it arrived, so a fast clock isn't a "Stopped" still to come
+    // (#1378). Messages that came together share that time; the sender's own then says which is
+    // later, and a tie after that goes to the one the conversation shows last, as they are kept here.
+    const t = orderedAt(m) || 0;
+    const own = when(m.at) || 0;
+    if (t > r.last || (t && t === r.last && own >= r.lastOwn)) {
       r.last = t;
+      r.lastOwn = own;
       r.lastMsg = m;
     }
     seen.set(name, r);
