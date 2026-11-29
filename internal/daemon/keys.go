@@ -262,10 +262,11 @@ func parseKeys(b []byte) (ed25519.PrivateKey, *ecdh.PrivateKey, bool) {
 	return ed25519.NewKeyFromSeed(seed), box, true
 }
 
-// writeFileAtomic writes a private file whole or not at all.
+// writeFileAtomic writes a private file whole or not at all, flushed to the disk before it replaces
+// the old one (writeSynced).
 func writeFileAtomic(path string, b []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

@@ -1869,7 +1869,16 @@ func (d *Daemon) loadState() error {
 		return err
 	}
 	if err := json.Unmarshal(b, &d.st); err != nil {
-		d.log.Printf("state.json unreadable, starting fresh: %v", err)
+		if len(b) == 0 {
+			d.log.Printf("state.json is empty, starting fresh: %v", err)
+		} else {
+			// Kept before anything here saves over it, so a person can look at what was in it.
+			kept, kerr := keepBadState(d.statePath(), b, time.Now())
+			if kerr != nil {
+				return fmt.Errorf("state.json can't be read (%v), and a copy of it couldn't be kept (%w), so the daemon didn't start, which leaves the file as it is", err, kerr)
+			}
+			d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
+		}
 		d.st = state{}
 	}
 	if d.st.TeamPolicyV < teamPolicyVersion {
@@ -1992,7 +2001,7 @@ func writeJSON(path string, v any) error {
 	// Windows a temporary file left by a crash from before .git\murmur was protected would carry
 	// an open one onto daemon.json (see proc.Protect).
 	os.Remove(tmp)
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
