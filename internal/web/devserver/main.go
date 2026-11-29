@@ -48,7 +48,8 @@ func main() {
 	repo := flag.String("repo", "", "the repo this page is a clone of, as owner/name (a-Fig/murmur) or a name alone, which a remote with no owner gives (#1126)")
 	repos := flag.String("repos", "", "comma-separated repos, each owner/name or a name alone, and @path after one to set its folder (two clones of one repo, #1280): each is served on a port of its own, and the page's picker switches between them (#348); the last starts stopped")
 	offer := flag.String("offer", "", "semicolon-separated cross-repo account offers as name[:nick]@repo (for #1277 screenshots/testing)")
-	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off")
+	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off. With -repos, each repo has a policy of its own")
+	member := flag.Bool("member", false, "maya's device owns the mesh, so Repo settings shows that policy and can't change it")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil || (host != "127.0.0.1" && host != "localhost") {
@@ -92,15 +93,24 @@ func main() {
 	if *offer != "" {
 		src.account.Offers = parseOffers(*offer, src.devices)
 	}
-	if *owner {
+	if *owner && *member {
+		log.Fatalf("-owner and -member are different people's views: give one")
+	}
+	if *owner || *member {
 		src.policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
+		src.meshOwner = src.self
+		if *member {
+			src.meshOwner = "maya-mbp-91c0"
+		}
 	}
 	go src.run()
 	page := web.NewWithGitHub(src, token, fixturePRs, fixtureGitHub(time.Now()))
 	page.WithUpdates(&devUpdates{src: src, choice: *updates, override: *updatesOverride, installError: *installError})
+	srcs, pages := []*fixtures{src}, []*web.Server{page}
 	if *repos != "" {
-		serveRepos(strings.Split(*repos, ","), ln, src, page)
+		srcs, pages = serveRepos(strings.Split(*repos, ","), ln, src, page)
 	}
+	withAllRepos(srcs, pages)
 	fmt.Printf("http://%s/#token=%s\n", ln.Addr(), token)
 	srv := &http.Server{Handler: page, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.Serve(ln))
@@ -158,8 +168,9 @@ func (r devRepos) Open(ctx context.Context, id string) (string, error) {
 
 // serveRepos serves a page for each name after the first, which is the page on ln, and gives them
 // all the picker. Each repo after the first has fewer devices and messages, so the switch shows.
-func serveRepos(names []string, ln net.Listener, first *fixtures, firstPage *web.Server) {
+func serveRepos(names []string, ln net.Listener, first *fixtures, firstPage *web.Server) ([]*fixtures, []*web.Server) {
 	all := make([]*devRepo, len(names))
+	srcs := make([]*fixtures, len(names))
 	for i, name := range names {
 		name, at, _ := strings.Cut(name, "@")
 		name, slug := splitRepo(name)
@@ -177,6 +188,10 @@ func serveRepos(names []string, ln net.Listener, first *fixtures, firstPage *web
 			}
 			src = newFixtures(time.Now())
 			src.version = first.version
+			if first.policy != nil {
+				p := *first.policy
+				src.policy, src.meshOwner = &p, first.meshOwner
+			}
 			src.devices = src.devices[:1+i%2]
 			src.messages = src.messages[len(src.messages)/(i+1):]
 			go src.run()
@@ -187,11 +202,14 @@ func serveRepos(names []string, ln net.Listener, first *fixtures, firstPage *web
 		src.mu.Lock()
 		src.repo, src.slug = name, slug
 		src.mu.Unlock()
-		all[i] = d
+		all[i], srcs[i] = d, src
 	}
+	pages := make([]*web.Server, len(all))
 	for i, d := range all {
 		d.page.WithRepos(devRepos{all: all, self: i})
+		pages[i] = d.page
 	}
+	return srcs, pages
 }
 
 // splitRepo is a repo's name and its slug from owner/name or a name alone, as the daemon has them
@@ -242,8 +260,13 @@ type fixtures struct {
 	picks map[string]bus.ColorPick
 	// files is the files each message carries (#570), by the message's ID.
 	files map[string][]web.Upload
-	// policy is the repo policy when -owner makes this device the mesh owner; nil, there is none.
-	policy *bus.RepoPolicy
+	// policy is the repo policy when -owner or -member gives the mesh an owner, whose device is
+	// meshOwner; nil, there is none.
+	policy    *bus.RepoPolicy
+	meshOwner string
+	// allID and allSeq are the newest write of the settings for all repos taken in (allrepos.go).
+	allID  string
+	allSeq int64
 }
 
 // attach gives the message last added these files. Caller holds mu, or is still building f.
@@ -567,7 +590,7 @@ func (f *fixtures) State(ctx context.Context) (web.State, error) {
 	st.SendFiles, st.ReceiveFiles = f.settings.SendFiles, f.settings.ReceiveFiles
 	st.AgentsSendOff, st.AgentsReceiveOff = f.settings.AgentsSendOff, f.settings.AgentsReceiveOff
 	if p := f.policy; p != nil {
-		st.MeshOwner, st.OwnsMesh = f.self, true
+		st.MeshOwner, st.OwnsMesh = f.meshOwner, f.meshOwner == f.self
 		st.EncryptionMode, st.RepoFilesOff, st.AutoRotate = p.EncryptionMode, !p.AllowFiles, p.AutoRotate
 	}
 	for _, d := range f.devices {
@@ -885,6 +908,9 @@ func (f *fixtures) SetRepoPolicy(_ context.Context, change web.RepoPolicyChange)
 	defer f.mu.Unlock()
 	if f.policy == nil {
 		return fmt.Errorf("this fixture has no mesh owner; start it with -owner")
+	}
+	if f.meshOwner != f.self {
+		return fmt.Errorf("only the mesh owner, %s, can change the repo policy", f.meshOwner)
 	}
 	switch {
 	case change.EncryptionMode != "":
