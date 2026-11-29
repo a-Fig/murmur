@@ -205,7 +205,7 @@ from it is in [a person on the page](people.md).
   mesh, or one repo's sessions. `web/allrepos.go` has the details. A daemon whose page has no clones
   directory shows no tab, and Appearance and About stay under "For every repo".
 - **Each tab has a hover hint** (#1353, Tyler: the names are "hella confusing for new users"): the
-  page's own tip (`tips.js`), on hover and keyboard focus, saying whose settings the tab holds and
+  page's own tip (`tips.js`), on hover and keyboard focus, opening below the tabs (`data-tip-side`), so it doesn't cover the line above, saying whose settings the tab holds and
   which repos they cover. The same text is the tab's `aria-description`, which a screen reader reads
   once, because the tip's `aria-describedby` replaces it while the tip shows. Without an All repos
   tab, This device's hint adds that Appearance and About are for every repo. A touchscreen has no

@@ -653,6 +653,7 @@ function settingsTabs(tabs, tab) {
         "aria-selected": tab === id ? "true" : "false",
         "aria-controls": "settings-panel",
         "data-tip": tabHint(id),
+        "data-tip-side": "below",
         "aria-description": tabHint(id), // the tip's aria-describedby takes over while it shows, so it is read once
         tabindex: tab === id ? 0 : -1,
         onclick: () => choose(id),
