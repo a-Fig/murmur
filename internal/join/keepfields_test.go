@@ -228,6 +228,15 @@ func TestGrokJoinLeavesAHookFileThatIsntJoins(t *testing.T) {
 			return mustGrokHooks(t, "nice "+agentHookCommand(sb.Exe, "grok"))
 		},
 		"not JSON": func(*testing.T, *sandbox) string { return "mine\n" },
+		// Opus's review of 5f12538b: commands of a shape join writes, but not join's.
+		"mur on PATH": func(t *testing.T, _ *sandbox) string { return mustGrokHooks(t, "mur hook grok") },
+		"a wrapper": func(t *testing.T, _ *sandbox) string {
+			return mustGrokHooks(t, `'/home/me/bin/mur-with-logging.sh' hook grok`)
+		},
+		"a cmd wrapper": func(t *testing.T, _ *sandbox) string { return mustGrokHooks(t, "wrapper.cmd hook grok") },
+		"a renamed build": func(t *testing.T, sb *sandbox) string {
+			return mustGrokHooks(t, agentHookCommand(filepath.Join(sb.root, "bin", "mur-dev"), "grok"))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sb := newSandbox(t, false)

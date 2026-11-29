@@ -183,9 +183,9 @@ func setAntigravityServer(file, exe string) (changed, added bool, err error) {
 	whole := jsonedit.New()
 	whole.Set("command", exe)
 	whole.Set("args", toAny(antigravityArgs))
-	owned := []entryField{{[]string{"command"}, exe}, {[]string{"args"}, toAny(antigravityArgs)}}
-	out, changed, added, err := mergeServerEntry(text, path, whole, owned, nil, isAntigravityRemote,
-		remoteEntryError{"mcpServers." + brand.MCPServer})
+	out, changed, added, err := mergeServerEntry(text, entrySpec{path: path, whole: whole,
+		owned:  []entryField{{[]string{"command"}, exe}, {[]string{"args"}, toAny(antigravityArgs)}},
+		remote: isAntigravityRemote, errRemote: remoteEntryError{"mcpServers." + brand.MCPServer}})
 	if err != nil {
 		return false, false, fmt.Errorf("%s: %w", file, err)
 	}

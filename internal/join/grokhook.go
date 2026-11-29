@@ -72,22 +72,45 @@ func isGrokHookFile(b []byte) bool {
 
 // isWrittenHookCommand says cmd is `<path> hook <agent>` in one of the forms agentHookCommand writes,
 // on any system: single-quoted for sh, a bare Windows path, or PowerShell's call operator with the
-// path single-quoted.
+// path single-quoted. The path must be absolute, as os.Executable gives join, and name Murmur's
+// binary (isMurBinary), so a wrapper script or a relative `mur` someone put there is theirs. A
+// binary renamed (mur-dev) isn't recognized either, and another program called mur at an absolute
+// path is.
 func isWrittenHookCommand(cmd, agent string) bool {
 	path, ok := strings.CutSuffix(cmd, " hook "+agent)
 	if !ok || path == "" {
 		return false
 	}
-	if ps, ok := strings.CutPrefix(path, "& "); ok {
+	switch ps, isPS := strings.CutPrefix(path, "& "); {
+	case isPS:
 		inner, ok := singleQuoted(ps)
 		// A ' in the path is doubled; the curly quotes are doubled since 89d8fc31, and were left
 		// before it.
-		return ok && !strings.Contains(strings.ReplaceAll(inner, "''", ""), "'")
+		if !ok || strings.Contains(strings.ReplaceAll(inner, "''", ""), "'") {
+			return false
+		}
+		path = strings.ReplaceAll(inner, "''", "'")
+	default:
+		if inner, ok := singleQuoted(path); ok {
+			if strings.Contains(strings.ReplaceAll(inner, `'\''`, ""), "'") {
+				return false
+			}
+			path = strings.ReplaceAll(inner, `'\''`, "'")
+		} else if !bareSafe(path) {
+			return false
+		}
 	}
-	if inner, ok := singleQuoted(path); ok {
-		return !strings.Contains(strings.ReplaceAll(inner, `'\''`, ""), "'")
+	return isAbsAnyOS(path) && isMurBinary(path)
+}
+
+// isAbsAnyOS says p is an absolute path on Unix (/…) or Windows (C:\…, C:/…, \\server\…), whatever
+// system join runs on: a file written on one may be read on another.
+func isAbsAnyOS(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
 	}
-	return bareSafe(path)
+	return len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') &&
+		(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
 }
 
 // singleQuoted is s without the ' at each end, and false where s doesn't have one at each.

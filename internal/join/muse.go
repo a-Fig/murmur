@@ -92,8 +92,12 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 		owned = append(owned, entryField{[]string{"env", v}, "${" + v + ":-}"})
 	}
 	owned = append(owned, entryField{[]string{"mode"}, "optional"})
-	out, changed, _, err := mergeServerEntry(text, []string{"mcpServers", brand.MCPServer}, entry, owned, nil,
-		isRemoteServer, remoteEntryError{"mcpServers." + brand.MCPServer})
+	// "required" can't stand beside the mode join sets: Muse would drop every server (above). An
+	// entry with it is the one exception to keeping the user's fields, as join replaced the whole
+	// entry before #1364.
+	out, changed, _, err := mergeServerEntry(text, entrySpec{path: []string{"mcpServers", brand.MCPServer},
+		whole: entry, owned: owned, drop: []string{"required"},
+		remote: isRemoteServer, errRemote: remoteEntryError{"mcpServers." + brand.MCPServer}})
 	if remote := (remoteEntryError{}); errors.As(err, &remote) {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
 	}

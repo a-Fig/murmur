@@ -239,8 +239,15 @@ func TestRegisterOpenCodeV1WithBothFiles(t *testing.T) {
 	if _, _, err := sb.registerOpenCodeAt(context.Background(), openCodeHome(sb)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, jsonPath); value(t, got, "mcp") != value(t, read(t, jsoncPath), "mcp") || value(t, got, "permissions") != "" || value(t, got, "model") != `"x/y"` {
-		t.Errorf("opencode.json:\n%s", got)
+	// opencode.json's entry is made join's, in version 1's shape; the off its version 2 entry said
+	// goes to the .jsonc's, which OpenCode reads last (#1401's review).
+	want := `{"murmur":` + value(t, read(t, jsoncPath), "mcp", "murmur") + `}`
+	want = strings.Replace(want, `"enabled":false`, `"enabled":true`, 1)
+	if got := read(t, jsonPath); value(t, got, "mcp") != want || value(t, got, "permissions") != "" || value(t, got, "model") != `"x/y"` {
+		t.Errorf("opencode.json:\n%s\nwant mcp %s", got, want)
+	}
+	if v := value(t, read(t, jsoncPath), "mcp", "murmur", "enabled"); v != "false" {
+		t.Errorf("the .jsonc's entry says enabled %s, want the off carried over", v)
 	}
 	if got := read(t, jsoncPath); !strings.Contains(got, "// mine") || value(t, got, "permission", "murmur_*") != `"allow"` {
 		t.Errorf("opencode.jsonc:\n%s", got)

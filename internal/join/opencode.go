@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,50 @@ func (s openCodeShape) defaults() []entryField {
 		return []entryField{{[]string{"codemode"}, false}}
 	}
 	return []entryField{{[]string{"enabled"}, true}}
+}
+
+// The server's on/off, and the fields that mean the same in both versions (opencode.ai/v1/docs/
+// mcp-servers, opencode.ai/docs/mcp-servers and opencode.ai/docs/migrate-v1, read 2026-11-29).
+// Version 1 turns a server off with "enabled": false and version 2 with "disabled": true, its
+// inverse. "environment" and "cwd" are the same in both. "timeout" is a number in version 1 and an
+// object of three in version 2, and "codemode", "protocol" and "pool" are version 2's alone, so
+// those go when join moves an entry from one shape to the other.
+var openCodeCarried = []string{"environment", "cwd"}
+
+// onOff is the field that says off, or on, in s.
+func (s openCodeShape) onOff(off bool) entryField {
+	if s.v2() {
+		return entryField{[]string{"disabled"}, off}
+	}
+	return entryField{[]string{"enabled"}, !off}
+}
+
+// openCodeOffIn says whether the entry of shape s in text turns the server off; set is false where
+// it doesn't say, or isn't there.
+func openCodeOffIn(text string, s openCodeShape) (off, set bool) {
+	raw, found, err := jsonedit.GetIn(text, s.server)
+	if err != nil || !found {
+		return false, false
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(raw), &obj) != nil {
+		return false, false
+	}
+	f := s.onOff(true)
+	v, ok := obj[f.path[0]].(bool)
+	if !ok {
+		return false, false
+	}
+	return v == f.val, true
+}
+
+// openCodeOff is openCodeOffIn for the shape join writes, and where that entry doesn't say, for
+// the other shape's.
+func openCodeOff(text string, shape openCodeShape) (off, set bool) {
+	if off, set = openCodeOffIn(text, shape); set {
+		return off, set
+	}
+	return openCodeOffIn(text, shape.other())
 }
 
 // isOpenCodeRemote says an OpenCode server entry is a remote one: {"type": "remote", "url": ...}.
@@ -239,7 +284,23 @@ func (e Env) registerOpenCodeConfigAt(h agentHome, shape openCodeShape) (did []s
 	if err != nil {
 		return nil, false, err
 	}
-	ed, err := editOpenCode(text, shape, e.Exe, true)
+	var otext string
+	if other != "" {
+		if otext, err = readOpenCode(other); err != nil {
+			return nil, false, err
+		}
+	}
+	// Whether the user turned the server off goes with it, whichever file or shape says so: the
+	// file join writes, which OpenCode reads last, wins, and the shape join writes before the other.
+	off, offSet := openCodeOff(text, shape)
+	if !offSet && other != "" {
+		off, offSet = openCodeOff(otext, shape)
+	}
+	var onOff *bool
+	if offSet {
+		onOff = &off
+	}
+	ed, err := editOpenCode(text, shape, e.Exe, true, onOff)
 	if remote := (remoteEntryError{}); errors.As(err, &remote) {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
 	}
@@ -247,16 +308,12 @@ func (e Env) registerOpenCodeConfigAt(h agentHome, shape openCodeShape) (did []s
 		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
 	}
 	// OpenCode merges the two files, so an entry for the server in the one read first would add its
-	// keys to the one join writes (a "disabled": true, say): it is made the same. Murmur's entries
-	// of the other shape go from it too, since OpenCode 1 refuses a whole config over a
-	// "permissions".
+	// keys to the one join writes: it is made join's whole. An off it said is in the one join
+	// writes now (above). Murmur's entries of the other shape go from it too, since OpenCode 1
+	// refuses a whole config over a "permissions".
 	var otherDid []string
 	if other != "" {
-		otext, err := readOpenCode(other)
-		if err != nil {
-			return nil, false, err
-		}
-		oed, err := editOpenCode(otext, shape, e.Exe, false)
+		oed, err := editOpenCode(otext, shape, e.Exe, false, nil)
 		if err != nil {
 			return nil, false, fmt.Errorf("%s: %w", other, err)
 		}
@@ -344,8 +401,10 @@ type openCodeEdit struct {
 // main is the file join writes, which gets the server and the rule whatever it had; an entry there
 // keeps the user's own fields (#1364). The other file gets the server only where it had one, of
 // either shape, made join's whole, and no rule. A remote server named murmur, in either shape, is
-// an error, and nothing is changed.
-func editOpenCode(text string, shape openCodeShape, exe string, main bool) (ed openCodeEdit, err error) {
+// an error, and nothing is changed. off, where it isn't nil, is whether the server is off, which
+// main's entry then says in shape's field. An entry moved from the other shape keeps the fields
+// that mean the same in both (openCodeCarried); the rest of it goes.
+func editOpenCode(text string, shape openCodeShape, exe string, main bool, off *bool) (ed openCodeEdit, err error) {
 	old := shape.other()
 	ed.out = text
 	for _, p := range [][]string{shape.server, old.server} {
@@ -357,15 +416,32 @@ func editOpenCode(text string, shape openCodeShape, exe string, main bool) (ed o
 	if err != nil {
 		return ed, err
 	}
-	_, hadOld, err := jsonedit.GetIn(text, old.server)
+	oldRaw, hadOld, err := jsonedit.GetIn(text, old.server)
 	if err != nil {
 		return ed, err
 	}
 	entry := shape.entry(exe)
 	switch {
 	case main:
-		ed.out, ed.set, _, err = mergeServerEntry(ed.out, shape.server, entry, shape.owned(exe), shape.defaults(),
-			isOpenCodeRemote, remoteEntryError{strings.Join(shape.server, ".")})
+		if !had && hadOld {
+			if o, perr := jsonedit.Parse([]byte(oldRaw)); perr == nil {
+				for _, k := range openCodeCarried {
+					if v, ok := o.Get(k); ok {
+						entry.Set(k, v)
+					}
+				}
+			}
+		}
+		ed.out, ed.set, _, err = mergeServerEntry(ed.out, entrySpec{path: shape.server, whole: entry,
+			owned: shape.owned(exe), defaults: shape.defaults(),
+			remote: isOpenCodeRemote, errRemote: remoteEntryError{strings.Join(shape.server, ".")}})
+		if err == nil && off != nil {
+			f := shape.onOff(*off)
+			var did bool
+			if ed.out, did, err = jsonedit.SetIn(ed.out, append(slices.Clone(shape.server), f.path...), f.val); did {
+				ed.set = true
+			}
+		}
 	case had || hadOld:
 		ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, entry)
 	}

@@ -99,40 +99,74 @@ type entryField struct {
 	val  any
 }
 
-// mergeServerEntry is mergeMCPServer for an agent whose entry has another shape (OpenCode's,
-// Antigravity's, Muse's, #1364). A new entry at path is whole; on one that is there, join sets the
-// owned fields, sets each of defaults only where it is missing (OpenCode's "enabled", which a user
-// turning the server off sets to false), and keeps every other field. A remote server (remote says
-// which) is refused, with errRemote, before anything is changed.
-func mergeServerEntry(text string, path []string, whole *jsonedit.Object, owned, defaults []entryField,
-	remote func(map[string]any) bool, errRemote error) (out string, changed, added bool, err error) {
-	raw, found, err := jsonedit.GetIn(text, path)
+// entrySpec is how join writes Murmur's entry for one agent whose entry has a shape of its own
+// (OpenCode's, Antigravity's, Muse's, #1364), for mergeServerEntry.
+type entrySpec struct {
+	path  []string         // where the entry is
+	whole *jsonedit.Object // a new entry
+	// owned are set on every join; defaults only where they are missing (OpenCode's "enabled",
+	// which a user turning the server off sets to false).
+	owned, defaults []entryField
+	// drop are the fields that can't stand beside one join sets, taken out: Muse's "required"
+	// beside "mode" loses every server.
+	drop      []string
+	remote    func(map[string]any) bool // a remote server, which join refuses
+	errRemote error
+}
+
+// mergeServerEntry is mergeMCPServer for an agent whose entry has another shape. A new entry is s's
+// whole; on one that is there, join sets the owned fields and the missing defaults, takes out the
+// fields s drops, and keeps every other field. An owned field inside an object that is null (an
+// "env": null) is set as if the object were missing. An entry that isn't an object, a null one
+// included, is an error, as for Cursor and Kiro; a remote one is s's errRemote. Both are found
+// before anything changes.
+func mergeServerEntry(text string, s entrySpec) (out string, changed, added bool, err error) {
+	raw, found, err := jsonedit.GetIn(text, s.path)
 	if err != nil {
 		return "", false, false, err
 	}
 	if !found {
-		out, changed, err = jsonedit.SetIn(text, path, whole)
+		out, changed, err = jsonedit.SetIn(text, s.path, s.whole)
 		return out, changed, true, err
 	}
 	var obj map[string]any
 	if json.Unmarshal([]byte(raw), &obj) != nil || obj == nil {
-		return "", false, false, fmt.Errorf("%q isn't an object", strings.Join(path, "."))
+		return "", false, false, fmt.Errorf("%q isn't an object", strings.Join(s.path, "."))
 	}
-	if remote(obj) {
-		return "", false, false, errRemote
+	if s.remote(obj) {
+		return "", false, false, s.errRemote
 	}
 	out = text
-	for i, f := range append(slices.Clone(owned), defaults...) {
-		at := append(slices.Clone(path), f.path...)
-		if i >= len(owned) {
+	set := func(at []string, v any) error {
+		var did bool
+		out, did, err = jsonedit.SetIn(out, at, v)
+		changed = changed || did
+		return err
+	}
+	for i, f := range append(slices.Clone(s.owned), s.defaults...) {
+		at := append(slices.Clone(s.path), f.path...)
+		if len(f.path) > 1 {
+			if v, there := obj[f.path[0]]; there && v == nil {
+				if err := set(at[:len(s.path)+1], jsonedit.New()); err != nil {
+					return "", false, false, err
+				}
+				obj[f.path[0]] = map[string]any{}
+			}
+		}
+		if i >= len(s.owned) {
 			if _, there, err := jsonedit.GetIn(out, at); err != nil {
 				return "", false, false, err
 			} else if there {
 				continue
 			}
 		}
+		if err := set(at, f.val); err != nil {
+			return "", false, false, err
+		}
+	}
+	for _, k := range s.drop {
 		var did bool
-		if out, did, err = jsonedit.SetIn(out, at, f.val); err != nil {
+		if out, did, err = jsonedit.DeleteIn(out, append(slices.Clone(s.path), k)); err != nil {
 			return "", false, false, err
 		}
 		changed = changed || did
