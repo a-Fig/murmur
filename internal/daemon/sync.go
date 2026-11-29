@@ -1223,7 +1223,8 @@ func (d *Daemon) queueInboxLocked(id string, e bus.Event) {
 			return
 		}
 	}
-	box := append(d.st.Inbox[id], &inMsg{Event: e, Arrived: time.Now()})
+	box := append(d.st.Inbox[id], &inMsg{Event: e, Arrived: time.Now(),
+		FilesDone: len(e.Files) > 0 && !d.refuses(&d.agentRecv, e)})
 	if len(box) > maxInbox {
 		box = box[len(box)-maxInbox:]
 	}
