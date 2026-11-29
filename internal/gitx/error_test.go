@@ -72,3 +72,26 @@ func TestErrorKeepsURLsWithoutALogin(t *testing.T) {
 		t.Errorf("the message is %q, want %q", got, want)
 	}
 }
+
+// A password with a raw / in it makes git print the address as typed, in its own words and in the
+// arguments. The message hides it too, whichever the daemon's send or a command in the terminal is
+// the one that shows it.
+func TestErrorHidesAPasswordWithARawSlash(t *testing.T) {
+	stderr := "fatal: unable to access 'http://FAKEUSER-gitx-5:FAKEPASS-gitx-6/FAKEPASS-gitx-7@git.example.invalid/x.git/': URL rejected: Port number was not a decimal number between 0 and 65535\n"
+	args := []string{"push", "http://FAKEUSER-gitx-5:FAKEPASS-gitx-6/FAKEPASS-gitx-7@git.example.invalid/x.git", "sha:refs/murmur/mesh/dev"}
+	e := &gitx.Error{Args: args, Stderr: stderr, Err: errors.New("exit status 128")}
+	msg := e.Error()
+	for _, secret := range []string{"FAKEUSER-gitx-5", "FAKEPASS-gitx-6", "FAKEPASS-gitx-7"} {
+		if strings.Contains(msg, secret) {
+			t.Errorf("the message shows %q: %s", secret, msg)
+		}
+	}
+	for _, kept := range []string{"git push http://git.example.invalid/x.git sha:refs/murmur/mesh/dev", "unable to access 'http://git.example.invalid/x.git/'", "Port number was not a decimal number"} {
+		if !strings.Contains(msg, kept) {
+			t.Errorf("the message lost %q: %s", kept, msg)
+		}
+	}
+	if e.Stderr != stderr {
+		t.Errorf("Stderr changed to %q", e.Stderr)
+	}
+}

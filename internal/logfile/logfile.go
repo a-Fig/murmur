@@ -156,6 +156,17 @@ func copyFile(from, to string) error {
 // The price is that text such as `"https://host","a@b"` loses more than it needs to.
 var userinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@`)
 
+// rawSlash is an http(s) URL whose password holds a raw /, ? or # (`http://user:AAA/BBB@host/x`).
+// That is no valid URL: git reads `AAA` as a port, fails, and prints the whole address, which
+// userinfo can't take out, since it stops at the first /. What is told apart from a real port is a
+// non-digit in it, so `http://host:8080/a@b` stays. It goes before userinfo, and only for http and
+// https: with every scheme it would shorten `ssh://git@host:org/repo@v1` a second time, and
+// errors are cleaned twice. It leaves what a pattern here can't tell from a host and a path: a
+// password of digits only before its first / (`u:12/BBB@`), a raw / in the user name or token, a
+// password that starts with /, one with a quote as well, and any with a space in it. A placeholder
+// such as `http://host:PORT/a@b` loses its middle.
+var rawSlash = regexp.MustCompile(`((?i:https?)://)[^\s/?#@:\[\]'"]+:[^\s/?#@'"]*[^\s/?#@'"0-9][^\s/?#@'"]*[/?#][^\s'"]*@`)
+
 // afterPath is a URL's query and fragment, up to the next space. A remote's URL can carry a token in
 // its query (`?access_token=…`), and git puts the URL in its own messages, query and all; the page's
 // address carries its token in its fragment (`#token=…`).
@@ -166,6 +177,7 @@ var afterPath = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s?#]*)([?#])[^
 // and a log line can hold one from git's stderr or an error. Whatever followed the URL up to the
 // next space, such as a closing quote, goes with its query.
 func Redact(s string) string {
+	s = rawSlash.ReplaceAllString(s, "$1")
 	s = userinfo.ReplaceAllString(s, "$1")
 	return afterPath.ReplaceAllString(s, "${1}${2}REDACTED")
 }

@@ -225,8 +225,9 @@ func main() {
 
 // errorText is an error as main prints it. An error can carry text a git remote or GitHub chose;
 // none of it may act on the terminal (#1332). It can carry a remote's URL as well, and a daemon's
-// stderr is its log, so a login in a URL is taken out (logfile.Redact), after the cleaning: a
-// control sequence taken out first can't split a URL the pattern would then miss.
+// stderr is its log, so the user and password, the query and the fragment of a URL are taken out
+// (logfile.Redact), after the cleaning: a control sequence taken out first can't split a URL the
+// pattern would then miss.
 func errorText(err error) string {
 	return logfile.Redact(termtext.Clean(err.Error()))
 }
@@ -564,10 +565,10 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 		reportPublic(ctx, *dir, out)
 		return nil
 	case p.Pending:
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, termtext.Clean(p.Refused))
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, logfile.Redact(termtext.Clean(p.Refused)))
 		fmt.Fprintf(out, "Its branch %s already has the section (%s) from an earlier init; nothing pushed.\n", p.Fallback, short)
 	case p.Fallback != "":
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, termtext.Clean(p.Refused))
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, logfile.Redact(termtext.Clean(p.Refused)))
 		fmt.Fprintf(out, "Pushed %s to a new branch on %s, %s, instead:\n", short, logfile.Redact(p.Remote), p.Fallback)
 		list()
 	default:

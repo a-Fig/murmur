@@ -47,8 +47,8 @@ type Git struct {
 
 // Error is a failed git command, with what it printed to stderr. Error() gives that text cleaned
 // for a terminal (termtext): a remote chooses its "remote:" lines, and the message reaches people's
-// terminals (#1332). It also takes the user and password out of any URL in the text (logfile.Redact),
-// since git prints a remote's URL in some of its messages as it was typed. Stderr and Args keep
+// terminals (#1332). It also takes the user and password, the query and the fragment out of any URL in
+// the text (logfile.Redact), since git prints a remote's URL in some of its messages as it was typed. Stderr and Args keep
 // what git printed and ran, for code that reads them.
 type Error struct {
 	Args   []string
