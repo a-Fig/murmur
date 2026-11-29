@@ -1,7 +1,7 @@
 // The Sessions view: a session's state, hiding and quiet sessions, settled sessions, rows and cards.
 
 import { icon } from "./icons.js";
-import { h, when, ago, plural } from "./dom.js";
+import { h, when, orderedAt, ago, plural } from "./dom.js";
 import {
   NAME, ui, devices, namesLearned, nameOf, fromName, toName, findSession, HIDDEN, isPerson, findPerson,
   personOnline,
@@ -302,7 +302,7 @@ function findSettled() {
       r.device = addr.split("/")[0];
       r.addr = addr;
     }
-    const t = when(m.at) || 0;
+    const t = orderedAt(m) || 0; // never later than it arrived, so a fast clock isn't a "Stopped" still to come
     if (t > r.last) {
       r.last = t;
       r.lastMsg = m;

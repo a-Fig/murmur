@@ -1,7 +1,7 @@
 // The Messages view: conversations and their list, chat messages and receipts, and the composer.
 
 import { icon } from "./icons.js";
-import { h, when, ago, stamp, agoEl, plural, root } from "./dom.js";
+import { h, when, orderedAt, ago, stamp, agoEl, plural, root } from "./dom.js";
 import {
   NAME, POLL_MS, NARROW, ui, devices, nameOf, fromName, toName, findSession, sessionCount, me, myName,
   primaryOffer, isPerson, findPerson, personOnline, unreadIds, hasLeft,
@@ -632,15 +632,16 @@ function chatMessages(c) {
   let prev = null;
   let prevDay = null;
   for (const m of c.messages) {
-    const at = when(m.at);
-    const day = at && new Date(at).toDateString();
+    const at = when(m.at); // what the message shows
+    const placed = orderedAt(m); // where it goes: the divider and the run follow the order, not the sender's clock
+    const day = placed && new Date(placed).toDateString();
     if (day && day !== prevDay) {
-      out.push(h("div", { class: "chat-day" }, h("span", null, dayLabel(at))));
+      out.push(h("div", { class: "chat-day" }, h("span", null, dayLabel(placed))));
       prev = null;
       prevDay = day;
     }
     const from = fromName(m);
-    const head = !prev || fromName(prev) !== from || !at || at - (when(prev.at) || 0) > RUN_MS;
+    const head = !prev || fromName(prev) !== from || !placed || placed - (orderedAt(prev) || 0) > RUN_MS;
     if (ui.newMark?.key === c.key && ui.newMark.id === m.id) out.push(h("div", { class: "chat-new" }, h("span", null, "New")));
     out.push(chatMessage(m, from, at, head));
     prev = m;
