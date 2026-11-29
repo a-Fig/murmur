@@ -26,8 +26,8 @@ older, tell your user to update git and stop here. Find the default branch: the 
 `git config murmur.remote` names, else origin, and `git ls-remote --symref <remote> HEAD` names its
 default branch (usually main). Then ask your user whether to set Murmur up here, and which way:
 
-- **With a section in AGENTS.md and CLAUDE.md** (`mur init`, the usual way). It leaves one Murmur
-  ref on the remote and one commit on the default branch. Teammates' agents read the section and
+- **With a section in AGENTS.md and CLAUDE.md** (`mur init`, the usual way). It leaves two Murmur
+  refs on the remote and one commit on the default branch. Teammates' agents read the section and
   ask their users whether to join.
 - **With nothing in the repo's files** (`mur init --refs-only`). It leaves only two Murmur
   refs. No file, commit or branch changes, so teammates' agents won't know to join unless someone
@@ -35,8 +35,8 @@ default branch (usually main). Then ask your user whether to set Murmur up here,
 
 What `mur init` does:
 
-- It makes one ref on the remote, `refs/murmur/names`, an empty commit, which `mur join` looks for.
-  Branches don't show it, and `git clone` doesn't fetch it.
+- It makes two refs on the remote, `refs/murmur/team` and `refs/murmur/names`. `mur join` looks for
+  refs under `refs/murmur/`. Branches don't show them, and `git clone` doesn't fetch them.
 - It pushes one commit, in your user's name, to that branch on the remote. It adds a short
   section to AGENTS.md and CLAUDE.md (creating either if it is missing) that says the repo uses
   Murmur, and removes any Murmur entries an older version put in `.mcp.json` or
@@ -94,9 +94,9 @@ Tell your user what it printed:
 - "Already set up on <remote>'s <branch>; nothing pushed", or "already has the section": the default
   branch has it. Go on to step 4.
 
-Each of these may add "Made refs/murmur/names on <remote>": the ref join looks for. If it says
-instead that the remote has no branch yet, the ref was made and the repo can be joined, but the
-section has nowhere to go: tell your user, and go on to step 4.
+Each of these may add "Made <ref> on <remote>" for each ref it made. If it says instead that the
+remote has no branch yet, the refs are there and the repo can be joined, but the section has
+nowhere to go: tell your user, and go on to step 4.
 
 A section whose `<!-- murmur:end -->` line is gone was edited by hand, and init leaves that file as
 it is (the repo still counts as set up). If your user wants it brought up to date, they restore that

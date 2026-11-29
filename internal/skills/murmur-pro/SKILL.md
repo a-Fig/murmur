@@ -11,13 +11,15 @@ description: Only in a repo where you have Murmur's tools. Coordinating with oth
 
 - Messages travel through the repo's git remote: seconds, sometimes up to about half a minute.
 - A message usually arrives as a turn of the recipient's conversation; in T3 Code it also wakes an
-  idle thread. A session at work (in every agent but OpenCode 1 in T3 Code) gets a notice after
-  its next tool call instead, and what it hasn't read when its turn ends is given to it then.
-- Otherwise it waits in `inbox`: for Grok, Antigravity and Muse Code outside T3 Code and for Cursor, for a message
-  that waited more than 15 minutes (the session was away), where the user turned waking off on
-  `mur ui`, and for a session idle longer than its wake setting allows (5 minutes by default).
-  `send` and `lookup` say when a session won't be woken. Every agent but OpenCode 1 in T3 Code
-  shows a one-line notice. `who` marks a session whose hook isn't running: it gets no notice.
+  idle thread. A session at work usually gets a notice after its next tool call instead, and what
+  it hasn't read when its turn ends is given to it then. Kiro's notice comes only with its next
+  prompt. In T3 Code, Cursor gets only its inbox, and OpenCode 1 and agents without Murmur's tools
+  get a turn once theirs ends.
+- Otherwise it waits in `inbox`, usually with a notice: for Grok, Antigravity, Kiro and Muse Code
+  outside T3 Code and for Cursor, for a message that waited more than 15 minutes (the session was
+  away), where the user turned waking off on `mur ui`, and for a session idle longer than its wake
+  setting allows (5 minutes by default). `send` and `lookup` say when a session won't be woken.
+  `who` marks a session whose hook isn't running: it gets no notice.
 - A session tagged `do-not-disturb` gets no turn and no notice until the tag comes off or it reads
   its inbox, except for its own user's messages from that device's page. Use it, and take it off
   after, for work that mustn't be interrupted.
