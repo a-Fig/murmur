@@ -186,6 +186,7 @@ function tagsLine(s) {
   const addr = s.addr || s.name;
   const key = "t-" + addr;
   const busy = ui.tagging.has(key);
+  const { waiting } = tagsOf(s);
   // The row opens the session's messages; nothing in here should.
   const stop = (e) => e.stopPropagation();
   return h(
@@ -195,8 +196,8 @@ function tagsLine(s) {
       h(
         "span",
         {
-          class: "badge tag badge-outline",
-          title: TAG_SOURCES[t.src] || "Set by the session",
+          class: "badge tag badge-outline" + (waiting.has(t.name) ? " waiting" : ""),
+          title: waiting.has(t.name) ? t.name + ": waiting for its device" : TAG_SOURCES[t.src] || "Set by the session",
         },
         t.name,
         h(
@@ -207,7 +208,10 @@ function tagsLine(s) {
             title: "Remove " + t.name,
             "data-key": key + "-rm-" + t.name,
             disabled: busy,
-            onclick: () => changeTags(addr, key, [], [t.name]),
+            // Through the tag menu's queue, so it can't land before an add made just before it (#1378).
+            // A tag with a meaning of its own (OWN_MEANING, model:) isn't among the names tagSessions
+            // knows a session to have, so those and a session without an address go straight.
+            onclick: () => (s.addr && sortsBy(t.name) ? tagSessions([s], t.name, false) : changeTags(addr, key, [], [t.name])),
           },
           "×",
         ),
