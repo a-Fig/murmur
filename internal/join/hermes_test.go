@@ -90,6 +90,10 @@ func TestAddYAMLPluginRefusesFormsItCantRead(t *testing.T) {
 		"plugins scalar":      "plugins: off\n",
 		"whole file is JSON":  "{\"plugins\": {}}\n",
 		"item with odd chars": "plugins:\n  enabled:\n    - \"a\\\"b\"\n",
+		// #1363: a list isn't the mapping Hermes documents, and an enabled beside its items isn't YAML.
+		"plugins a list":                 "model: x\nplugins:\n  - foo\n  - bar\nother: 1\n",
+		"plugins a list at its indent":   "model: x\nplugins:\n- foo\n- bar\nother: 1\n",
+		"plugins a list after a comment": "plugins:\n  # mine\n  -\n    foo\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, changed, err := addYAMLPlugin(in, "murmur")
@@ -275,6 +279,8 @@ func TestHermesLeavesWhatIsntJoinsToMake(t *testing.T) {
 		{"disabled", "plugins:\n  disabled: [murmur]\n", "", "plugins.disabled"},
 		{"unreadable", "plugins: {enabled: [x]}\n", "", "hermes plugins enable"},
 		{"someone else's", "", "def register(ctx): pass\n", "isn't the one join writes"},
+		{"plugins a list", "model: x\nplugins:\n  - foo\n  - bar\nother: 1\n", "", "plugins, on line 2, holds a list"},
+		{"plugins a list at its indent", "plugins:\n- foo\n", "", "plugins, on line 1, holds a list"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sb := hermesSandbox(t)
@@ -368,6 +374,22 @@ func TestHermesProfilesFromAProfile(t *testing.T) {
 	write(t, filepath.Join(other, "profiles", "b", "config.yaml"), "")
 	if hs := hermesProfiles(filepath.Join(other, "profiles", "a")); len(hs) != 0 {
 		t.Errorf("a profiles folder that isn't Hermes' gave %+v", hs)
+	}
+}
+
+// Uninstall leaves a config.yaml whose plugins is a list as it was, as before #1363 (it logs its
+// result, so a change in what it says shows).
+func TestHermesUninstallLeavesAPluginsList(t *testing.T) {
+	for _, cfg := range []string{"model: x\nplugins:\n  - foo\n  - bar\nother: 1\n", "plugins:\n- foo\n"} {
+		sb := hermesSandbox(t)
+		h := sb.defaultHome(agents[agentIndex("hermes")])
+		path := filepath.Join(h.Dir, "config.yaml")
+		write(t, path, cfg)
+		did, notes, err := sb.unregisterHermesAt(context.Background(), []agentHome{h})
+		t.Logf("did=%q notes=%q err=%v", did, notes, err)
+		if read(t, path) != cfg {
+			t.Errorf("config.yaml changed:\n%s", read(t, path))
+		}
 	}
 }
 
