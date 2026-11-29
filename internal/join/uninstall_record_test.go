@@ -321,6 +321,9 @@ func TestUninstallLeavesALinkedRecord(t *testing.T) {
 				if !strings.Contains(s, "("+dir+"), which is a link") {
 					t.Errorf("the report doesn't name the link:\n%s", s)
 				}
+				if !strings.Contains(s, "which still holds clones. Once nothing in it is in use, delete the folder.") {
+					t.Errorf("with no clone left, the report doesn't say that Murmur's folder can go:\n%s", s)
+				}
 				if strings.Contains(s, "Removed the record of") || strings.Contains(s, "or run uninstall again") {
 					t.Errorf("the report says the record is gone, or that another uninstall would remove the link:\n%s", s)
 				}
@@ -350,6 +353,8 @@ func TestUninstallLeavesALinkedRecord(t *testing.T) {
 			}
 			if s := rep.String(); !strings.Contains(s, "Bring that folder back and run uninstall again, or delete the link if the folder is gone for good") {
 				t.Errorf("with its folder away, the report doesn't say what to do:\n%s", s)
+			} else if strings.Contains(s, "delete the folder") || !strings.Contains(s, "which still holds clones. "+mayHoldClones+"Problems above") {
+				t.Errorf("with its folder away, the report says to delete Murmur's folder, and the link with it:\n%s", s)
 			}
 			if _, err := os.Lstat(dir); err != nil {
 				t.Errorf("with its folder away, the link went: %v", err)

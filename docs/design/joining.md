@@ -204,6 +204,11 @@ reads the record of this machine's clones (`internal/clones`).
   gone (#1347). Uninstall says to bring the folder back, or to delete the link if the folder is gone
   for good. If it is Murmur's own folder that is such a link, the record still counts as gone
   (#1352).
+- **While a clone may still be on the record, nothing in the report says to delete what holds it**
+  (#1347), unless the clones are gone for good: not the record, Murmur's folder, or what that folder
+  or its `sessions` links to. Deleting it could hide joined clones from every later uninstall. That
+  is so when a clone is kept, the record couldn't be read or cleaned up, or a file in it named as a
+  clone's is a link. The report points to where it says more instead.
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
   after, while another daemon locks the file made in its place. Both would write, and one save of
   the settings could be lost. So the updater, a save of the settings and uninstall each check that

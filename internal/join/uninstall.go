@@ -129,14 +129,20 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		}
 	}
 
+	// see is where the report says more about clones that may still be on the record, if any may be.
+	// Then nothing says to delete the record, or what it is in, unless they are gone for good: that
+	// would hide those that are joined from every later uninstall (#1347).
+	see := ""
 	rec, err := removeRecord(record, done)
 	switch {
 	case err != nil:
+		see = "Problems above"
 		problem("removing the record of this machine's clones ("+record+")", err)
 	case rec.kept > 0:
+		see = "Not done above"
 		r.Notes = append(r.Notes, fmt.Sprintf("Kept %d %s on the record of this machine's clones (%s): ones whose cleanup didn't finish, "+
 			"that joined while this ran, or whose folder isn't there now (deleted, or on a drive that isn't mounted). Running uninstall again "+
-			"cleans each once it is there; delete the folder yourself if they are gone for good", rec.kept, plural(rec.kept, "clone", "clones"), record))
+			"cleans each once it is there; delete that record yourself only if every one of them is gone for good", rec.kept, plural(rec.kept, "clone", "clones"), record))
 	case len(done) > 0 && rec.gone:
 		r.Did = append(r.Did, "Removed the record of this machine's clones ("+record+")")
 	case len(done) > 0:
@@ -154,13 +160,16 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		left = append(left, "The folder of the record of this machine's clones ("+record+"), which is a link: uninstall leaves the link and the folder it points to.")
 	}
 	if len(rec.others) > 0 {
+		if slices.ContainsFunc(rec.others, clones.IsCloneFile) { // a link, which clones.List reads
+			see = "what the record still holds, above,"
+		}
 		left = append(left, "The folder of the record of this machine's clones ("+record+"), as it still holds "+strings.Join(rec.others, ", ")+
 			", which uninstall doesn't remove.")
 	}
 	if e.RemoveApp != nil && os.Getenv(clones.DirEnv) == "" && os.Getenv(brand.SessionsDirEnv) == "" {
 		left = append(left, e.RemoveApp(&r)...) // not where a test named its own folders, as removeUserFolder
 	}
-	left = append(left, removeUserFolder(&r, rec)...)
+	left = append(left, removeUserFolder(&r, rec, see)...)
 
 	if len(r.Did) == 0 && len(r.Problems) == 0 && len(left) == 0 && len(rec.held) == 0 {
 		r.Did = []string{"Nothing to remove: " + brand.Product + " wasn't set up for any agent here"}
@@ -665,7 +674,16 @@ func removeShared(dir string, s shared, remove func(name string) error) (kept in
 // ends, and the folder stays for it. What stays is returned, for the report's "Left for you". A
 // folder a test or a user named in place of the default one (clones.DirEnv, brand.SessionsDirEnv)
 // is left alone: it may not be Murmur's to delete. rec is what became of the record.
-func removeUserFolder(r *Report, rec recordRemoval) (left []string) {
+//
+// see is empty, or where the report says more about clones that may be recorded in the folder:
+// then it doesn't say to delete anything.
+func removeUserFolder(r *Report, rec recordRemoval, see string) (left []string) {
+	advice := func(del string) string {
+		if see != "" {
+			return "Clones may still be recorded there: see " + see + " before you delete anything."
+		}
+		return del
+	}
 	if os.Getenv(clones.DirEnv) != "" || os.Getenv(brand.SessionsDirEnv) != "" {
 		return nil
 	}
@@ -681,7 +699,7 @@ func removeUserFolder(r *Report, rec recordRemoval) (left []string) {
 		// A link, most likely, which removing would take away and leave what it points to, sessions'
 		// records and all. It is the user's to deal with.
 		return []string{brand.Product + "'s folder in your config directory (" + dir + "), which is a link or a file rather than a folder, " +
-			"so it wasn't touched. Delete what it points to once no agent session is using " + brand.Product + "."}
+			"so it wasn't touched. " + advice("Delete what it points to once no agent session is using "+brand.Product+".")}
 	}
 	sessions := filepath.Join(dir, "sessions")
 	var live []here.Session
@@ -690,7 +708,8 @@ func removeUserFolder(r *Report, rec recordRemoval) (left []string) {
 	case !fi.IsDir():
 		// A link too: removing it would leave what it points to, a running server's record and all.
 		return []string{brand.Product + "'s folder in your config directory (" + dir + "), whose sessions (" + sessions + ") is a link or a file " +
-			"rather than a folder, so neither was touched. Delete them, and what they point to, once no agent session is using " + brand.Product + "."}
+			"rather than a folder, so neither was touched. " +
+			advice("Delete them, and what they point to, once no agent session is using "+brand.Product+".")}
 	default:
 		live, err = here.Sessions(sessions) // removes the records of servers that have exited
 		if err != nil {
@@ -739,7 +758,7 @@ func removeUserFolder(r *Report, rec recordRemoval) (left []string) {
 		again = "" // which would leave those again
 	}
 	return []string{brand.Product + "'s folder in your config directory (" + dir + "), which still holds " + held +
-		". Once nothing in it is in use, delete the folder" + again + "."}
+		". " + advice("Once nothing in it is in use, delete the folder"+again+".")}
 }
 
 // readConfig is a user config file's text for an edit, "" for one that isn't there: a regular file

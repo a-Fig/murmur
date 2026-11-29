@@ -322,6 +322,107 @@ func TestUninstallOfALinkedRecordWithACloneKept(t *testing.T) {
 			if strings.Contains(s, "or run uninstall again") {
 				t.Errorf("the report says another uninstall would remove Murmur's folder:\n%s", s)
 			}
+			if strings.Contains(s, "in use, delete the folder") || !strings.Contains(s, mayHoldClones+"Not done above") {
+				t.Errorf("the report says to delete Murmur's folder, with a clone kept:\n%s", s)
+			}
 		})
+	}
+}
+
+// mayHoldClones is the report's line in place of one to delete what may hold the record of a clone.
+const mayHoldClones = "Clones may still be recorded there: see "
+
+// While clones may still be on the record, the report doesn't say to delete Murmur's folder, or what
+// it or its sessions link to: that would hide those that are joined from every later uninstall. With
+// only harmless files left, it does.
+func TestUninstallDoesNotSayToDeleteWhatMayRecordAClone(t *testing.T) {
+	broken := errors.New("broken disk")
+	for _, c := range []struct {
+		name string
+		do   func(t *testing.T, dir string, e clones.Clone)
+		see  string // where the report says more, or "" if it can say to delete the folder
+	}{
+		{"a file it doesn't know", func(t *testing.T, dir string, _ clones.Clone) {
+			write(t, filepath.Join(dir, "notes.txt"), "mine")
+		}, ""},
+		{"a lock in use", func(t *testing.T, _ string, _ clones.Clone) {
+			takeLock = func(string) (*proc.Held, error) { return nil, proc.ErrLocked }
+			t.Cleanup(func() { takeLock = proc.Lock })
+		}, ""},
+		{"a clone whose folder isn't there", func(t *testing.T, dir string, e clones.Clone) {
+			if err := os.RemoveAll(e.GitDir); err != nil {
+				t.Fatal(err)
+			}
+		}, "Not done above"},
+		{"a clone that can't be put back", func(t *testing.T, dir string, e clones.Clone) {
+			onRemove(t, e.ID()+".json", func(path string) error {
+				rejoin(t, dir, e)
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+				return os.Mkdir(path, 0o700) // which no file can be renamed over
+			})
+		}, "Problems above"},
+		{"a consent it can't look for", func(t *testing.T, _ string, _ clones.Clone) {
+			statFile = func(path string) (os.FileInfo, error) {
+				return nil, &fs.PathError{Op: "stat", Path: path, Err: broken}
+			}
+			t.Cleanup(func() { statFile = os.Stat })
+		}, "Problems above"},
+		{"the first listing fails", func(t *testing.T, _ string, _ clones.Clone) {
+			onReadDir(t, func(int, string) ([]os.DirEntry, error) { return nil, broken })
+		}, "Problems above"},
+		{"the last listing fails", func(t *testing.T, dir string, _ clones.Clone) {
+			write(t, filepath.Join(dir, "notes.txt"), "mine") // so the folder stays
+			onReadDir(t, func(_ int, dir string) ([]os.DirEntry, error) {
+				if !exists(filepath.Join(dir, "releases.lock")) { // the last of the shared files to go
+					return nil, broken
+				}
+				return os.ReadDir(dir)
+			})
+		}, "Problems above"},
+		{"a clone's file that is a link", func(t *testing.T, dir string, _ clones.Clone) {
+			linkOrSkip(t, filepath.Join(filepath.Dir(dir), "away.json"), filepath.Join(dir, "0123456789abcdef.json"))
+		}, "what the record still holds, above,"},
+	} {
+		for _, at := range []string{"a folder", "a link", "a folder whose sessions are a link"} {
+			t.Run(c.name+", in "+at, func(t *testing.T) {
+				setSharedWait(t, 20*time.Millisecond)
+				sb, _ := uninstallSandbox(t)
+				dir := defaultRecord(t, sb)
+				murmur := filepath.Dir(dir)
+				elsewhere := filepath.Join(sb.root, "elsewhere")
+				mustMakeDir(t, elsewhere)
+				del := "Once nothing in it is in use, delete the folder"
+				switch at {
+				case "a link":
+					mustMakeDir(t, filepath.Dir(murmur))
+					linkOrSkip(t, elsewhere, murmur)
+					del = "Delete what it points to once"
+				case "a folder whose sessions are a link":
+					mustMakeDir(t, murmur)
+					linkOrSkip(t, elsewhere, filepath.Join(murmur, "sessions"))
+					del = "Delete them, and what they point to, once"
+				}
+				e := clones.Clone{GitDir: filepath.Join(sb.root, "e", ".git")}
+				mustMakeDir(t, e.GitDir)
+				if err := clones.Add(dir, e); err != nil {
+					t.Fatal(err)
+				}
+				shareIn(t, dir)
+				c.do(t, dir, e)
+				r, _ := Uninstall(context.Background(), sb.Env, false)
+				s := r.String()
+				if says := strings.Contains(s, del); says != (c.see == "") {
+					t.Errorf("says %q: %v, want %v:\n%s", del, says, c.see == "", s)
+				}
+				if says := strings.Contains(s, mayHoldClones+c.see); c.see != "" && !says || c.see == "" && strings.Contains(s, mayHoldClones) {
+					t.Errorf("want it to say where to look: %q:\n%s", c.see, s)
+				}
+				if kept := strings.Contains(s, "Kept 1 clone on"); kept && !strings.Contains(s, "only if every one of them is gone for good") {
+					t.Errorf("the note on the clone kept:\n%s", s)
+				}
+			})
+		}
 	}
 }
