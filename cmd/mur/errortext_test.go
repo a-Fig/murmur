@@ -48,15 +48,21 @@ func newLoginRemote(t *testing.T, login string) loginRemote {
 // newRawSlashRemote is a URL whose password has a raw / in it, which no URL parser accepts: git
 // reads what comes before the / as a host and a port, fails on the port without connecting, and
 // prints the whole address. A made-up host stands in for the remote, as nothing is asked of it.
-func newRawSlashRemote() loginRemote {
-	return loginRemote{
-		url:   "http://FAKEUSER-raw1:FAKEPASS-raw2/FAKEPASS-raw3@git.example.invalid/x.git",
+func newRawSlashRemote(user string) loginRemote {
+	r := loginRemote{
+		url:   "http://" + user + ":FAKEPASS-raw2/FAKEPASS-raw3@git.example.invalid/x.git",
 		host:  "git.example.invalid",
 		plain: "FAKEPASS-raw2",
 		enc:   "FAKEPASS-raw3",
-		extra: []string{"FAKEUSER-raw1"},
 	}
+	if user != "" {
+		r.extra = []string{user}
+	}
+	return r
 }
+
+// rawSlashUsers are the user names the raw-/ tests try: one, and none.
+var rawSlashUsers = map[string]string{"user": "FAKEUSER-raw1", "empty user": ""}
 
 // newNewlineRemote is a URL whose username has a %0a (a newline) in it: git warns about it and
 // prints the address as typed.
@@ -246,49 +252,55 @@ func TestInitShowsNoLoginWhenThePushURLFails(t *testing.T) {
 // A password with a raw / in it, in the URL of the clone's remote: git prints the whole address
 // as typed, whichever of init's two forms runs. The test fails, not skips, where git hides it.
 func TestInitShowsNoRawSlashPasswordWhenTheRemoteFails(t *testing.T) {
-	for _, args := range [][]string{{"init"}, {"init", "--refs-only"}} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			b := newBox(t)
-			b.noPrompts()
-			r := newRawSlashRemote()
-			git(t, b.clone, "remote", "set-url", "origin", r.url)
-			b.requireGitShowsTheLogin(t, r)
-			out, code := b.run(b.clone, args...)
-			if code == 0 {
-				t.Fatalf("mur %s on a remote that can't be reached: exit 0\n%s", strings.Join(args, " "), out)
-			}
-			notShown(t, "mur "+strings.Join(args, " "), out, r)
-			if !strings.Contains(out, r.host) {
-				t.Errorf("the host %s is gone from what mur says:\n%s", r.host, out)
-			}
-		})
+	for name, user := range rawSlashUsers {
+		for _, args := range [][]string{{"init"}, {"init", "--refs-only"}} {
+			t.Run(name+"/"+strings.Join(args, " "), func(t *testing.T) {
+				b := newBox(t)
+				b.noPrompts()
+				r := newRawSlashRemote(user)
+				git(t, b.clone, "remote", "set-url", "origin", r.url)
+				b.requireGitShowsTheLogin(t, r)
+				out, code := b.run(b.clone, args...)
+				if code == 0 {
+					t.Fatalf("mur %s on a remote that can't be reached: exit 0\n%s", strings.Join(args, " "), out)
+				}
+				notShown(t, "mur "+strings.Join(args, " "), out, r)
+				if !strings.Contains(out, r.host) {
+					t.Errorf("the host %s is gone from what mur says:\n%s", r.host, out)
+				}
+			})
+		}
 	}
 }
 
 // join names the remote it was given, and one named by a URL with a raw / in its password
 // holds the password.
 func TestJoinShowsNoRawSlashPasswordInARemoteNamedByItsURL(t *testing.T) {
-	b := newBox(t)
-	b.noPrompts()
-	r := newRawSlashRemote()
-	git(t, b.clone, "config", "murmur.remote", r.url)
-	out, code := b.run(b.clone, "join")
-	if code == 0 {
-		t.Fatalf("join with no such remote: exit 0\n%s", out)
-	}
-	notShown(t, "mur join", out, r)
-	if !strings.Contains(out, "has no remote") || !strings.Contains(out, r.host) {
-		t.Errorf("join lost the reason or the host:\n%s", out)
-	}
+	for name, user := range rawSlashUsers {
+		t.Run(name, func(t *testing.T) {
+			b := newBox(t)
+			b.noPrompts()
+			r := newRawSlashRemote(user)
+			git(t, b.clone, "config", "murmur.remote", r.url)
+			out, code := b.run(b.clone, "join")
+			if code == 0 {
+				t.Fatalf("join with no such remote: exit 0\n%s", out)
+			}
+			notShown(t, "mur join", out, r)
+			if !strings.Contains(out, "has no remote") || !strings.Contains(out, r.host) {
+				t.Errorf("join lost the reason or the host:\n%s", out)
+			}
 
-	// With a remote of that name, git is asked about it and says the address as typed.
-	git(t, b.clone, "config", "remote."+r.url+".url", r.url)
-	b.requireGitShowsTheLogin(t, r)
-	out, code = b.run(b.clone, "join")
-	if code == 0 {
-		t.Fatalf("join with a remote that can't be reached: exit 0\n%s", out)
+			// With a remote of that name, git is asked about it and says the address as typed.
+			git(t, b.clone, "config", "remote."+r.url+".url", r.url)
+			b.requireGitShowsTheLogin(t, r)
+			out, code = b.run(b.clone, "join")
+			if code == 0 {
+				t.Fatalf("join with a remote that can't be reached: exit 0\n%s", out)
+			}
+			notShown(t, "mur join", out, r)
+		})
 	}
-	notShown(t, "mur join", out, r)
 }
 
 // A newline in a username, as %0a: git warns, and the warning has the address as typed.
@@ -348,9 +360,26 @@ printf 0000
 	if !strings.Contains(out, "refused the push to") || !strings.Contains(out, "git.example.invalid/o/r.git") {
 		t.Fatalf("init didn't print the refusal, or lost the address in it:\n%s", out)
 	}
-	for _, secret := range []string{"FAKEUSER-ref1", "FAKEPASS-ref2", "FAKEQUERY-ref3", "FAKEUSER-ref4", "FAKEPASS-ref5", "FAKEPASS-ref6"} {
+	secrets := []string{"FAKEUSER-ref1", "FAKEPASS-ref2", "FAKEQUERY-ref3", "FAKEUSER-ref4", "FAKEPASS-ref5", "FAKEPASS-ref6"}
+	for _, secret := range secrets {
 		if strings.Contains(out, secret) {
 			t.Errorf("the refusal shows %q:\n%s", secret, out)
+		}
+	}
+
+	// A second init finds the fallback branch already holding the section, and prints the refusal
+	// again by another path.
+	out, code = b.run(b.clone, "init")
+	if code != 0 {
+		t.Fatalf("the second mur init: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "refused the push to") || !strings.Contains(out, "already has the section") ||
+		!strings.Contains(out, "git.example.invalid/o/r.git") {
+		t.Fatalf("the second init didn't print the refusal and that the branch has the section:\n%s", out)
+	}
+	for _, secret := range secrets {
+		if strings.Contains(out, secret) {
+			t.Errorf("the second refusal shows %q:\n%s", secret, out)
 		}
 	}
 }

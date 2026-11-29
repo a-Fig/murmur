@@ -265,14 +265,16 @@ func TestALogIsEmptiedWhenItsCopyFails(t *testing.T) {
 	}
 }
 
-// A password with a raw /, ? or # makes git read the start of it as a port and print the whole URL,
-// so the part up to the last @ goes (rawSlash). A real port, a path with an @, an IPv6 host and a
-// file URL stay as they are.
+// A password with a raw / makes git read the start of it as a port and print the whole URL; with a
+// raw ? or #, Murmur's own join message was what showed it. The part up to the last @ goes
+// (rawSlash), whether or not there is a user name. A real port, a path with an @, an IPv6 host and
+// a file URL stay as they are. Only the pattern was checked for #; git hides the login there.
 func TestRedactRawSlashInAPassword(t *testing.T) {
 	for in, want := range map[string]string{
 		"fatal: unable to access 'http://u.invalid:FAKEAAA/FAKEBBB@host.invalid/x.git': bad port": "fatal: unable to access 'http://host.invalid/x.git': bad port",
 		"https://u:FAKEAAA?FAKEBBB@host/x.git":                                                    "https://host/x.git",
 		"https://u:FAKEAAA#FAKEBBB@host/x.git":                                                    "https://host/x.git",
+		"https://:FAKEAAA/FAKEBBB@host/x.git":                                                     "https://host/x.git",
 		"HTTP://u:FAKEAAA/FAKEBBB@host/x.git":                                                     "HTTP://host/x.git",
 		"a http://u:FAKEAAA/FAKEBBB@h1/x and https://v:FAKECCC/FAKEDDD@h2/y end":                  "a http://h1/x and https://h2/y end",
 		"a http://u:FAKEAAA/FAKEBBB@h1/x and https://tok@h2/y and ssh://git@h3:org/r@v1 end":      "a http://h1/x and https://h2/y and ssh://h3:org/r@v1 end",
