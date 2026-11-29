@@ -65,18 +65,19 @@ func TestOpenCodeShapeMoveKeepsTheServerOff(t *testing.T) {
 		gone                  []string
 	}{
 		{"1 to 2", "opencode v2.2.0", `{"mcp": {"murmur": {"type": "local", "command": ["/old/mur"], "enabled": false, "environment": {"A": "b"}, "cwd": "/w", "timeout": 9000}}}`,
-			v2, map[string]string{"disabled": "true", "environment": `{"A":"b"}`, "cwd": `"/w"`, "codemode": "false"}, []string{"timeout", "enabled"}},
+			v2, map[string]string{"disabled": "true", "environment": `{"A":"b"}`, "cwd": `"/w"`, "codemode": "false", "timeout": `{"catalog":9000,"execution":9000}`}, []string{"enabled"}},
 		{"2 to 1", "1.19.5", `{"mcp": {"servers": {"murmur": {"type": "local", "command": ["/old/mur"], "disabled": true, "environment": {"A": "b"}, "pool": true}}}}`,
 			v1, map[string]string{"enabled": "false", "environment": `{"A":"b"}`}, []string{"pool", "disabled", "codemode"}},
 		{"2 to 1, version unknown", "", `{"mcp": {"servers": {"murmur": {"type": "local", "command": ["/old/mur"], "disabled": true}}}}`,
 			v1, map[string]string{"enabled": "false"}, nil},
 		{"1 to 2, on", "opencode v2.2.0", `{"mcp": {"murmur": {"type": "local", "command": ["/old/mur"], "enabled": true}}}`,
 			v2, map[string]string{"disabled": "false"}, nil},
-		// Both shapes: the one join writes says; where it doesn't, the other's does.
+		// Both shapes: OpenCode 2 takes the version 2 entry, and ignores a version 1 entry with no
+		// type (#1401's re-check); the version 2 entry stays as it was.
 		{"both, new says", "opencode v2.2.0", `{"mcp": {"murmur": {"enabled": false}, "servers": {"murmur": {"type": "local", "command": ["/old/mur"], "disabled": false}}}}`,
 			v2, map[string]string{"disabled": "false"}, nil},
 		{"both, old says", "opencode v2.2.0", `{"mcp": {"murmur": {"enabled": false}, "servers": {"murmur": {"type": "local", "command": ["/old/mur"]}}}}`,
-			v2, map[string]string{"disabled": "true"}, nil},
+			v2, map[string]string{"disabled": ""}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sb := newSandbox(t, false)
@@ -107,64 +108,4 @@ func TestOpenCodeShapeMoveKeepsTheServerOff(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Finding 3: with both opencode.json and opencode.jsonc, a server turned off in either stays off
-// once OpenCode merges them. OpenCode reads the .jsonc last, so it wins where it says; the entry in
-// opencode.json is still made join's whole, and the off goes in the .jsonc.
-func TestOpenCodeBothFilesKeepTheServerOff(t *testing.T) {
-	v1, v2 := []string{"mcp", "murmur"}, []string{"mcp", "servers", "murmur"}
-	const v2Off = `{"mcp": {"servers": {"murmur": {"type": "local", "command": ["/old/mur"], "disabled": true}}}}`
-	const v1Off = `{"mcp": {"murmur": {"type": "local", "command": ["/old/mur"], "enabled": false}}}`
-	for _, c := range []struct {
-		name, version, json, jsonc string
-		server                     []string
-		off                        bool
-	}{
-		{"2, .jsonc has none", "opencode v2.2.0", v2Off, "{\n  // mine\n}\n", v2, true},
-		{"2, .jsonc's doesn't say", "opencode v2.2.0", v2Off, `{"mcp": {"servers": {"murmur": {"type": "local", "command": ["/old/mur"], "cwd": "/w"}}}}`, v2, true},
-		{"2, .jsonc says on", "opencode v2.2.0", v2Off, `{"mcp": {"servers": {"murmur": {"type": "local", "command": ["/old/mur"], "disabled": false}}}}`, v2, false},
-		{"1, .jsonc has none", "1.19.5", v1Off, "{\n  // mine\n}\n", v1, true},
-		{"1, .jsonc's doesn't say", "1.19.5", v1Off, `{"mcp": {"murmur": {"type": "local", "command": ["/old/mur"], "cwd": "/w"}}}`, v1, true},
-		{"1, the .json's in 2's shape", "1.19.5", v2Off, "{}\n", v1, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			sb := newSandbox(t, false)
-			withAgents(sb)
-			withOpenCode(t, sb, c.version)
-			jsonPath, jsoncPath := filepath.Join(sb.OpenCodeDir, "opencode.json"), filepath.Join(sb.OpenCodeDir, "opencode.jsonc")
-			write(t, jsonPath, c.json)
-			write(t, jsoncPath, c.jsonc)
-			if _, _, err := sb.registerOpenCodeAt(context.Background(), openCodeHome(sb)); err != nil {
-				t.Fatal(err)
-			}
-			if got := mergedOpenCodeOff(t, read(t, jsonPath), read(t, jsoncPath), c.server); got != c.off {
-				t.Errorf("after OpenCode merges the files the server is off=%v, want %v\n.json:\n%s\n.jsonc:\n%s",
-					got, c.off, read(t, jsonPath), read(t, jsoncPath))
-			}
-			// opencode.json's entry is still join's whole, with no off of its own (#136's review).
-			if v := value(t, read(t, jsonPath), c.server...); strings.Contains(v, "/old/mur") || strings.Contains(v, `"disabled":true`) {
-				t.Errorf("opencode.json keeps the stale entry: %s", v)
-			}
-		})
-	}
-}
-
-// mergedOpenCodeOff is whether the server is off once OpenCode merges opencode.json and then
-// opencode.jsonc over it: version 1 merges the two entries key by key (remeda's mergeDeep), and
-// version 2 takes the .jsonc's entry whole where it has one (opencode.ai/docs/mcp-servers). Either
-// way a key the .jsonc's entry has wins.
-func mergedOpenCodeOff(t *testing.T, json, jsonc string, server []string) bool {
-	t.Helper()
-	key, offWhen := "enabled", "false"
-	if len(server) == 3 {
-		key, offWhen = "disabled", "true"
-	}
-	if v := value(t, jsonc, append(slices.Clone(server), key)...); v != "" {
-		return v == offWhen
-	}
-	if len(server) == 3 && value(t, jsonc, server...) != "" {
-		return false // version 2: the .jsonc's entry, whole, doesn't say, so the server is on
-	}
-	return value(t, json, append(slices.Clone(server), key)...) == offWhen
 }

@@ -9,9 +9,10 @@ import (
 
 // Tests for what Codex's review of #136 found (2026-11-01).
 
-// With both opencode.json and opencode.jsonc, the .jsonc, which OpenCode reads last, gets the
-// server and the rule, and an entry in the .json is made the same, so that its keys can't override
-// join's when OpenCode merges the two.
+// With both opencode.json and opencode.jsonc, the .jsonc, which OpenCode reads last, gets the rule.
+// #136 had it get the server too, and made the .json's entry join's whole, so that its keys couldn't
+// override join's new one. Since #1401's re-check, join adds no entry where there is one: the
+// .json's is updated where it is, and keeps what it says, "disabled" included, the user's.
 func TestRegisterOpenCodeWithBothFiles(t *testing.T) {
 	sb := newSandbox(t, false)
 	withAgents(sb)
@@ -23,11 +24,11 @@ func TestRegisterOpenCodeWithBothFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	jsonc := read(t, jsoncPath)
-	if !strings.Contains(jsonc, "// mine") || !strings.Contains(jsonc, `"codemode": false`) || !strings.Contains(jsonc, `"murmur_*"`) {
+	if !strings.Contains(jsonc, "// mine") || strings.Contains(jsonc, "codemode") || !strings.Contains(jsonc, `"murmur_*"`) {
 		t.Errorf("opencode.jsonc:\n%s", jsonc)
 	}
-	if got := read(t, jsonPath); strings.Contains(got, "disabled") || strings.Contains(got, "/old/mur") {
-		t.Errorf("opencode.json keeps the stale entry:\n%s", got)
+	if got := read(t, jsonPath); !strings.Contains(got, `"disabled": true`) || strings.Contains(got, "/old/mur") {
+		t.Errorf("opencode.json's entry:\n%s", got)
 	}
 	// Leaving says to take it out of both.
 	if r := openCodeRemoval(sb.Env, sb.defaultHome(agents[agentIndex("opencode")])); !strings.Contains(r, jsonPath) || !strings.Contains(r, jsoncPath) {

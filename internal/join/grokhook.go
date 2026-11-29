@@ -71,18 +71,18 @@ func isGrokHookFile(b []byte) bool {
 }
 
 // isWrittenHookCommand says cmd is `<path> hook <agent>` in one of the forms agentHookCommand writes,
-// on any system: single-quoted for sh, a bare Windows path, or PowerShell's call operator with the
-// path single-quoted. The path must be absolute, as os.Executable gives join, and name Murmur's
-// binary (isMurBinary), so a wrapper script or a relative `mur` someone put there is theirs. A
-// binary renamed (mur-dev) isn't recognized either, and another program called mur at an absolute
-// path is.
+// on any system, each with the path it writes there: single-quoted for sh, an absolute Unix path
+// (os.Executable's, from /); and for Windows, a bare path or PowerShell's call operator with the
+// path single-quoted, an absolute Windows path with backslashes (C:\…, \\server\…). The path's file
+// name must be Murmur's binary (isMurBinary), so a wrapper script or a relative `mur` someone put
+// there is theirs. A binary renamed (mur-dev) isn't recognized either, and another program called
+// mur at such a path is.
 func isWrittenHookCommand(cmd, agent string) bool {
 	path, ok := strings.CutSuffix(cmd, " hook "+agent)
 	if !ok || path == "" {
 		return false
 	}
-	switch ps, isPS := strings.CutPrefix(path, "& "); {
-	case isPS:
+	if ps, isPS := strings.CutPrefix(path, "& "); isPS {
 		inner, ok := singleQuoted(ps)
 		// A ' in the path is doubled; the curly quotes are doubled since 89d8fc31, and were left
 		// before it.
@@ -90,27 +90,29 @@ func isWrittenHookCommand(cmd, agent string) bool {
 			return false
 		}
 		path = strings.ReplaceAll(inner, "''", "'")
-	default:
-		if inner, ok := singleQuoted(path); ok {
-			if strings.Contains(strings.ReplaceAll(inner, `'\''`, ""), "'") {
-				return false
-			}
-			path = strings.ReplaceAll(inner, `'\''`, "'")
-		} else if !bareSafe(path) {
+		return isWindowsAbs(path) && isMurBinary(path)
+	}
+	if inner, ok := singleQuoted(path); ok {
+		if strings.Contains(strings.ReplaceAll(inner, `'\''`, ""), "'") {
 			return false
 		}
+		path = strings.ReplaceAll(inner, `'\''`, "'")
+		return strings.HasPrefix(path, "/") && isMurBinary(path)
 	}
-	return isAbsAnyOS(path) && isMurBinary(path)
+	return bareSafe(path) && isWindowsAbs(path) && isMurBinary(path)
 }
 
-// isAbsAnyOS says p is an absolute path on Unix (/…) or Windows (C:\…, C:/…, \\server\…), whatever
-// system join runs on: a file written on one may be read on another.
-func isAbsAnyOS(p string) bool {
-	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+// isWindowsAbs says p is an absolute Windows path written with backslashes, as os.Executable gives
+// one there: C:\… or \\server\…, whatever system join runs on, since a file written on one may be
+// read on another.
+func isWindowsAbs(p string) bool {
+	if strings.Contains(p, "/") {
+		return false
+	}
+	if strings.HasPrefix(p, `\\`) {
 		return true
 	}
-	return len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') &&
-		(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
+	return len(p) >= 3 && p[1] == ':' && p[2] == '\\' && (p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
 }
 
 // singleQuoted is s without the ' at each end, and false where s doesn't have one at each.

@@ -104,9 +104,7 @@ type entryField struct {
 type entrySpec struct {
 	path  []string         // where the entry is
 	whole *jsonedit.Object // a new entry
-	// owned are set on every join; defaults only where they are missing (OpenCode's "enabled",
-	// which a user turning the server off sets to false).
-	owned, defaults []entryField
+	owned []entryField     // set on every join
 	// drop are the fields that can't stand beside one join sets, taken out: Muse's "required"
 	// beside "mode" loses every server.
 	drop      []string
@@ -115,7 +113,7 @@ type entrySpec struct {
 }
 
 // mergeServerEntry is mergeMCPServer for an agent whose entry has another shape. A new entry is s's
-// whole; on one that is there, join sets the owned fields and the missing defaults, takes out the
+// whole; on one that is there, join sets the owned fields, takes out the
 // fields s drops, and keeps every other field. An owned field inside an object that is null (an
 // "env": null) is set as if the object were missing. An entry that isn't an object, a null one
 // included, is an error, as for Cursor and Kiro; a remote one is s's errRemote. Both are found
@@ -143,7 +141,7 @@ func mergeServerEntry(text string, s entrySpec) (out string, changed, added bool
 		changed = changed || did
 		return err
 	}
-	for i, f := range append(slices.Clone(s.owned), s.defaults...) {
+	for _, f := range s.owned {
 		at := append(slices.Clone(s.path), f.path...)
 		if len(f.path) > 1 {
 			if v, there := obj[f.path[0]]; there && v == nil {
@@ -151,13 +149,6 @@ func mergeServerEntry(text string, s entrySpec) (out string, changed, added bool
 					return "", false, false, err
 				}
 				obj[f.path[0]] = map[string]any{}
-			}
-		}
-		if i >= len(s.owned) {
-			if _, there, err := jsonedit.GetIn(out, at); err != nil {
-				return "", false, false, err
-			} else if there {
-				continue
 			}
 		}
 		if err := set(at, f.val); err != nil {
