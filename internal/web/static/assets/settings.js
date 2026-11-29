@@ -626,6 +626,14 @@ function ownerCloneRow() {
   );
 }
 
+// What each tab holds, for its hover hint (#1353): whose settings, and which repos they cover.
+// Without an All repos tab, Appearance and About sit on This device, and they cover every repo.
+function tabHint(id) {
+  if (id === "all") return "Your settings for every repo on this device, and repos you join later.";
+  if (id === "repo") return "Settings for everyone in this repo. Only the mesh owner can change them.";
+  return "Your settings for this repo, on this device." + (ui.allRepos === false ? " Appearance and About are for every repo." : "");
+}
+
 function settingsTabs(tabs, tab) {
   const choose = (id) => {
     ui.settingsTab = id;
@@ -644,6 +652,8 @@ function settingsTabs(tabs, tab) {
         role: "tab",
         "aria-selected": tab === id ? "true" : "false",
         "aria-controls": "settings-panel",
+        "data-tip": tabHint(id),
+        "aria-description": tabHint(id), // the tip's aria-describedby takes over while it shows, so it is read once
         tabindex: tab === id ? 0 : -1,
         onclick: () => choose(id),
         onkeydown: (event) => {
@@ -953,7 +963,7 @@ function settingsScope(tab) {
   return h(
     "p",
     { class: "settings-scope" },
-    "For ",
+    tab === "repo" ? "Settings for everyone in " : "Your settings for ",
     h("strong", null, repoLabel()),
     showDevice && self ? [" on ", h("span", { class: "dev-swatch " + deviceColor(self), "aria-hidden": "true" }), h("strong", null, self.nick || host(self.id))] : null,
   );
