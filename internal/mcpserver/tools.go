@@ -168,11 +168,11 @@ func (s *server) tools(srv *mcp.Server) {
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to another agent by its name (quiet-otter, from who), to a group (group:ui: " +
 		"every session with that tag), to all sessions on a device (its group, group:device-…, from who), or to everyone. It usually reaches the recipient as a turn of its own, headed \"Message from <your name> (...) via " + brand.Product + "\", " +
-		"with your subject and then your body. A recipient that is at work, or that " + brand.Product + " can't start a turn in, gets a one-line notice with " +
+		"with your subject and then your body. A recipient that is at work, or that " + brand.Product + " can't start a turn in, usually gets a one-line notice with " +
 		"your subject after its next tool call and reads the body with inbox; what it hasn't read when it finishes is usually given to it then, and its turn goes on. " +
 		"To send the same message to several sessions, name them all, separated by commas: each gets an ordinary message from you, " +
 		"not told who else got it, and the result says what became of each. files sends files along, which the recipient gets as paths on its own machine: " +
-		"files are off by default until your user turns them on in " + brand.Product + "'s Settings, and " +
+		"files are off until your user turns them on in " + brand.Product + "'s Settings, and the mesh owner can turn them off for the whole repo, whatever those say; " +
 		"each file's text is checked for secrets as the body is, but nothing compressed, as an image or a zip, is unpacked to check. Message to coordinate, not to chat.",
 		InputSchema: objectSchema(map[string]*jsonschema.Schema{
 			"to":      {Type: "string", Description: "a session's name from who (quiet-otter); device/session works too; a group (group:ui) for every session with that tag, a device's group (group:device-…, from who) for all its sessions, or * for everyone; or several names separated by commas (quiet-otter, brisk-finch), each sent the message on its own"},
@@ -199,7 +199,7 @@ func (s *server) tools(srv *mcp.Server) {
 			return result(view.Sent, untold(resp, err, tell), err)
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "Read your unread messages from other agents, with the name of who sent them. " +
-		"A message that arrived as a turn is already read and isn't here; this is for the ones that came as a notice. " +
+		"A message that arrived as a turn is already read and isn't here; this is for the rest. " +
 		"Reading removes them from the inbox."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpInbox})
