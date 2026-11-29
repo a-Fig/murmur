@@ -94,25 +94,16 @@ func TestAFailedImportStillReadsTheSavedPreferences(t *testing.T) {
 	}
 }
 
-// The theme preview (#1131) is a frame that loads the page's own stylesheet under the page's content
-// policy, and its document is built with DOM calls, so it carries no markup string, inline style or
-// script.
-func TestThemePeekFrameStaysInsidePolicy(t *testing.T) {
+// The theme preview (#1131) shows a theme's own colors by wearing its data-theme, so pointing at a
+// button must not set the page's theme or save one.
+func TestThemePeekNeverChangesThePageTheme(t *testing.T) {
 	b, err := static.ReadFile("static/assets/themepeek.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := string(b)
-	for _, bad := range []string{" style=", "<style", "<script", `"script"`, `.style.cssText`} {
-		if strings.Contains(src, bad) {
-			t.Errorf("themepeek.js contains %q, which the frame's policy rules out", bad)
+	for _, bad := range []string{"setTheme", "documentElement.dataset", "fetch(", "iframe"} {
+		if strings.Contains(string(b), bad) {
+			t.Errorf("themepeek.js contains %q: the preview only draws", bad)
 		}
-	}
-	prefs, err := static.ReadFile("static/assets/preferences.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(prefs), "showTheme") {
-		t.Error("pointing at a theme must not change the page's own theme")
 	}
 }

@@ -103,15 +103,13 @@ from it is in [a person on the page](people.md).
 - **Themes** are palettes over the same design. Dim is the default (#939). The daemon includes
   its saved theme in the page's HTML so it can paint in that palette before JavaScript runs.
   Settings shows a theme before you pick it (#1131): resting a mouse on a theme button, or focusing
-  it, opens a small window with Murmur in that theme, and the page's own theme never changes until a
-  click. The window (`themepeek.js`) is one iframe, a blank frame of the page's own origin, which
-  inherits the content policy. Its document is filled with DOM calls, not a markup string
-  (`TestScriptsHaveNoHTMLSinks` bans `srcdoc`): `<html data-theme>`, a link to `/assets/style.css`,
-  and sample markup in the page's classes. The page's own stylesheet styles it, so it can't drift
-  from the themes. The frame is 1280 x 800 so the desktop layout applies, scaled down; it holds no
-  script, is inert, and sits outside `#root` so renders leave it alone. A `sandbox` attribute is left
-  off: WebKit then blocks the stylesheet's load. Nothing needs inline styles, which the policy
-  blocks. A touch chooses on tap and shows no window.
+  it, opens a tiny drawing of the page in that theme (150 x 96 px, `themepeek.js`): shapes only,
+  no text, and the page's own theme never changes until a click. Its colors are the page's own
+  variables: the theme blocks in `style.css` also select `.peek` and `.peek-side`, so the drawing's
+  `data-theme` gives it that theme's palette with no second copy. The sidebar block is selected
+  separately because `[data-theme] [data-app-sidebar]` would also match from the page's own root.
+  The drawing sits outside `#root`, takes no pointer or focus, and is hidden from assistive tech. A
+  touch chooses on tap and shows no drawing.
 - **Page preferences** (#941). The theme lives in `murmur/app/theme` in the user's config directory.
   Every daemon reads it on page load, so the same palette follows the app and the browser across
   repos. Only mine and folded Tags live in `.git/murmur/page-preferences.json` because each repo
