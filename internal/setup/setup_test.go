@@ -206,6 +206,32 @@ func TestInitKeepsCRLF(t *testing.T) {
 	}
 }
 
+// A file's line ending decides the section's and the blank line before it, whatever the file ends in.
+func TestInitSeparatesTheSectionInTheFilesLineEnding(t *testing.T) {
+	crlf := strings.ReplaceAll(section, "\n", "\r\n")
+	for _, c := range []struct{ name, old, want string }{
+		{"CRLF, no final newline", "mine\r\nmore", "mine\r\nmore\r\n\r\n" + crlf},
+		{"CRLF, one newline", "mine\r\n", "mine\r\n\r\n" + crlf},
+		{"CRLF, two newlines", "mine\r\n\r\n", "mine\r\n\r\n" + crlf},
+		{"LF, no final newline", "mine\nmore", "mine\nmore\n\n" + section},
+		{"LF, one newline", "mine\n", "mine\n\n" + section},
+		{"LF, two newlines", "mine\n\n", "mine\n\n" + section},
+		{"mixed, CRLF first, ends in LF", "a\r\nb\n", "a\r\nb\n\r\n" + crlf},
+		{"empty file", "", section},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t, map[string]string{"AGENTS.md": c.old})
+			initRepo(t, dir)
+			if got := read(t, dir, "AGENTS.md"); got != c.want {
+				t.Errorf("got %q\nwant %q", got, c.want)
+			}
+			if changed := initRepo(t, dir); len(changed) != 0 {
+				t.Errorf("a second init changed %q", changed)
+			}
+		})
+	}
+}
+
 // A section whose end marker was deleted by hand is left as it is.
 func TestInitLeavesABrokenSection(t *testing.T) {
 	old := markStart + "\nhand-edited, no end marker\n"
