@@ -314,14 +314,16 @@ func yamlListHas(text, list, name string) (bool, error) {
 // aren't there. changed is false where name is there already. A plugins that holds a list, not the
 // mapping Hermes documents, is refused (#1363): findKey passes over list items, so an enabled added
 // there would sit beside them, which isn't YAML, and Hermes couldn't load the file at all. Only join
-// checks this here; uninstall finds no enabled there and leaves the file as it is.
+// checks this here; uninstall finds no enabled there and leaves the file as it is. The check looks
+// past the block's end, as findKey ends the block at a bare - at the key's own indent, and in YAML
+// an item can't come next unless it is the block's.
 func addYAMLPlugin(text, name string) (out string, changed bool, err error) {
 	y := splitYAML(text)
 	plugins, pluginsEnd, hasPlugins, l, hasList, err := pluginsList(y, "enabled")
 	if err != nil {
 		return text, false, err
 	}
-	if hasPlugins && holdsList(y, plugins, pluginsEnd) {
+	if hasPlugins && holdsList(y, plugins, len(y.lines)) {
 		return text, false, yamlFormErr("plugins, on line %d, holds a list", plugins.line+1)
 	}
 	for _, it := range l.items {

@@ -94,6 +94,10 @@ func TestAddYAMLPluginRefusesFormsItCantRead(t *testing.T) {
 		"plugins a list":                 "model: x\nplugins:\n  - foo\n  - bar\nother: 1\n",
 		"plugins a list at its indent":   "model: x\nplugins:\n- foo\n- bar\nother: 1\n",
 		"plugins a list after a comment": "plugins:\n  # mine\n  -\n    foo\n",
+		// findKey ends the block at a bare - in column 0, so these items come after it.
+		"a bare dash at its indent":          "model: x\nplugins:\n-\n  name: foo\n  path: /x\nother: 1\n",
+		"a bare dash, then a value":          "plugins:\n-\n  foo\n",
+		"a bare dash after a blank, in CRLF": "plugins:\r\n\r\n# mine\r\n-\r\n  foo\r\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, changed, err := addYAMLPlugin(in, "murmur")
@@ -281,6 +285,7 @@ func TestHermesLeavesWhatIsntJoinsToMake(t *testing.T) {
 		{"someone else's", "", "def register(ctx): pass\n", "isn't the one join writes"},
 		{"plugins a list", "model: x\nplugins:\n  - foo\n  - bar\nother: 1\n", "", "plugins, on line 2, holds a list"},
 		{"plugins a list at its indent", "plugins:\n- foo\n", "", "plugins, on line 1, holds a list"},
+		{"plugins a list of bare dashes", "plugins:\n-\n  name: foo\n  path: /x\n", "", "plugins, on line 1, holds a list"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sb := hermesSandbox(t)
