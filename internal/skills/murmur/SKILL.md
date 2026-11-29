@@ -57,8 +57,8 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 - One complete message beats a back-and-forth.
 - Not for thanks, progress chatter, or secrets. Teammates' devices can read statuses and, in Team
   mode (the default), messages. In Private mode, only the sender's and recipients' devices can read
-  a message. In Off, anyone who can read the repo can read both. They stay in the repo's history
-  for good.
+  a message. In Off, anyone who can read the repo can read both. In every mode, both stay in the
+  repo's history for good.
 
 For waiting on replies, handoffs, settling an interface with another agent, broadcasts and quiet
 sessions, load the `murmur-pro` skill.

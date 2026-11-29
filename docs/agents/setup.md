@@ -94,7 +94,7 @@ Tell your user what it printed:
 - "Already set up on <remote>'s <branch>; nothing pushed", or "already has the section": the default
   branch has it. Go on to step 4.
 
-Each of these may add "Made <ref> on <remote>" for each ref it made. If it says instead that the
+Any of these may add a "Made <ref> on <remote>" line per ref made. If it says instead that the
 remote has no branch yet, the refs are there and the repo can be joined, but the section has
 nowhere to go: tell your user, and go on to step 4.
 
