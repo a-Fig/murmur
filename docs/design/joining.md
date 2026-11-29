@@ -175,6 +175,55 @@ reads the record of this machine's clones (`internal/clones`).
   rerun finds it (Sol's reviews, 2026-11-10). Murmur's folder in the user's config directory goes
   last, unless a running MCP server still needs its record there; it also held `id`, the random user
   ID 0.2.3's check-ins sent, which nothing reads since #199 (#430).
+- **What the clones share goes with the last of them** (#1347, 2026-11-28): the settings for all
+  repos (`all-repos.json`) and the record of update checks (`releases.json`), each with its lock and
+  half-written files. For one set and then the other, uninstall takes the lock, counts the clones
+  again, since one may have joined meanwhile, and deletes the files, the lock's last. Each count
+  lists the folder twice, as one listing can miss a file renamed while it is made. A clone's file
+  still being written counts if it is dated within a minute of now, so one can still be deleted if
+  the clock jumps or the join pauses for longer. If the lock is in use for 2 seconds or a file can't
+  be deleted, uninstall leaves what is left and says so. That doesn't fail it, and another run
+  finishes once it safely can. Links, folders and files it doesn't know stay, and no run removes
+  them. That includes the record's own folder if it is a link, and a link or folder in a lock's
+  place, with the files it is the lock of. If `all-repos.json` is left, a clone joined after a
+  reinstall takes its settings, which can include the file switches. Joining takes neither lock, so
+  a clone that joins after the last count joins without the settings, and if the folder goes as it
+  joins, its record may not be written until its daemon next starts.
+- **Uninstall looks for a clone's consent before it deletes the file of a clone it left** (#1347),
+  in case the clone rejoined, and again after, when it puts the file back if the clone joined in
+  between. It knows the clone from leaving it. Until the review of 1a0c3576 it read the record again
+  instead, and deleted the file of a joined clone that reading missed. A consent it can't look for
+  counts as there, and is a problem, as is a file it can't put back. Either keeps what the clones
+  share. After the second, `mur join --leave` in that clone comes before another uninstall, which
+  wouldn't find the clone, and could delete what the clones share while it is still joined. A crash
+  between the two looks still loses the file, a clone that leaves at that moment can stay on the
+  record, and an uninstall that counts the clones between them can delete what they share, even one
+  that saw this clone's consent or put its file back before. So can a single uninstall that saw the
+  consent and kept the file, if a leave that began before the clone rejoined then deletes that file,
+  which leaves the clone joined and off the record (#1350, #1357). In a case-sensitive folder on
+  Windows, clones whose paths differ only in case share an ID, so the look may be in the other's git
+  directory (not tested). This covers only that deletion. A joined clone can still lose its record
+  elsewhere in an uninstall or a leave (#1350).
+- **A record whose folder is a link to one that isn't there is a problem**, not a record that has
+  gone (#1347). Uninstall says to bring the folder back, or to delete the link if the folder is gone
+  for good. If it is Murmur's own folder that is such a link, the record still counts as gone
+  (#1352).
+- **While a clone may still be on the record, nothing in the report says to delete what holds it**
+  (#1347), unless the clones are gone for good: not the record, Murmur's folder, or what that folder
+  or its `sessions` links to. Deleting it could hide joined clones from every later uninstall. That
+  is so when a clone is kept, the record couldn't be read or cleaned up, or a file in it named as a
+  clone's is a link. The report points to where it says more instead. A clone that joins after the
+  last listing isn't covered: the report can still say to delete the folder. Nor does this keep what
+  the clones share: the counts skip a clone's file that is a link, which Murmur doesn't make, so
+  those files can still be deleted while it is there (#1356).
+- On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
+  after, while another daemon locks the file made in its place. Both would write, and one save of
+  the settings could be lost. So the updater, a save of the settings and uninstall each check that
+  the file they locked is the one at its path (`proc.Held.StillAt`). A daemon built between #1315
+  and #1347 doesn't check. Windows doesn't delete a file that is open the way Go opens it, so
+  there uninstall closes the lock's file before deleting it.
+- A daemon can still be running after uninstall. Its updater doesn't make the folder again. A save
+  of the settings for all repos does, because a first save may have to.
 - It leaves each repo's committed section, each clone's `.git/murmur` and bus refs, and the binary,
   which Windows can't delete while it runs, so it prints the command that does. A clone that joined
   before the record existed and whose daemon hasn't started since isn't on the record; its server
