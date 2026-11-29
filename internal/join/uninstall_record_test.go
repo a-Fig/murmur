@@ -224,8 +224,14 @@ func TestUninstallListsTheRecordTwice(t *testing.T) {
 				return list(c.next)
 			}
 			t.Cleanup(func() { readDir = os.ReadDir })
+			// One count on its own: in an uninstall, another could find a clone that this one missed.
+			fails := c.first == "fails" || c.next == "fails"
+			if n, err := countClones(dir); fails && !errors.Is(err, broken) || !fails && (n != 1 || err != nil) {
+				t.Errorf("one count: %d, %v; want 1, or the listing's error if one fails", n, err)
+			}
+			calls = 0
 			r, err := removeRecord(dir, nil)
-			if c.first == "fails" || c.next == "fails" {
+			if fails {
 				if !errors.Is(err, broken) || r.kept != 0 {
 					t.Errorf("%+v, %v; want the listing's error", r, err)
 				}
