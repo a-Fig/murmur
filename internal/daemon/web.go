@@ -671,12 +671,18 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 	}
 	away := d.settings.Away
 	d.settings = next
+	// With mu held from the switch going on until what it kept is sent for. Else a message that came
+	// between could be queued as if its files had been fetched, or an inbox read could take one out
+	// before its files were sent for (Opus review).
+	d.mu.Lock()
 	agents, page := d.applyFiles(next)
 	if page && next.ReceiveFiles {
-		d.mu.Lock()
 		clear(d.fileMiss) // a fetch the switch's going off ended isn't one to wait out
-		d.mu.Unlock()
 	}
+	if agents && d.agentRecv.on.Load() {
+		d.fetchKeptLocked()
+	}
+	d.mu.Unlock()
 	if agents || page {
 		d.kickPresence() // teammates' senders, who and lookup say whether this device takes files
 	}
