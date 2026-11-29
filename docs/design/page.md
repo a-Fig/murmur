@@ -106,6 +106,14 @@ from it is in [a person on the page](people.md).
   conversations, tags, hide). Like the card it reads only presence, messages and Recent's feed.
 - **Themes** are palettes over the same design. Dim is the default (#939). The daemon includes
   its saved theme in the page's HTML so it can paint in that palette before JavaScript runs.
+  Settings shows a theme before you pick it (#1131): resting a mouse on a theme button, or focusing
+  it, opens a tiny drawing of the page in that theme (150 x 96 px, `themepeek.js`): shapes only,
+  no text, and the page's own theme never changes until a click. Its colors are the page's own
+  variables: the theme blocks in `style.css` also select `.peek` and `.peek-side`, so the drawing's
+  `data-theme` gives it that theme's palette with no second copy. The sidebar block is selected
+  separately because `[data-theme] [data-app-sidebar]` would also match from the page's own root.
+  The drawing sits outside `#root`, takes no pointer or focus, and is hidden from assistive tech. A
+  touch chooses on tap and shows no drawing.
 - **Page preferences** (#941). The theme lives in `murmur/app/theme` in the user's config directory.
   Every daemon reads it on page load, so the same palette follows the app and the browser across
   repos. Only mine and folded Tags live in `.git/murmur/page-preferences.json` because each repo
