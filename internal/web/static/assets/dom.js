@@ -1,7 +1,12 @@
 // Building elements and formatting what they show. h makes elements from tags, attributes and text
 // only, so nothing from the bus can become markup.
 
-export { h, when, ago, stamp, agoEl, tick, plural, root, held };
+export { h, when, ago, stamp, agoEl, tick, plural, root, held, committing };
+
+// True for the Enter that only accepts an input method's suggestion (Japanese, Chinese, Korean...).
+// WebKit, Safari and the desktop app's window among them, ends the composition before it sends that
+// keydown, so isComposing is already false there; only keyCode 229 marks it.
+const committing = (e) => e.isComposing || e.keyCode === 229;
 
 // DOM.
 
