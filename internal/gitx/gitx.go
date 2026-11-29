@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/a-Fig/murmur/internal/brand"
+	"github.com/a-Fig/murmur/internal/logfile"
 	"github.com/a-Fig/murmur/internal/proc"
 	"github.com/a-Fig/murmur/internal/termtext"
 )
@@ -46,7 +47,9 @@ type Git struct {
 
 // Error is a failed git command, with what it printed to stderr. Error() gives that text cleaned
 // for a terminal (termtext): a remote chooses its "remote:" lines, and the message reaches people's
-// terminals (#1332). Stderr keeps it as git printed it, for code that reads it.
+// terminals (#1332). It also takes the user and password out of any URL in the text (logfile.Redact),
+// since git prints a remote's URL in some of its messages as it was typed. Stderr and Args keep
+// what git printed and ran, for code that reads them.
 type Error struct {
 	Args   []string
 	Stderr string
@@ -58,7 +61,9 @@ func (e *Error) Error() string {
 	if msg == "" {
 		msg = e.Err.Error()
 	}
-	return fmt.Sprintf("git %s: %s", strings.Join(e.Args, " "), msg)
+	// Clean first: a control character inside a URL would otherwise split it, and the pattern
+	// would miss it once the character was gone. Redact adds none.
+	return logfile.Redact(termtext.Clean(fmt.Sprintf("git %s: %s", strings.Join(e.Args, " "), msg)))
 }
 
 func (e *Error) Unwrap() error { return e.Err }

@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A remote whose URL has a login in it, and a server that turns the login down, so that git
+// fails and says what it was given. These tests show what mur then prints.
+type loginRemote struct {
+	url   string // with the login
+	host  string // what stays of it: host and port
+	plain string // the login as it was typed in the URL
+	enc   string // the same, as it is in the URL
+}
+
+func newLoginRemote(t *testing.T, login string) loginRemote {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "http://")
+	enc := url.PathEscape(login)
+	enc = strings.ReplaceAll(enc, "@", "%40")
+	enc = strings.ReplaceAll(enc, "/", "%2F")
+	return loginRemote{url: "http://" + enc + "@" + host + "/x.git", host: host, plain: login, enc: enc}
+}
+
+// logins are made-up: a token as a username, one shaped like a GitHub one, and one with characters
+// a URL has to encode.
+var logins = map[string]string{
+	"plain":   "FAKETOKEN-errtext-1234",
+	"ghp":     "ghp_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0123",
+	"encoded": "FAKETOKEN-errtext/pct@5678",
+}
+
+// noPrompts keeps a box's git from asking anyone or consulting a credential helper.
+func (b *box) noPrompts() {
+	b.extraEnv = append(b.extraEnv, "CLAUDECODE=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=")
+}
+
+// gitShowsTheLogin says whether this machine's git, failing on the remote, prints its login. Wording
+// and masking differ between git versions; where git keeps it out of its own message, mur has
+// nothing to hide, and the test says so instead of passing for nothing.
+func (b *box) gitShowsTheLogin(t *testing.T, r loginRemote) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", r.url)
+	cmd.Dir = b.clone
+	cmd.Env = append(b.env(), b.extraEnv...)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Run()
+	return strings.Contains(out.String(), r.plain) || strings.Contains(out.String(), r.enc)
+}
+
+func notShown(t *testing.T, what, out string, r loginRemote) {
+	t.Helper()
+	for _, secret := range []string{r.plain, r.enc} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%s shows the login %q:\n%s", what, secret, out)
+		}
+	}
+}
+
+// `mur init` fails on a remote that turns its login down, and git's message holds the login. What
+// init prints keeps the host and drops the login.
+func TestInitShowsNoLoginWhenTheRemoteFails(t *testing.T) {
+	for name, login := range logins {
+		for _, args := range [][]string{{"init"}, {"init", "--refs-only"}} {
+			t.Run(name+"/"+strings.Join(args, " "), func(t *testing.T) {
+				b := newBox(t)
+				b.noPrompts()
+				r := newLoginRemote(t, login)
+				git(t, b.clone, "remote", "set-url", "origin", r.url)
+				if !b.gitShowsTheLogin(t, r) {
+					t.Skip("this git keeps the login out of its own message")
+				}
+				out, code := b.run(b.clone, args...)
+				if code == 0 {
+					t.Fatalf("mur %s on a remote that refuses: exit 0\n%s", strings.Join(args, " "), out)
+				}
+				notShown(t, "mur "+strings.Join(args, " "), out, r)
+				if !strings.Contains(out, r.host) {
+					t.Errorf("the host %s is gone from what mur says:\n%s", r.host, out)
+				}
+			})
+		}
+	}
+}
+
+// A daemon that can't start prints why on its stderr, which for a daemon is its log. With the bus's
+// remote named by a URL that has a login in it, the log holds no login.
+func TestTheDaemonsStartupErrorInTheLogHoldsNoLogin(t *testing.T) {
+	b := newBox(t)
+	b.noPrompts()
+	b.mustRun(b.clone, "init")
+	b.mustRun(b.clone, "join") // consent, so that the daemon goes as far as finding its remote
+	b.mustRun(b.clone, "stop")
+	r := newLoginRemote(t, logins["plain"])
+	git(t, b.clone, "config", "murmur.remote", r.url)
+	logPath := filepath.Join(b.root, "daemon.log")
+	out, code := b.run(b.clone, "daemon", "-C", b.clone, "--log", logPath)
+	if code == 0 {
+		t.Fatalf("the daemon started with no remote:\n%s", out)
+	}
+	got := readFile(t, logPath) + out
+	notShown(t, "the daemon's log", got, r)
+	if !strings.Contains(got, "has no remote") || !strings.Contains(got, r.host) {
+		t.Errorf("the log lost the reason or the host:\n%s", got)
+	}
+}
+
+// join names the remote in its messages, and a remote named by its URL has the login in it.
+func TestJoinShowsNoLoginInARemoteNamedByItsURL(t *testing.T) {
+	b := newBox(t)
+	b.noPrompts()
+	r := newLoginRemote(t, logins["ghp"])
+	git(t, b.clone, "config", "murmur.remote", r.url)
+	out, code := b.run(b.clone, "join")
+	if code == 0 {
+		t.Fatalf("join with no such remote: exit 0\n%s", out)
+	}
+	notShown(t, "mur join", out, r)
+	if !strings.Contains(out, "has no remote") || !strings.Contains(out, r.host) {
+		t.Errorf("join lost the reason or the host:\n%s", out)
+	}
+
+	git(t, b.clone, "config", "remote."+r.url+".url", r.url)
+	out, code = b.run(b.clone, "join")
+	if code == 0 {
+		t.Fatalf("join with a remote that refuses: exit 0\n%s", out)
+	}
+	notShown(t, "mur join", out, r)
+	if !strings.Contains(out, "needs a sign-in") || !strings.Contains(out, r.host) {
+		t.Errorf("join lost the reason or the host:\n%s", out)
+	}
+}
+
+// The error main prints is cleaned for the terminal and has any login in a URL taken out, whichever
+// package it came from.
+func TestTheErrorMainPrintsHoldsNoLogin(t *testing.T) {
+	err := errors.New("couldn't reach https://FAKETOKEN-main-1@git.example.invalid/o/r.git and http://FAKETOKEN\x1b]0;a/b\x07-main-2@git.example.invalid/x?access_token=FAKEQUERY-main-3 \x1b[2Kdone")
+	got := errorText(err)
+	for _, secret := range []string{"FAKETOKEN", "FAKEQUERY", "\x1b", "\x07"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("the error shows %q: %q", secret, got)
+		}
+	}
+	if want := "couldn't reach https://git.example.invalid/o/r.git and http://git.example.invalid/x?REDACTED done"; got != want {
+		t.Errorf("the error is %q, want %q", got, want)
+	}
+}
+
+// What init says about the remote, when the remote is named by a URL with a login in it, names it
+// without the login. The name here is a made-up URL that git takes as a remote's name, configured to
+// the clone's real remote. Only --refs-only gets through with such a name: init's fetch of the
+// branch goes to the name as an address.
+func TestInitNamesARemoteWithoutItsLogin(t *testing.T) {
+	b := newBox(t)
+	b.noPrompts()
+	const name = "http://FAKETOKEN-name-1@git.example.invalid/o/r.git"
+	git(t, b.clone, "config", "remote."+name+".url", b.remote)
+	git(t, b.clone, "config", "murmur.remote", name)
+	out := b.mustRun(b.clone, "init", "--refs-only")
+	if strings.Contains(out, "FAKETOKEN-name-1") || !strings.Contains(out, "on http://git.example.invalid/o/r.git") {
+		t.Errorf("init names the remote as:\n%s", out)
+	}
+}
+
+// A push goes to a remote's pushurl when it has one, so init can fail there while the fetch side
+// answers: the login is in the pushurl, and git's message about the push holds it.
+func TestInitShowsNoLoginWhenThePushURLFails(t *testing.T) {
+	b := newBox(t)
+	b.noPrompts()
+	r := newLoginRemote(t, logins["plain"])
+	git(t, b.clone, "config", "remote.origin.pushurl", r.url)
+	if !b.gitShowsTheLogin(t, r) {
+		t.Skip("this git keeps the login out of its own message")
+	}
+	out, code := b.run(b.clone, "init")
+	if code == 0 {
+		t.Fatalf("mur init with a pushurl that refuses: exit 0\n%s", out)
+	}
+	notShown(t, "mur init", out, r)
+	if !strings.Contains(out, r.host) {
+		t.Errorf("the host %s is gone from what mur says:\n%s", r.host, out)
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/logfile"
 	"github.com/a-Fig/murmur/internal/termtext"
 )
 
@@ -1055,7 +1056,7 @@ func RemoteFor(ctx context.Context, g gitx.Git) (string, error) {
 	}
 	if r.Config(ctx, "remote."+name+".url") == "" {
 		return name, fmt.Errorf("this clone has no remote %q; add one, or name the bus's remote with `git config %s <name>`",
-			name, brand.ConfigRemote)
+			logfile.Redact(name), brand.ConfigRemote) // the name can be a URL, with a login in it
 	}
 	return name, nil
 }
