@@ -52,7 +52,9 @@ information in the request; a network failure waits quietly for the next hour. A
   swap (#1197): updates turned off during the download install nothing (unless a person asked for
   that install, *Update now* below), and a prerelease isn't installed after a move to stable, nor
   one a return to stable has held back since the check picked it, Update now included (#1212). An
-  install the daemon can't write (a package manager's) is logged once and left alone.
+  install the daemon can't write (a package manager's, owned by another user) is logged once and
+  left alone, and looked up hourly (*Another binary in place* below). One on a read-only file
+  system isn't: the lock gives `EROFS`, not a permission error, so the updater tries each hour.
 - **Restart.** After installing, the daemon waits until no handoff is in flight and no page counts
   as open, or until the page asks for the restart (#240), and until no key to its page that another
   clone's page handed out is still good (#348), since the next daemon's page wouldn't know it. It
@@ -74,11 +76,21 @@ information in the request; a network failure waits quietly for the next hour. A
     stops, if it hasn't found one, and then every hour, so About can say how to install it (#1344):
     where the update lock can't be taken, the install fails before it looks, and About said "Up to
     date". That lookup (`lookStopped`) never tries the install or the lock again, and a working
-    one doesn't clear `Failed` or `Stopped`. It goes by the machine's shared answers, as any hourly
-    check does, so it adds at most one lookup an hour: one request on the stable channel. On
-    nightly it is one for each 100 releases, usually one, and one more when a nightly is held back.
-    A failed one waits for the next hour. It ignores changed settings and other daemons' answers
-    until then. With updates off it looks all the same, and with `MURMUR_NO_UPDATE` it asks nothing.
+    one doesn't clear `Failed` or `Stopped`. It goes by the machine's shared answers and is timed
+    as a working updater's hourly check is: from the age of the answer it took (`nextCheck`), not
+    from the lookup, so one that took an answer most of an hour old is followed by another soon
+    after, which then asks GitHub. So each endpoint, the latest release and the list of releases,
+    is asked about once an hour, as a working updater asks it, not each daemon's lookups: on stable
+    one request, on nightly one for each 100 releases, usually one, and one for the latest stable
+    release when a nightly is held back. Going by the shared answers, a request that failed can be
+    tried again after 5 minutes (`sharedFailLife`), as a working updater's can. It ignores changed
+    settings and other daemons' answers. With updates off it looks all the same, and with
+    `MURMUR_NO_UPDATE` it asks nothing. A lookup records what it finds in the clone's
+    `latest.json`, making `.git/murmur` if it isn't there, as lookups with updates off do: a daemon
+    still running after `mur join --leave` or `mur uninstall` stops within about a second, when it finds
+    `joined.json` gone. It covers a binary's folder the daemon can't write (a permission error) and
+    a file system with no hard links; a read-only file system gives neither, and its updater
+    neither stops nor looks.
     The watch misses an update at another
     path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
     After those, each clone's daemon is restarted by hand. A development build doesn't watch.
