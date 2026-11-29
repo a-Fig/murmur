@@ -1,7 +1,7 @@
 // Starting a conversation: choosing a name, and the new-message and new-group pickers.
 
 import { icon } from "./icons.js";
-import { h, when, plural, root } from "./dom.js";
+import { h, when, plural, root, committing } from "./dom.js";
 import {
   NAME, ui, devices, me, myName, accountOffers, usableOffers, primaryOffer, people, personOnline,
 } from "./state.js";
@@ -543,6 +543,7 @@ function pickerDialog() {
           render();
         },
         onkeydown: (e) => {
+          if (e.key === "Enter" && committing(e)) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             p.index = Math.max(0, Math.min(rows.length - 1, p.index + (e.key === "ArrowDown" ? 1 : -1)));

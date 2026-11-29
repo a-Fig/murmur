@@ -1,7 +1,7 @@
 // The Messages view: conversations and their list, chat messages and receipts, and the composer.
 
 import { icon } from "./icons.js";
-import { h, when, ago, stamp, agoEl, plural, root } from "./dom.js";
+import { h, when, ago, stamp, agoEl, plural, root, committing } from "./dom.js";
 import {
   NAME, POLL_MS, NARROW, ui, devices, nameOf, fromName, toName, findSession, sessionCount, me, myName,
   primaryOffer, isPerson, findPerson, personOnline, unreadIds, hasLeft,
@@ -9,7 +9,7 @@ import {
 import { onlyMine, setOnlyMine } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { deliver, queueSettings, saveSettings, deny, poll } from "./sync.js";
-import { announce, render, go, starRow } from "./render.js";
+import { announce, render, go, goSettings, starRow } from "./render.js";
 import { personBadges } from "./sidebar.js";
 import {
   modelOf, sessionState, dotted, statusDot, prFor, prBadge, presence, settledSessions, isSettled,
@@ -1038,7 +1038,7 @@ function composerFor(key, send, onchange) {
   };
   el.onkeydown = (e) => {
     // On a phone Enter is a new line, and the button sends.
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !NARROW.matches) {
+    if (e.key === "Enter" && !e.shiftKey && !committing(e) && !NARROW.matches) {
       e.preventDefault();
       send();
     }
@@ -1096,7 +1096,7 @@ function modeNote() {
   if (mode === "online") return null;
   return h(
     "button",
-    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => go("settings") },
+    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => goSettings("device") },
     icon(mode === "invisible" ? "eyeOff" : "bellOff"),
     h("span", null, mode === "invisible" ? "Invisible: your agents here are off " + NAME : "Do not disturb: others' messages to your agents here wait"),
   );

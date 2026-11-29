@@ -93,3 +93,17 @@ func TestAFailedImportStillReadsTheSavedPreferences(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// The theme preview (#1131) shows a theme's own colors by wearing its data-theme, so pointing at a
+// button must not set the page's theme or save one.
+func TestThemePeekNeverChangesThePageTheme(t *testing.T) {
+	b, err := static.ReadFile("static/assets/themepeek.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"setTheme", "documentElement.dataset", "fetch(", "iframe"} {
+		if strings.Contains(string(b), bad) {
+			t.Errorf("themepeek.js contains %q: the preview only draws", bad)
+		}
+	}
+}

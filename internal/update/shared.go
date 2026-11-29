@@ -42,6 +42,9 @@ const (
 // takes what is recorded, if anything, and otherwise asks GitHub itself.
 var sharedWait = 30 * time.Second
 
+// takeLock is proc.Lock. A variable, for the test.
+var takeLock = proc.Lock
+
 // answers is the shared file: GitHub's last answer for each channel of each releases URL.
 type answers struct {
 	// Seq counts the writes, so a daemon can tell another's write from its own (Options.seen),
@@ -56,12 +59,11 @@ type answer struct {
 	Error   string    `json:"error,omitempty"`   // the ask failed
 }
 
-// pick is fetch, through the machine's shared answers when it has a directory for them (Shared).
+// pick is fetch, through the machine's shared answers when it has a directory for them (Shared). It
+// doesn't make the directory: the daemon has, as it put its clone on the record there, and one
+// still running after `mur uninstall` took the directory away would put it back (#1347).
 func pick(ctx context.Context, o Options, prerelease bool) (*release, error) {
 	if o.Shared == "" {
-		return fetchNow(ctx, o, prerelease)
-	}
-	if err := os.MkdirAll(o.Shared, 0o700); err != nil {
 		return fetchNow(ctx, o, prerelease)
 	}
 	key := o.URL + " stable"
@@ -176,13 +178,23 @@ func recordedAssetsOK(api string, rel *release) bool {
 // SHA256SUMS, and nothing in one is escaped in its URL.
 var recordedName = regexp.MustCompile(`^[0-9A-Za-z._-]+$`)
 
-// waitLock takes the lock at path, waiting up to wait while another process holds it.
+// waitLock takes the lock at path, waiting up to wait while another process holds it. `mur
+// uninstall` deletes the lock file, while it holds the lock (join/uninstall.go): a file it deleted
+// after this opened it can still be locked, while another daemon locks the one made since. So a
+// lock counts only once its file is found to be the one at path, and another is tried for if it
+// isn't.
 func waitLock(ctx context.Context, path string, wait time.Duration) (*proc.Held, error) {
 	deadline := time.Now().Add(wait)
 	for {
-		lock, err := proc.Lock(path)
+		lock, err := takeLock(path)
+		if err == nil {
+			if err = lock.StillAt(path); err == nil {
+				return lock, nil
+			}
+			lock.Close()
+		}
 		if !errors.Is(err, proc.ErrLocked) || !time.Now().Before(deadline) {
-			return lock, err
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():

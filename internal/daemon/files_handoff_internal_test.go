@@ -33,7 +33,7 @@ func TestFilesThatArriveAfterAHandoffGoToTheNewHolder(t *testing.T) {
 			// Meanwhile another process resumes the conversation and takes the name.
 			d.newSessionLocked(&proto.Hello{ID: "cccccc", ClaudeSession: "x"}, "claude-code", "", nameKey("", "x", "", "cccccc"))
 		}
-		d.filesFetchedLocked(e.ID)
+		d.filesFetchedLocked(e.ID, nil)
 		want, other := "bbbbbb", "cccccc"
 		if handoff {
 			want, other = other, want
@@ -63,7 +63,7 @@ func TestFilesThatArriveAfterARouteTakeoverGoToTheNewSession(t *testing.T) {
 	defer d.mu.Unlock()
 	d.st.FilesWait[e.ID] = &fileWait{Event: e, Since: time.Now(), For: []string{"aaaaaa"}}
 	d.retireRoutesLocked(b, t3Route{CLI: "/t3", Thread: "thread-x"})
-	d.filesFetchedLocked(e.ID)
+	d.filesFetchedLocked(e.ID, nil)
 	if len(d.st.Inbox["bbbbbb"]) != 1 || len(d.st.Inbox["aaaaaa"]) != 0 {
 		t.Errorf("bbbbbb has %d, aaaaaa has %d; want the message with bbbbbb, which took the thread",
 			len(d.st.Inbox["bbbbbb"]), len(d.st.Inbox["aaaaaa"]))
@@ -83,7 +83,7 @@ func TestFilesThatArriveForASettledThreadAreNotQueued(t *testing.T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.st.FilesWait[e.ID] = &fileWait{Event: e, Since: time.Now(), For: []string{"bbbbbb"}}
-	d.filesFetchedLocked(e.ID)
+	d.filesFetchedLocked(e.ID, nil)
 	if n := len(d.st.Inbox["bbbbbb"]); n != 0 || len(d.st.FilesWait) != 0 {
 		t.Errorf("a settled thread was given %d, %d still waiting; want none and none", n, len(d.st.FilesWait))
 	}
@@ -108,7 +108,7 @@ func TestFilesThatOutlastAMutesGraceStillArrive(t *testing.T) {
 		t.Fatal("the mute's grace hasn't run out, so this tests nothing")
 	}
 	d.st.FilesWait[e.ID] = &fileWait{Event: e, Since: time.Now(), For: []string{"bbbbbb"}}
-	d.filesFetchedLocked(e.ID)
+	d.filesFetchedLocked(e.ID, nil)
 	if n := len(d.st.Inbox["bbbbbb"]); n != 1 {
 		t.Errorf("bbbbbb has %d, want the message its grace let through", n)
 	}

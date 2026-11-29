@@ -299,11 +299,25 @@ func markerFile(b []byte, exists bool) edited {
 		return edited{msg: "updated the section telling agents the repo uses " + brand.Product, change: true, data: b}
 	}
 	b = append([]byte{}, b...)
-	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n\n")) {
-		if bytes.HasSuffix(b, []byte("\n")) {
-			b = append(b, '\n')
-		} else {
-			b = append(b, "\n\n"...)
+	if len(b) > 0 {
+		// One blank line before the section, in the file's own line ending. Count the line
+		// breaks the file already ends with, CRLF or LF, so a file that mixes them isn't padded twice.
+		nl, rest, ends := "\n", b, 0
+		if bytes.Contains(b, []byte("\r\n")) {
+			nl = "\r\n"
+		}
+		for ends < 2 {
+			if bytes.HasSuffix(rest, []byte("\r\n")) {
+				rest = rest[:len(rest)-2]
+			} else if bytes.HasSuffix(rest, []byte("\n")) {
+				rest = rest[:len(rest)-1]
+			} else {
+				break
+			}
+			ends++
+		}
+		for ; ends < 2; ends++ {
+			b = append(b, nl...)
 		}
 	}
 	b = append(b, sec...)

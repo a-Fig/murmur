@@ -969,6 +969,10 @@ type inMsg struct {
 	// Released is when do-not-disturb came off the session, for a message queued through it:
 	// how old it is, for whether it may still go in as a turn, counts from then (see pushable).
 	Released time.Time `json:"released,omitzero"`
+	// FilesDone says the message's files aren't fetched for it again (fetchKeptLocked): it was
+	// queued with Receive files letting them in, or a fetch of them has ended. Saved, so that a
+	// fetch that failed, or files deleted to stay under FilesHeld, isn't repeated at every start.
+	FilesDone bool `json:"filesDone,omitempty"`
 }
 
 // state is what survives a restart, in state.json.
@@ -1295,6 +1299,11 @@ func Run(ctx context.Context, opt Options) error {
 		if err := clones.Add(d.opt.Clones, clones.Clone{GitDir: d.opt.GitDir, Name: d.repoName, Slug: d.repoSlug}); err != nil {
 			d.log.Printf("this clone isn't on the record of this machine's clones, so other clones' pages can't switch to it: %v", err)
 		}
+		// The settings for all repos are taken before the page is served: one taken only once the
+		// first sync ends (allReposLoop) would overwrite a choice made on this repo's own tab before.
+		if err := d.takeAllRepos(); err != nil {
+			d.log.Printf("taking the settings for all repos: %v", err)
+		}
 	}
 	if pageLn != nil {
 		d.servePage(ctx, pageLn) // first, so a page key asked for at once finds the page
@@ -1421,6 +1430,13 @@ func Run(ctx context.Context, opt Options) error {
 			defer d.bg.Done()
 			d.threadLoop(ctx)
 		}()
+		if opt.Clones != "" {
+			d.bg.Add(1)
+			go func() {
+				defer d.bg.Done()
+				d.allReposLoop(ctx)
+			}()
+		}
 		if opt.Idle > 0 {
 			go d.idleLoop(ctx)
 		}
@@ -1544,6 +1560,9 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.repoFiles = &fileSwitch{}
 	d.refreshRepoFilesLocked()
 	d.loadSettings()
+	// With the switches read: refreshRepoFilesLocked, before them, refused every message. A daemon
+	// from before #1316 left one that came while Receive files was off without its files for good.
+	d.fetchKeptLocked()
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
 	wall := now.Round(0)

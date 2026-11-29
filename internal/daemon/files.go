@@ -1153,6 +1153,7 @@ func (d *Daemon) refreshRepoFilesLocked() {
 	if d.repoFiles.set(allow) {
 		if allow {
 			clear(d.fileMiss)
+			d.fetchKeptLocked()
 		}
 		d.kickPresence()
 		d.kickFiles()
@@ -1230,6 +1231,38 @@ func (d *Daemon) holdForFilesLocked(id string, e bus.Event) bool {
 	return true
 }
 
+// fetchKeptLocked fetches the files of the messages in the inboxes that came while Receive files
+// kept them, now that it lets them in (#1316). Such a message was queued at once, with no fetch,
+// and would list its files with no path for good. It stays in the inbox as it is: only its files
+// are fetched, for no session in particular, and its view says they are on their way meanwhile.
+//
+// Each message's files are fetched this way once (FilesDone). One older than FileKeep is left
+// alone, as its files are gone from the remote by then: each such fetch could hold up the rest for
+// minutes (Opus review). Caller holds mu.
+func (d *Daemon) fetchKeptLocked() {
+	added := false
+	for id, box := range d.st.Inbox {
+		if id == bus.PersonSession {
+			continue // the page fetches a person's files as it shows them (fileOf)
+		}
+		for _, m := range box {
+			e := m.Event
+			if m.FilesDone || time.Since(e.At) > d.opt.FileKeep || time.Since(m.Arrived) > d.opt.FileKeep {
+				continue
+			}
+			if len(e.Files) == 0 || d.refuses(&d.agentRecv, e) || d.st.FilesWait[e.ID] != nil || d.filesHere(e) {
+				continue
+			}
+			d.st.FilesWait[e.ID] = &fileWait{Event: e, Since: time.Now().Round(0)}
+			added = true
+		}
+	}
+	if added {
+		d.saveLocked()
+		d.kickFiles()
+	}
+}
+
 func (d *Daemon) kickFiles() {
 	select {
 	case d.fileKick <- struct{}{}:
@@ -1237,21 +1270,29 @@ func (d *Daemon) kickFiles() {
 	}
 }
 
-// nextFileWaitLocked is the message that has waited longest for its files. Caller holds mu.
+// nextFileWaitLocked is the message whose files are fetched next: the one that has waited longest,
+// of those a session waits for, and only then of those already in an inbox (fetchKeptLocked).
+// Caller holds mu.
 func (d *Daemon) nextFileWaitLocked() (bus.Event, bool) {
 	ids := sortedKeys(d.st.FilesWait)
 	if len(ids) == 0 {
 		return bus.Event{}, false
 	}
+	kept := func(id string) int {
+		if len(d.st.FilesWait[id].For) == 0 {
+			return 1
+		}
+		return 0
+	}
 	first := slices.MinFunc(ids, func(a, b string) int {
-		return cmp.Or(d.st.FilesWait[a].Since.Compare(d.st.FilesWait[b].Since), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(kept(a), kept(b)), d.st.FilesWait[a].Since.Compare(d.st.FilesWait[b].Since), cmp.Compare(a, b))
 	})
 	return d.st.FilesWait[first].Event, true
 }
 
-// fileLoop fetches the files of the messages that wait for them, one message at a time in the
-// order they came, and deletes what is past FileKeep. Messages go first: a prune is a push for each
-// ref past its time, and a session shouldn't wait for those.
+// fileLoop fetches the files of the messages that wait for them, one message at a time
+// (nextFileWaitLocked), and deletes what is past FileKeep. Messages go first: a prune is a push for
+// each ref past its time, and a session shouldn't wait for those.
 func (d *Daemon) fileLoop(ctx context.Context) {
 	prune := time.NewTicker(d.opt.FilePrune)
 	defer prune.Stop()
@@ -1275,7 +1316,7 @@ func (d *Daemon) fileLoop(ctx context.Context) {
 				d.log.Printf("message %s is queued without its files: %v", e.ID, err)
 			}
 			d.mu.Lock()
-			d.filesFetchedLocked(e.ID)
+			d.filesFetchedLocked(e.ID, err)
 			d.mu.Unlock()
 		}
 		// The first time round, and when the device is out of invisible with a prune owed.
@@ -1298,9 +1339,10 @@ func (d *Daemon) fileLoop(ctx context.Context) {
 // couldn't be reached, or the time ran out.
 var errFetchLater = errors.New("the files couldn't be fetched just now")
 
-// filesFetchedLocked queues the message with event ID id, whose files' fetch has ended, for the
-// sessions it waited for. Caller holds mu.
-func (d *Daemon) filesFetchedLocked(id string) {
+// filesFetchedLocked queues the message with event ID id, whose files' fetch has ended with err, for
+// the sessions it waited for. Its files aren't fetched again, however the fetch ended, unless the
+// switch going off ended it. Caller holds mu.
+func (d *Daemon) filesFetchedLocked(id string, err error) {
 	w := d.st.FilesWait[id]
 	if w == nil {
 		return
@@ -1311,7 +1353,18 @@ func (d *Daemon) filesFetchedLocked(id string) {
 			d.queueInboxLocked(to, w.Event)
 		}
 	}
+	off := errors.Is(err, errReceiveOff)
+	for _, box := range d.st.Inbox {
+		for _, m := range box {
+			if m.Event.ID == id && m.Event.FilesAt == w.Event.FilesAt {
+				m.FilesDone = !off
+			}
+		}
+	}
 	d.saveLocked()
+	if off {
+		d.fetchKeptLocked() // the switch may be on again, and have skipped this as still waiting
+	}
 }
 
 // filesRecipientLocked is where message e, which waited for its files for session id, goes now:
@@ -1383,8 +1436,10 @@ func (d *Daemon) holdFiles(ctx context.Context) (release func(), err error) {
 
 // fetchFilesHeld is fetchFiles for a caller that holds the turn (holdFiles). What stops it is
 // errFetchLater unless it would stop every try: the ref isn't there, or what it holds isn't the
-// message's files. sw is the Receive files switch it fetches for: the agents' or the page's.
-func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw *fileSwitch) error {
+// message's files. sw is the Receive files switch it fetches for: the agents' or the page's. A fetch
+// that a switch's going off ended is errReceiveOff too, though the switch may be on again by then:
+// git can take seconds to go (gitx's WaitDelay).
+func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw *fileSwitch) (err error) {
 	// Checked again here, after the wait for the turn, and the fetch ends if it goes off.
 	if d.refuses(sw, e) {
 		return errReceiveOff
@@ -1392,6 +1447,7 @@ func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw 
 	if d.filesHere(e) {
 		return nil
 	}
+	outer := ctx // ends with the daemon or the page's request, not with a switch
 	ctx, stopRepo := d.repoFiles.receiving(ctx)
 	defer stopRepo()
 	if dev, _ := bus.SplitAddr(e.From); dev != d.device {
@@ -1399,6 +1455,11 @@ func (d *Daemon) fetchFilesHeld(ctx context.Context, e bus.Event, tries int, sw 
 		ctx, stop = sw.receiving(ctx)
 		defer stop()
 	}
+	defer func() { // before the stops above, which end ctx
+		if errors.Is(err, errFetchLater) && ctx.Err() != nil && outer.Err() == nil {
+			err = fmt.Errorf("%w: %w", errReceiveOff, err)
+		}
+	}()
 	if e.FilesAt == "" {
 		return bus.ErrNoFile
 	}
@@ -1922,8 +1983,10 @@ func (d *Daemon) fileOf(ctx context.Context, id string, index int) (string, []by
 }
 
 // fileViewsLocked is the files of message e as a session here is told of them: each with the path
-// it is saved at, or none if it isn't here (it couldn't be fetched, or is past FileKeep or FilesHeld). Caller
-// holds mu.
+// it is saved at, or none if it isn't here (it couldn't be fetched, or is past FileKeep or FilesHeld).
+// A file on its way (fetchKeptLocked) has the path it will be saved at: the session may never read
+// this message again, as its inbox lets go of what it returns, and saveFile renames the file into
+// place whole. Caller holds mu.
 func (d *Daemon) fileViewsLocked(e bus.Event, refused bool) []proto.FileView {
 	if len(e.Files) == 0 || refused {
 		return nil
@@ -1932,8 +1995,11 @@ func (d *Daemon) fileViewsLocked(e bus.Event, refused bool) []proto.FileView {
 	for _, f := range e.Files {
 		v := proto.FileView{Name: f.Name, Size: f.Size}
 		if f.Readable() && e.FilesAt != "" {
-			if path := filepath.Join(d.filesDir(e), f.Name); fileExists(path) {
+			switch path := filepath.Join(d.filesDir(e), f.Name); {
+			case fileExists(path):
 				v.Path = path
+			case d.st.FilesWait[e.ID] != nil:
+				v.Path, v.Fetching = path, true
 			}
 		}
 		views = append(views, v)

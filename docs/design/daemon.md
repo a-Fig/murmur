@@ -161,7 +161,8 @@ older daemon can't serve.
 asked to send when their device misbehaves, maybe to someone off the team. So it can be shared: it
 names events by type, ID and address, never by what a message says, and each line passes through
 `internal/logfile`, which takes the user and password, the query and the fragment out of any URL,
-and cuts a line at 64 KB. It does name the clone's paths. Past 4 MB it moves to `daemon.log.old`, at
-a start and while running (copied and emptied, since Windows can't rename an open file). Until
-2026-11-09 it moved only at a start, so a daemon kept up for days by an open page grew it without
-limit.
+and cuts a line at 64 KB. The error `mur` prints when it exits and a git error's text have their URLs
+cleaned the same way, but aren't cut; both are cleaned for the terminal as well. It does name the
+clone's paths. Past 4 MB it moves to `daemon.log.old`, at a start and while running (copied and
+emptied, since Windows can't rename an open file). Until 2026-11-09 it moved only at a start, so a
+daemon kept up for days by an open page grew it without limit.

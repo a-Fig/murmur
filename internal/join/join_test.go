@@ -3,6 +3,8 @@ package join
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -438,5 +440,116 @@ func TestLeaveInACloneThatNeverJoined(t *testing.T) {
 	}
 	if got := r.Tell[0]; !strings.Contains(got, "Claude Code, Pi, Antigravity and Kiro sessions lose its tools within seconds") || !strings.Contains(got, "In Codex, the tools stay listed") {
 		t.Errorf("leave advice: %q", got)
+	}
+}
+
+// When ssh refuses the key, join says to add it to ssh-agent: its ls-remote has no terminal to
+// ask for a passphrase on, although `git fetch` does (#1218). Another failure gets other advice,
+// and none of them quotes git.
+func TestSetUpSshRefusalAdvisesSshAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh is a shell script")
+	}
+	fake := filepath.Join(t.TempDir(), "ssh")
+	script := "#!/bin/sh" + "\n" + "echo 'git@example.invalid: Permission denied (publickey).' >&2" + "\n" + "exit 255" + "\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", fake)
+	p, _ := clone(t)
+	git(t, p.GitDir, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+	err := setUp(context.Background(), p.GitDir)
+	if err == nil || !strings.Contains(err.Error(), "ssh-agent") || strings.Contains(err.Error(), "check that") {
+		t.Fatalf("setUp error = %v, want ssh-agent advice and no \"check that `git fetch` works\"", err)
+	}
+}
+
+func TestSetUpOtherFailureKeepsTheGeneralAdvice(t *testing.T) {
+	p, _ := clone(t)
+	git(t, p.GitDir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "passphrase-gone.git"))
+	err := setUp(context.Background(), p.GitDir)
+	if err == nil || strings.Contains(err.Error(), "ssh") || !strings.Contains(err.Error(), "check that `git fetch origin` works") {
+		t.Fatalf("setUp error = %v, want the general advice and none about ssh", err)
+	}
+}
+
+// Where a token is an HTTPS remote's username, with no password, git's own error names it when the
+// server turns it down. join says a sign-in is needed, and doesn't show it.
+func TestSetUpDoesNotShowATokenInTheRemote(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	// Nothing on this machine may answer for the sign-in.
+	t.Setenv("GIT_ASKPASS", "")
+	t.Setenv("SSH_ASKPASS", "")
+	p, _ := clone(t)
+	git(t, p.GitDir, "config", "credential.helper", "")
+	git(t, p.GitDir, "config", "core.askPass", "")
+	git(t, p.GitDir, "remote", "set-url", "origin", strings.Replace(srv.URL, "http://", "http://FAKETOKEN123@", 1)+"/x.git")
+	err := setUp(context.Background(), p.GitDir)
+	if err == nil || !strings.Contains(err.Error(), "needs a sign-in") {
+		t.Fatalf("setUp error = %v, want it to say a sign-in is needed", err)
+	}
+	if strings.Contains(err.Error(), "FAKETOKEN123") {
+		t.Errorf("the error shows the token: %v", err)
+	}
+}
+
+// What the remote prints stays out of the error: it could act on the terminal (#1332), or hold a
+// credential.
+func TestSetUpErrorQuotesNothingFromTheRemote(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh is a shell script")
+	}
+	fake := filepath.Join(t.TempDir(), "ssh")
+	script := `#!/bin/sh
+printf 'fatal: \033[2K\033]8;;https://evil.example/\033\\no such repo\033]8;;\033\\\n' >&2
+exit 255
+`
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", fake)
+	p, _ := clone(t)
+	git(t, p.GitDir, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+	err := setUp(context.Background(), p.GitDir)
+	if err == nil || !strings.Contains(err.Error(), "couldn't reach origin") {
+		t.Fatalf("setUp error = %q, want the general advice", err)
+	}
+	for _, s := range []string{"\x1b", "evil.example", "no such repo"} {
+		if strings.Contains(err.Error(), s) {
+			t.Errorf("the error has the remote's %q: %q", s, err)
+		}
+	}
+}
+
+func TestSSHAuthFailed(t *testing.T) {
+	for stderr, want := range map[string]bool{
+		"git@github.com: Permission denied (publickey).":              true,
+		"user@host: Permission denied (publickey,password).":          true,
+		"user@host: Permission denied (password,publickey).":          true,
+		"fatal: repository 'https://h/passphrase-gen.git/' not found": false,
+		"fatal: './gone.git' does not appear to be a git repository":  false,
+		"user@host: Permission denied (password).":                    false,
+	} {
+		if got := sshAuthFailed(stderr); got != want {
+			t.Errorf("sshAuthFailed(%q) = %v, want %v", stderr, got, want)
+		}
+	}
+}
+
+func TestNeedsSignIn(t *testing.T) {
+	for stderr, want := range map[string]bool{
+		"fatal: could not read Username for 'https://h': terminal prompts disabled":      true,
+		"warning: x\nfatal: could not read Password for 'https://u@h': No such device\n": true,
+		"remote: fatal: could not read Username for 'https://h'":                         false,
+		"fatal: unable to access 'https://h/x.git/': Could not resolve host: h":          false,
+		"": false,
+	} {
+		if got := needsSignIn(stderr); got != want {
+			t.Errorf("needsSignIn(%q) = %v, want %v", stderr, got, want)
+		}
 	}
 }

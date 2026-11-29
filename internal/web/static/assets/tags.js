@@ -2,7 +2,7 @@
 // queues that change tags.
 
 import { icon } from "./icons.js";
-import { h, ago, plural, root } from "./dom.js";
+import { h, ago, plural, root, committing } from "./dom.js";
 import {
   ui, devices, fromName, toName, findSession, HIDDEN, me, myName, isPerson, findPerson, personOnline, hasLeft,
 } from "./state.js";
@@ -262,7 +262,7 @@ function tagField(addr, key) {
       if (e.key === "Escape") {
         e.preventDefault();
         close();
-      } else if (e.key === "Enter") {
+      } else if (e.key === "Enter" && !committing(e)) {
         e.preventDefault();
         const add = e.target.value.split(/[\s,]+/).filter(Boolean);
         ui.tagInput = null;
@@ -522,7 +522,7 @@ function tagMenu() {
           render();
         },
         onkeydown: (e) => {
-          if (e.key !== "Enter") return;
+          if (e.key !== "Enter" || committing(e)) return;
           e.preventDefault();
           if (make) create();
           else if (rows.includes(q)) toggle(q);
@@ -785,7 +785,7 @@ function profileCard() {
               e.target.closest(".pc-field").querySelector(".pc-go").disabled = !p.draft.trim();
             },
             onkeydown: (e) => {
-              if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+              if (e.key !== "Enter" || e.shiftKey || committing(e)) return;
               e.preventDefault();
               sendFromCard();
             },

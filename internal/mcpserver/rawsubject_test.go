@@ -23,7 +23,7 @@ func TestASubjectIsCheckedAsWritten(t *testing.T) {
 		{"a subject with a body", akiaJoined, "the body"},
 		{"the first line of several", akiaJoined + "\nmore", ""},
 	} {
-		if _, _, err := subjectAndBody(c.subject, c.body); err == nil || !strings.Contains(err.Error(), "an AWS access key") {
+		if _, _, err := subjectAndBody(c.subject, c.body, "body"); err == nil || !strings.Contains(err.Error(), "an AWS access key") {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
@@ -34,8 +34,8 @@ func TestASubjectIsCheckedAsWritten(t *testing.T) {
 	}
 }
 
-// The send tool refuses it without asking the daemon, and doesn't offer a file for it, as it does
-// for a message too long to send.
+// The send tool refuses it without asking the daemon, and a subject as long as a body can be is
+// refused for its length.
 func TestTheSendToolRefusesARawSecretInTheSubject(t *testing.T) {
 	f := &fakeDaemon{}
 	res := callListTool(t, f, "send", map[string]any{"to": "quiet-otter", "subject": akiaJoined})
@@ -47,8 +47,8 @@ func TestTheSendToolRefusesARawSecretInTheSubject(t *testing.T) {
 		t.Errorf("the daemon was asked to send %+v", got)
 	}
 	res = callListTool(t, &fakeDaemon{}, "send", map[string]any{"to": "quiet-otter", "subject": strings.Repeat("x", bus.MaxBody+1024)})
-	if text := res.Content[0].(*mcp.TextContent).Text; !res.IsError || !strings.Contains(text, "message is over 32 KB") || !strings.Contains(text, "put the text in a file") {
-		t.Errorf("send of a text too long: error %v, %q", res.IsError, text)
+	if text := res.Content[0].(*mcp.TextContent).Text; !res.IsError || !strings.Contains(text, "the subject is 33792 characters") || strings.Contains(text, "KB") {
+		t.Errorf("send of a subject too long: error %v, %q", res.IsError, text)
 	}
 }
 
@@ -63,10 +63,10 @@ func TestASubjectAsWrittenPassesWhatABodyDoes(t *testing.T) {
 		"API_KEY = process.env.API_KEY",
 		"the sk- prefix is for keys",
 	} {
-		if _, _, err := subjectAndBody(s, ""); err != nil {
+		if _, _, err := subjectAndBody(s, "", "body"); err != nil {
 			t.Errorf("blocked %q: %v", s, err)
 		}
-		if _, _, err := subjectAndBody(s, "a body"); err != nil {
+		if _, _, err := subjectAndBody(s, "a body", "body"); err != nil {
 			t.Errorf("blocked %q with a body: %v", s, err)
 		}
 	}

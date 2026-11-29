@@ -217,7 +217,7 @@ func TestCommandRequests(t *testing.T) {
 		// The old form, TO SUBJECT BODY, still means what it did.
 		{"send", []string{"a,b", "s", "b"}, "", proto.Request{Op: proto.OpSend, To: "a,b", Subject: "s", Body: "b"}, false},
 		{"send", []string{"a", "s", "-"}, "the body\n", proto.Request{Op: proto.OpSend, To: "a", Subject: "s", Body: "the body\n"}, false},
-		{"send", []string{"a", long, "the body"}, "", proto.Request{Op: proto.OpSend, To: "a", Subject: mustSubject(long), Body: strings.TrimSpace(long) + "\n\nthe body"}, false},
+		{"send", []string{"a", long, "the body"}, "", proto.Request{}, true}, // an old form's subject over 72 is refused, not cut (#876)
 	} {
 		got, err := commandRequest(c.name, c.args, strings.NewReader(c.stdin), io.Discard)
 		if (err != nil) != c.bad {
@@ -246,8 +246,8 @@ func TestTheOldSendFormSaysTheNewOne(t *testing.T) {
 	}
 }
 
-// A long text keeps all of itself in the body, where the subject's 120 characters used to cut it
-// (#1021): the opening words are the subject.
+// A long text keeps all of itself in the body (#1021). The agent wrote no subject, so there is none
+// to refuse: Murmur makes one of the opening words, at most 72 characters (#876).
 func TestSendKeepsALongTextWhole(t *testing.T) {
 	long := strings.Repeat("word ", 60) + "end"
 	got, err := commandRequest("send", []string{"a", long}, strings.NewReader(""), io.Discard)
@@ -257,122 +257,17 @@ func TestSendKeepsALongTextWhole(t *testing.T) {
 	if got.Body != strings.TrimSpace(long) {
 		t.Errorf("body %q, want the whole text", got.Body)
 	}
-	if n := utf8.RuneCountInString(got.Subject); n > 120 || !strings.HasPrefix(got.Subject, "word word") || !strings.HasSuffix(got.Subject, "…") {
+	if n := utf8.RuneCountInString(got.Subject); n > maxSubject || !strings.HasPrefix(got.Subject, "word word") || !strings.HasSuffix(got.Subject, "…") {
 		t.Errorf("subject %q (%d runes)", got.Subject, n)
 	}
-	got, err = commandRequest("send", []string{"a", "--subject", long}, strings.NewReader(""), io.Discard)
-	if err != nil || got.Body != strings.TrimSpace(long) || !strings.HasSuffix(got.Subject, "…") {
-		t.Errorf("a long --subject and no text: %+v, %v", got, err)
+	// From standard input too, and after blank lines.
+	got, err = commandRequest("send", []string{"a", "-"}, strings.NewReader(long+"\n"), io.Discard)
+	if err != nil || got.Body != strings.TrimSpace(long) || utf8.RuneCountInString(got.Subject) > maxSubject || !strings.HasSuffix(got.Subject, "…") {
+		t.Errorf("a long text from stdin: %+v, %v", got, err)
 	}
-}
-
-// subjectAndBody's edges (Opus review of dc334c5d): CRLF, a blank or invisible body, and a first
-// line of only invisible characters, which keeps the whole text rather than a subject of nothing.
-func TestSubjectAndBodyEdges(t *testing.T) {
-	long := strings.Repeat("word ", 60) + "end"
-	for _, c := range []struct{ subject, body, wantSubject, wantBody string }{
-		{"first\r\nsecond", "", "first", "second"},
-		{"short", "  ", "short", "  "},
-		{"\u200b\nreal text", "", "real text", ""}, // the daemon drops the invisible line, so nothing is left for the body
-		{"fits\n" + long, "", "fits", long},
-		{"a  b", "", "a b", ""},
-	} {
-		s, b, err := subjectAndBody(c.subject, c.body)
-		if err != nil || s != c.wantSubject || b != c.wantBody {
-			t.Errorf("subjectAndBody(%q, %q) = %q, %q; want %q, %q", c.subject, c.body, s, b, c.wantSubject, c.wantBody)
-		}
-	}
-	if s, b, _ := subjectAndBody(long, "\u200b"); b != strings.TrimSpace(long) || utf8.RuneCountInString(s) > 120 {
-		t.Errorf("invisible body: %q, %q", s, b)
-	}
-	// A body past the daemon's cap whose text starts late is still a body: judged whole, not cut.
-	late := strings.Repeat("\n", 40<<10) + "important"
-	if _, b, _ := subjectAndBody(long, late); b != late {
-		t.Errorf("a long body that starts with blank lines was replaced")
-	}
-}
-
-// Sol's edge cases in splitting a send (#1037), each of which went wrong on main.
-func TestSubjectAndBodySolsEdges(t *testing.T) {
-	zw := "\u200b"
-	// 1. A body over the daemon's cap is the agent's, blank or not: the daemon refuses it, as it did
-	// before #1022, rather than the subject's second line going out in its place.
-	spaces := strings.Repeat(" ", bus.MaxBody+1)
-	if s, b, err := subjectAndBody("first\nsecond", spaces); err != nil || s != "first second" || b != spaces {
-		t.Errorf("an oversized blank body: %q, %d bytes, %v", s, len(b), err)
-	}
-	// 2. Invisible characters take no room in the subject, and a text of nothing but them makes no
-	// subject, which the daemon refuses as empty.
-	if s, _, err := subjectAndBody(strings.Repeat(zw, 120)+"ready", ""); err != nil || s != "ready" {
-		t.Errorf("a subject after 120 invisible characters: %q, %v", s, err)
-	}
-	if s, b, err := subjectAndBody(strings.Repeat(zw, 121), ""); err != nil || s != "" || b != "" {
-		t.Errorf("121 invisible characters: %q, %q, %v", s, b, err)
-	}
-	// 3. A one-text send too long for a body is refused here, by what the agent gave.
-	huge := strings.Repeat("x", bus.MaxBody+1024)
-	if _, _, err := subjectAndBody(huge, ""); err == nil || !strings.Contains(err.Error(), "message is over 32 KB") || strings.Contains(err.Error(), "body") {
-		t.Errorf("a 33 KB subject and no body: %v", err)
-	}
-	if _, err := commandRequest("send", []string{"a", huge}, strings.NewReader(""), io.Discard); err == nil || !strings.Contains(err.Error(), "message is over 32 KB") {
-		t.Errorf("mur send TO with 33 KB of text: %v", err)
-	}
-	// 4. A body of malformed UTF-8 is a body: cleaned, its replacement character is longer than the
-	// byte it stands for.
-	if s, b, err := subjectAndBody("first\nsecond", "\xff\x78"); err != nil || s != "first second" || b != "\xff\x78" {
-		t.Errorf("a malformed body: %q, %q, %v", s, b, err)
-	}
-	// 5. A first line that a turn would take for a cut subject (view.RepeatsSubject) keeps the whole
-	// text in the body, so the line isn't hidden.
-	text := "Wait…\nWaitlist rollout starts at noon"
-	s, b, err := subjectAndBody(text, "")
-	if err != nil || s != "Wait…" || b != text {
-		t.Errorf("a first line ending in …: %q, %q, %v", s, b, err)
-	}
-	if view.RepeatsSubject(s, b) && !strings.Contains(b, "Wait…") {
-		t.Errorf("the first line is hidden and not in the body")
-	}
-}
-
-// mustSubject is the subject subjectFor makes of text.
-func mustSubject(text string) string {
-	s, _, _ := subjectFor(text)
-	return s
-}
-
-// A send with a body keeps all of a subject too long for one line: what the subject can't hold
-// goes at the top of the body, and a turn shows the body alone when the subject only repeats its
-// start (#1049, seen on 2026-11-22 as "…rather than ope..." and the rest gone). A subject that
-// fits, one whose lines joined fit, and a body the joined text would push over the daemon's cap,
-// are as before.
-func TestSendWithABodyKeepsALongSubject(t *testing.T) {
-	long := "Re: PR for a theme setting: my user has me on Figma only right now, so I'm passing your request to them rather than opening one myself"
-	s, b, err := subjectAndBody(long, "No PR from me.")
-	if err != nil || utf8.RuneCountInString(s) > maxSubject || b != long+"\n\nNo PR from me." {
-		t.Fatalf("a long subject with a body: %q, %q, %v", s, b, err)
-	}
-	if !view.RepeatsSubject(s, b) {
-		t.Errorf("a turn would print the cut subject %q and then the body that repeats it", s)
-	}
-
-	if s, b, err := subjectAndBody("Title\nmore of the subject", "the body"); err != nil || s != "Title more of the subject" || b != "the body" {
-		t.Errorf("a short subject of two lines with a body: %q, %q, %v", s, b, err)
-	}
-	twoLong := "Title\n" + long
-	if s, b, err := subjectAndBody(twoLong, "the body"); err != nil || s != "Title" || b != long+"\n\nthe body" {
-		t.Errorf("a long subject of two lines with a body: %q, %q, %v", s, b, err)
-	}
-	// Runs of spaces in the subject don't stop a turn from seeing the body repeats it.
-	spaced := strings.Replace(long, ". ", ".  ", -1) + ".  And  more  words  here."
-	if s, b, _ := subjectAndBody(spaced, "x"); !view.RepeatsSubject(s, strings.TrimSpace(b)) {
-		t.Errorf("a subject with double spaces: %q is not seen as repeating %q", s, b)
-	}
-	if s, b, err := subjectAndBody("fits", "the body"); err != nil || s != "fits" || b != "the body" {
-		t.Errorf("a subject that fits: %q, %q, %v", s, b, err)
-	}
-	full := strings.Repeat("b", bus.MaxBody-10)
-	if s, b, err := subjectAndBody(long, full); err != nil || b != full || utf8.RuneCountInString(s) != maxSubject {
-		t.Errorf("a body near the cap: %d runes, %d bytes, %v", utf8.RuneCountInString(s), len(b), err)
+	got, err = commandRequest("send", []string{"a", "\n\n" + long + "\nand more"}, strings.NewReader(""), io.Discard)
+	if err != nil || got.Body != strings.TrimSpace(long)+"\nand more" || utf8.RuneCountInString(got.Subject) > maxSubject || !strings.HasSuffix(got.Subject, "…") {
+		t.Errorf("a long first line after blank lines: %+v, %v", got, err)
 	}
 }
 
@@ -397,12 +292,8 @@ func TestOneTextBodyIsRaw(t *testing.T) {
 	}
 }
 
-// A send with a real body and a subject whose lines joined fit is as it was, and no visible text
-// of a one-text send is lost.
-func TestSubjectAndBodyKeepsEverything(t *testing.T) {
-	if s, b, err := subjectAndBody("Wait…\nmore", "the body"); err != nil || s != "Wait… more" || b != "the body" {
-		t.Errorf("a send with a body: %q, %q, %v", s, b, err)
-	}
+// No visible text of a one-text send is lost.
+func TestSubjectForKeepsEverything(t *testing.T) {
 	for _, text := range []string{
 		"one line",
 		"first\nsecond\nthird",
@@ -412,7 +303,7 @@ func TestSubjectAndBodyKeepsEverything(t *testing.T) {
 		"Done...\nDone and dusted",
 	} {
 		s, b, err := subjectFor(text)
-		if err != nil || utf8.RuneCountInString(s) > 120 {
+		if err != nil || utf8.RuneCountInString(s) > maxSubject {
 			t.Errorf("subjectFor(%q): %q, %v", text, s, err)
 			continue
 		}
