@@ -393,8 +393,10 @@ func (s *sendRoots) open(dir string) (sendRoot, bool) {
 	}
 	var r *os.Root
 	if runtime.GOOS == "windows" {
-		vol, rel, err := s.volume(path)
-		if err != nil {
+		// Not :=, whose err the check below would miss: r is nil when OpenRoot fails (#1361).
+		var vol *os.Root
+		var rel string
+		if vol, rel, err = s.volume(path); err != nil {
 			return sendRoot{}, false
 		}
 		r, err = vol.OpenRoot(rel)
