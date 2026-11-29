@@ -14,9 +14,11 @@ Tyler, 2026-11-16 (#765): files have to be turned on, each way, in Settings, and
 kept from the agents, so a person can send and see files on the page while their agents don't.
 Each device has, for each repo, a main switch each way, **Send files** and **Receive files**
 (`sendFiles`, `receiveFiles`), off until the person turns it on, there or for every repo in
-**All repos**, which also sets it in repos joined later (#816, [page](page.md)). That goes for
-anyone who used files on a nightly too. Once one is on, a second under it, **Agents too**, says
-whether it is the agents' as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`).
+**All repos** (#816, [page](page.md)). A repo joined later takes the choices there, Agents too
+included, so its files can be on from the start: the one exception to turning them on in each repo
+(Tyler, 2026-11-28). Off at first goes for anyone who used files on a nightly too. Once one is on,
+a second under it, **Agents too**, says whether it is the agents' as well; it is, unless turned off
+(`agentsSendOff`, `agentsReceiveOff`).
 All are kept in `settings.json` with the page's other settings. If the daemon can't use that file,
 both main switches are off, and Agents too stays off until the person turns it on, even if it was
 on before.

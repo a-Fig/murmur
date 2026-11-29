@@ -175,7 +175,8 @@ from it is in [a person on the page](people.md).
   About, which were always machine-wide. A change there is written to `all-repos.json` in the clones
   directory (`internal/clones`), with a write count; every daemon looks every 5 s and copies what
   was set since the last write it took into its own `settings.json`, as its page would. A clone
-  joined later takes everything there. A repo's own tab can still change a setting afterwards, and
+  joined later takes everything there, the file switches included (Tyler, 2026-11-28), so files can
+  be on in it from the start. A repo's own tab can still change a setting afterwards, and
   that holds until All repos changes the same setting again: an All repos change overwrites, it
   doesn't stay as a default beneath each repo's. Picking a choice again on the tab brings repos that
   differ back to it. A save from a repo's own page names the wake and busy choices it sets (`set`,

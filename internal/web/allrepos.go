@@ -19,7 +19,8 @@ import (
 // Each clone's daemon keeps its own settings, so a choice made on the page's All repos tab is written
 // to one record for the machine, in the clones directory beside the clones' own records, and every
 // daemon that reads a newer write than it has taken copies what that write set into its own
-// settings. A clone that joins later takes everything the record holds when its daemon first runs.
+// settings. A clone that joins later takes everything the record holds when its daemon first runs,
+// the file switches included (Tyler, 2026-11-28).
 // A repo's own page can still change a setting afterwards, for that repo alone, and it stays so
 // until the next All repos change of that setting.
 //
