@@ -53,7 +53,8 @@
  * Base tokens from T3 Code's dark theme (index.css :root under @variant dark). The page starts
  * with Dim's overrides below.
  */
-:root {
+:root,
+.peek {
   color-scheme: dark;
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -125,7 +126,8 @@
 }
 
 /* The app sidebar's own hierarchy (index.css [data-app-sidebar]). */
-[data-app-sidebar] {
+[data-app-sidebar],
+.peek-side {
   --sidebar: #000;
   --sidebar-foreground: #f1f3f7;
   --sidebar-muted-foreground: #a3a3a3;
@@ -146,7 +148,7 @@
  * looked before it followed T3 Code (#179): a dark sidebar, a lighter list, and the conversation
  * lightest. Light is T3 Code's light theme (index.css :root).
  */
-:root[data-theme="dim"] {
+:is(:root, .peek)[data-theme="dim"] {
   --background: #2a2c32;
   --foreground: #e3e4e8;
   --card: #2f3238;
@@ -172,7 +174,8 @@
   --edge: color-mix(in oklab, var(--foreground) 50%, transparent);
   --dot-off: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
 }
-[data-theme="dim"] [data-app-sidebar] {
+[data-theme="dim"] [data-app-sidebar],
+.peek[data-theme="dim"] .peek-side {
   --sidebar: #1e2024;
   --sidebar-foreground: #e3e4e8;
   --sidebar-muted-foreground: #a3a6b0;
@@ -184,7 +187,7 @@
   --secondary-label: #a3a6b0;
 }
 
-:root:is([data-theme="light"], [data-theme="sky"], [data-theme="day"]) {
+:is(:root, .peek):is([data-theme="light"], [data-theme="sky"], [data-theme="day"]) {
   color-scheme: light;
   --background: oklch(99.2% 0 0);
   --foreground: oklch(21% 0.006 285.885);
@@ -223,7 +226,8 @@
   --edge: color-mix(in oklab, var(--foreground) 55%, transparent);
   --dot-off: var(--muted-foreground);
 }
-:is([data-theme="light"], [data-theme="sky"], [data-theme="day"]) [data-app-sidebar] {
+:is([data-theme="light"], [data-theme="sky"], [data-theme="day"]) [data-app-sidebar],
+.peek:is([data-theme="light"], [data-theme="sky"], [data-theme="day"]) .peek-side {
   --sidebar: oklch(98.5% 0 0);
   --sidebar-foreground: oklch(21% 0.006 285.885);
   --sidebar-muted-foreground: oklch(48% 0.016 285.938);
@@ -235,7 +239,7 @@
 }
 
 /* Sky uses the Figma v3 palette and Rubik, with Light's status colors and the usual panes. */
-:root[data-theme="sky"] {
+:is(:root, .peek)[data-theme="sky"] {
   --font-sans: "Rubik Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --background: #f4f8fd;
   --foreground: #05224d;
@@ -256,7 +260,8 @@
   --composer-edge: var(--border);
   --surface-grain: none;
 }
-[data-theme="sky"] [data-app-sidebar] {
+[data-theme="sky"] [data-app-sidebar],
+.peek[data-theme="sky"] .peek-side {
   --sidebar: #e3eefb;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
@@ -274,7 +279,7 @@
 /* Murmur Night (id "night") is the Figma v3 design's dark version: near-black navy panes, white
  * text, the v3 blue for what is picked or pressed and a person's own messages, and light blue for
  * quieter text. */
-:root[data-theme="night"] {
+:is(:root, .peek)[data-theme="night"] {
   --font-sans: "Rubik Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --background: #0b1321;
   --foreground: #fff;
@@ -306,7 +311,8 @@
   --dot-off: color-mix(in oklab, #9ccbf3 70%, transparent);
   --surface-grain: none;
 }
-[data-theme="night"] [data-app-sidebar] {
+[data-theme="night"] [data-app-sidebar],
+.peek[data-theme="night"] .peek-side {
   --sidebar: #0b1321;
   --sidebar-foreground: #fff;
   --sidebar-muted-foreground: #b8c5d8;
@@ -443,7 +449,7 @@
  * Murmur Night is: navy text on white glass over a butter page, a cream sidebar, butter for the
  * picked sidebar row, and the v3 blue for what is pressed and a person's own messages. The colours
  * of states are Light's, a step darker for cream. */
-:root[data-theme="day"] {
+:is(:root, .peek)[data-theme="day"] {
   --font-sans: "Rubik Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --background: #fffcef; /* the v3 card, white at 74% over the butter page */
   --foreground: #05224d;
@@ -484,7 +490,8 @@
   --dot-off: color-mix(in oklab, #3a4f73 80%, transparent);
   --surface-grain: none;
 }
-[data-theme="day"] [data-app-sidebar] {
+[data-theme="day"] [data-app-sidebar],
+.peek[data-theme="day"] .peek-side {
   --sidebar: #fffdf4;
   --sidebar-foreground: #05224d;
   --sidebar-muted-foreground: #3a4f73;
@@ -1756,6 +1763,150 @@ a.g-pr:hover {
 .tip.on {
   opacity: 1;
   transform: none;
+}
+
+/* The theme preview (themepeek.js, #1131): a tiny drawing of the page, shapes only, that opens from a
+ * theme button. It is a stand-in for the page: its own data-theme gives it that theme's variables,
+ * which is why the theme blocks above also select .peek and .peek-side. */
+.peek {
+  position: fixed;
+  z-index: 99;
+  top: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  width: 150px;
+  height: 96px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 26%, transparent);
+  border-radius: 9px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(3px);
+  transition:
+    opacity 0.12s var(--ease),
+    transform 0.12s var(--ease),
+    visibility 0s 0.12s;
+}
+.peek[data-side="above"] {
+  transform: translateY(-3px);
+}
+.peek.on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.peek-side,
+.peek-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 5px;
+}
+.peek-side {
+  width: 38px;
+  box-sizing: border-box;
+  border-radius: 8px 0 0 8px;
+  background: var(--sidebar);
+}
+.peek-main {
+  flex: 1;
+  padding: 7px;
+}
+.peek-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 10px;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.peek-row.on {
+  background: var(--sidebar-row-active);
+}
+.peek-dot,
+.peek-bar,
+.peek-bubble,
+.peek-send {
+  flex: none;
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+.peek-dot,
+.peek-send {
+  width: 6px;
+  height: 6px;
+  background: var(--primary);
+}
+.peek-bar {
+  height: 3px;
+  width: 100%;
+}
+.peek-side .peek-bar {
+  flex: 1;
+  width: auto;
+  background: color-mix(in oklab, var(--sidebar-foreground) 28%, transparent);
+}
+.peek-row.on .peek-dot {
+  background: var(--sidebar-foreground);
+}
+.peek-row.on .peek-bar {
+  background: color-mix(in oklab, var(--sidebar-foreground) 55%, transparent);
+}
+.peek-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.peek-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 1px;
+}
+.peek-lines .peek-bar:last-child {
+  width: 60%;
+}
+.peek-bubble {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  width: 62%;
+  height: 14px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--message-surface);
+}
+.peek-bubble .peek-bar {
+  background: color-mix(in oklab, var(--foreground) 50%, transparent);
+}
+.peek-composer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 16px;
+  box-sizing: border-box;
+  margin-top: auto;
+  padding: 0 4px 0 6px;
+  border: 1px solid var(--composer-edge);
+  border-radius: 6px;
+  background: var(--composer);
+}
+.peek-composer .peek-bar {
+  width: 45%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek,
+  .peek[data-side="above"] {
+    transform: none;
+    transition: none;
+  }
 }
 .side-tag .icon,
 .side-msg .icon,
