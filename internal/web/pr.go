@@ -149,7 +149,11 @@ func (c *prCache) close() {
 
 // get returns what is known of each branch's PR, leaving out branches with none, and starts a
 // listing if the last is old. With no branch to show a PR for, it asks GitHub nothing.
-func (c *prCache) get(branches []string) map[string]PR {
+func (c *prCache) get(branches []string) map[string]PR { return c.answer(branches, true) }
+
+// answer is get that starts a listing only if refresh: a page nobody can see is answered from what
+// is held, so it doesn't spend the person's GitHub allowance (#1378).
+func (c *prCache) answer(branches []string, refresh bool) map[string]PR {
 	out := map[string]PR{}
 	wanted := false
 	c.mu.Lock()
@@ -163,7 +167,7 @@ func (c *prCache) get(branches []string) map[string]PR {
 			out[b] = pr
 		}
 	}
-	if wanted && !c.closed && !c.inflight && time.Since(c.fetched) >= prTTL {
+	if refresh && wanted && !c.closed && !c.inflight && time.Since(c.fetched) >= prTTL {
 		c.inflight = true
 		c.wg.Add(1) // under mu, which close takes before it waits, so never after the wait began
 		go c.refresh()
