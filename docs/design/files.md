@@ -14,9 +14,11 @@ Tyler, 2026-11-16 (#765): files have to be turned on, each way, in Settings, and
 kept from the agents, so a person can send and see files on the page while their agents don't.
 Each device has, for each repo, a main switch each way, **Send files** and **Receive files**
 (`sendFiles`, `receiveFiles`), off until the person turns it on, there or for every repo in
-**All repos**, which also sets it in repos joined later (#816, [page](page.md)). That goes for
-anyone who used files on a nightly too. Once one is on, a second under it, **Agents too**, says
-whether it is the agents' as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`).
+**All repos** (#816, [page](page.md)). A repo joined later takes the choices there, Agents too
+included, so its files can be on from the start: the one exception to turning them on in each repo
+(Tyler, 2026-11-28). Off at first goes for anyone who used files on a nightly too. Once one is on,
+a second under it, **Agents too**, says whether it is the agents' as well; it is, unless turned off
+(`agentsSendOff`, `agentsReceiveOff`).
 All are kept in `settings.json` with the page's other settings. If the daemon can't use that file,
 both main switches are off, and Agents too stays off until the person turns it on, even if it was
 on before.
@@ -44,7 +46,13 @@ own switches, which apply again if the mesh owner allows files.
   `send` says which recipients get the text alone. `who` doesn't show it, for the same reason as
   Send files (#859).
   What a session sends another on the same device is there already and fetched from nowhere, so it
-  is shown.
+  is shown. Turned on again, by a person or the mesh owner's policy, it fetches the files of the
+  messages still in an inbox that came without them (#1316), and so does a daemon starting with it
+  on. Until each is here, the session is told the path it will be saved at and that it is on its
+  way: it may not read the message again, as an inbox lets go of what it returns. New messages'
+  files are fetched before these. Each message's are fetched this way once, so a failed fetch, or
+  files deleted to stay under `FilesHeld`, isn't repeated at every start (`FilesDone`). A message
+  older than `FileKeep` is left alone, as its files are gone from the remote by then.
 - **`lookup` shows them, every time:** one `files:` line, so an agent can check its own name or
   another's before it tries (Tyler, 2026-11-17). For a session here it says whether it sends files
   and whether it takes them from other devices, from this device's switches, the person's own for a
