@@ -2470,6 +2470,7 @@ a.g-pr:hover {
 .settings-tabs {
   align-self: flex-start;
   margin-inline: 1rem;
+  margin-bottom: 1.25rem; /* room for the tabs' hint, which opens below them (tips.js), clear of the first heading */
 }
 .settings-panel {
   display: flex;

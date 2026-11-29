@@ -204,6 +204,12 @@ from it is in [a person on the page](people.md).
   Availability, each session's own choices, the account and Mutes stay per repo: they are about one
   mesh, or one repo's sessions. `web/allrepos.go` has the details. A daemon whose page has no clones
   directory shows no tab, and Appearance and About stay under "For every repo".
+- **Each tab has a hover hint** (#1353, Tyler: the names are "hella confusing for new users"): the
+  page's own tip (`tips.js`), on hover and keyboard focus, opening below the tabs (`data-tip-side`), so it doesn't cover the line above, saying whose settings the tab holds and
+  which repos they cover. The same text is the tab's `aria-description`, which a screen reader reads
+  once, because the tip's `aria-describedby` replaces it while the tip shows. Without an All repos
+  tab, This device's hint adds that Appearance and About are for every repo. A touchscreen has no
+  hover, so the line at the top of each tab says the same.
 - **An open page keeps the daemon up.** The page polls every 3 s, 15 s in a hidden tab. A call with
   the token from a page someone can see counts as an open page for 2 minutes and stops the 10-minute
   idle countdown, so a daemon with nothing else to do exits about 12 minutes after its page is

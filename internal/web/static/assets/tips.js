@@ -21,6 +21,7 @@ export { refreshTip, showTipNow };
 // picked each time its tip opens, by weight, and never the one before; it keeps that line while it stays open,
 // through renders. With
 // data-tip-align="end" the tip lines up with the element's right edge, for one at the top right.
+// With data-tip-side="below" the tip opens under the element when there is room, for one with text above it.
 const tip = h("div", { class: "tip", id: "page-tip" });
 document.body.append(tip);
 let tipFor = null; // the element whose tip shows, or is about to
@@ -96,7 +97,9 @@ function showTip(el, atPointer) {
   const mid = atPointer && r.width > 120 ? pointerX : r.left + r.width / 2;
   const left = el.dataset.tipAlign === "end" ? r.right - t.width : mid - t.width / 2;
   const x = Math.max(6, Math.min(left, window.innerWidth - t.width - 6));
-  const above = r.top - t.height - 6 >= 6;
+  const fitsAbove = r.top - t.height - 6 >= 6;
+  const fitsBelow = r.bottom + t.height + 6 <= window.innerHeight - 6;
+  const above = el.dataset.tipSide === "below" ? !fitsBelow && fitsAbove : fitsAbove;
   tip.style.left = x + "px";
   tip.style.top = (above ? r.top - t.height - 6 : r.bottom + 6) + "px";
   tip.dataset.side = above ? "top" : "bottom";
