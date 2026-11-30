@@ -154,11 +154,9 @@ function accountSection() {
   const acctNick = ui.state?.account?.nick || "";
   const offerNick = offer ? (acctNick || offer.nick || "") : "";
   const value = ui.accountDraft ?? (a?.name || offer?.name || ui.state?.account?.suggested || "");
-  const nameNote = a?.taken
-    ? "The person on " + a.taken + " chose this name first. Choose another; until you do, you can't send."
-    : takenOffer
-      ? (takenOffer.taken ? "Someone on " + takenOffer.taken + " already uses " + takenOffer.name + " here. Choose another below." : "Can't use " + takenOffer.name + " from " + takenOffer.repo + ": " + takenOffer.problem)
-      : "Teammates and their agents see it, and send to it.";
+  const nameNote = takenOffer
+    ? (takenOffer.taken ? "Someone on " + takenOffer.taken + " already uses " + takenOffer.name + " here. Choose another below." : "Can't use " + takenOffer.name + " from " + takenOffer.repo + ": " + takenOffer.problem)
+    : "Teammates and their agents see it, and send to it.";
   return h(
     "section",
     { class: "section" },

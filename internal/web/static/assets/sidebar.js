@@ -255,22 +255,14 @@ function deviceGroup(d) {
 }
 
 // The foot says who you are here and carries the update notice. With no account yet, it is where
-// you get one; with a name someone else claimed first (#268), where you choose another.
+// you get one.
 function sidebarFoot() {
   const a = me();
   const update = updateItem();
   const offer = !a ? primaryOffer() : null;
   const offerTip = offer ? "Use " + offer.name + (offer.nick ? " (" + offer.nick + ")" : "") + " from " + offer.repo + ". Kept private until you accept." : "";
   const chip = a
-    ? a.taken
-      ? h(
-          "button",
-          { class: "account-chip", title: "Someone else chose your name first. Choose a new one to send again.", "data-key": "account-chip", onclick: () => askForName(null) },
-          avatar(a.name, false),
-          h("span", { class: "account-name truncate" }, a.name),
-          h("span", { class: "name-taken" }, "New name"),
-        )
-      : h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => goSettings("device") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name), ownerBadge(ui.state?.device))
+    ? h("button", { class: "account-chip", title: "Your account", "data-key": "account-chip", onclick: () => goSettings("device") }, avatar(a.name, false), h("span", { class: "account-name truncate" }, a.name), ownerBadge(ui.state?.device))
     : offer
       ? h("button", { class: "account-chip account-offer", title: offerTip, "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank account-offer-ico", "aria-hidden": "true" }, offer.name[0].toUpperCase()), h("span", { class: "account-name truncate" }, "Use " + offer.name + "?"))
       : h("button", { class: "account-chip account-none", title: "Agents see your name, and send to it.", "data-key": "account-chip", onclick: () => askForName(null) }, h("span", { class: "avatar account-blank", "aria-hidden": "true" }, icon("user")), h("span", { class: "account-name truncate" }, "Choose your name"));

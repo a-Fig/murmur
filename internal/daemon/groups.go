@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/names"
 	"github.com/a-Fig/murmur/internal/proto"
@@ -35,9 +34,8 @@ const groupAddMaxAge = time.Hour
 
 // groupMembersLocked is who a message to group would reach, as far as this device can see, less the
 // session at except: the names (or addresses) of its sessions here and in live peers' presence that
-// have the tag. old lists those of them on a device whose daemon is from before groups, which won't
-// give them the message. Caller holds mu.
-func (d *Daemon) groupMembersLocked(group, except string) (members, old []string) {
+// have the tag. Caller holds mu.
+func (d *Daemon) groupMembersLocked(group, except string) (members []string) {
 	for _, s := range d.sortedSessionsLocked() {
 		addr := bus.Addr(d.device, s.id)
 		if addr != except && !d.offMeshLocked(s.id) && tags.Has(d.tagsOfLocked(s), group) {
@@ -53,20 +51,16 @@ func (d *Daemon) groupMembersLocked(group, except string) (members, old []string
 			if !tags.Has(s.Tags, group) {
 				continue
 			}
-			who := nameOr(s.Name, bus.Addr(dev, s.ID))
-			members = append(members, who)
-			if !p.pres.Groups {
-				old = append(old, who)
-			}
+			members = append(members, nameOr(s.Name, bus.Addr(dev, s.ID)))
 		}
 	}
-	return members, old
+	return members
 }
 
-// groupNoteLocked is what the sender at from is told of a message to group: who it reaches, who it
-// can't, and whether the group's answers will reach the sender. Caller holds mu.
+// groupNoteLocked is what the sender at from is told of a message to group: who it reaches, and
+// whether the group's answers will reach the sender. Caller holds mu.
 func (d *Daemon) groupNoteLocked(group, from string) string {
-	members, old := d.groupMembersLocked(group, from)
+	members := d.groupMembersLocked(group, from)
 	_, sess := bus.SplitAddr(from)
 	var parts []string
 	if len(members) == 0 {
@@ -74,10 +68,6 @@ func (d *Daemon) groupNoteLocked(group, from string) string {
 			"A session joins a group by adding its tag with the tags tool, and you can add sessions to one with that tool's for.", group))
 	} else {
 		parts = append(parts, fmt.Sprintf("%s has %d other member(s) right now: %s.", group, len(members), strings.Join(members, ", ")))
-	}
-	if len(old) > 0 {
-		parts = append(parts, fmt.Sprintf("%s won't get it: that device's %s is from before groups, and gives its sessions nothing sent to one. Send to them by name.",
-			strings.Join(old, ", "), brand.Product))
 	}
 	if s := d.sessions[sess]; s != nil && !tags.Has(d.tagsOfLocked(s), group) {
 		parts = append(parts, fmt.Sprintf("You aren't in %s, so answers sent to the group won't reach you: add %s to your tags to follow it.", group, group))
@@ -138,8 +128,6 @@ func (d *Daemon) addToGroups(ctx context.Context, id string, req proto.Request) 
 			why = d.offlineWhyLocked(dev, sess, who)
 		case !d.addressKnownLocked(dev, sess):
 			why = who + " isn't in any device's presence right now, so it can't be added. Check `who`."
-		case dev != d.device && !d.peers[dev].pres.Groups:
-			why = fmt.Sprintf("%s is on a device whose %s is from before groups, so it can't be added to one until that device updates", who, brand.Product)
 		case d.hasMutedLocked(dev, sess, from):
 			// Its device wouldn't apply the add (applyGroupAddLocked); the adder learns of the mute
 			// here, as a send to it does.

@@ -235,7 +235,8 @@ Off holds only on an owner whose Murmur knows the setting. `v0.5.6-nightly.20261
 and not this setting, so it checks whenever the owner is in Team mode, and any older owner that
 signs a policy drops `autoRotate`. So ownership goes only to a device whose presence says it follows
 the setting (`teamAdmin` 4), and an owner running that nightly has to update for Off to take
-effect. A daemon that saves `state.json` without knowing the field drops it from its cached policy.
+effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older) or 4 (v0.5.6); 1 to 3 were in
+nightlies only, so since #1408 every check (a transfer, a mode switch) asks for 4. A daemon that saves `state.json` without knowing the field drops it from its cached policy.
 The cache records which policy fields it was written with (`teamPolicyV`), and a daemon that finds
 fewer reads the team history again from its root, where the signed value is. The read goes at least
 to the cached tip, from the clone's own objects, so it finishes even while the remote has no team

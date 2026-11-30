@@ -298,11 +298,11 @@ func (d *Daemon) personNameProblemLocked(name string) string {
 }
 
 // nameTakenLocked is the device whose person has name, other than this one, "" if none. Once the
-// registry has been read by a daemon that keeps people's claims, only a claim there or a live
-// presence takes a name: a sighting in People alone may be a presence long gone, and the claim
-// decides between two people anyway (#268). Before that read, any sighting counts. Caller holds mu.
+// registry has been read this run, only a claim there or a live presence takes a name: a sighting
+// in People alone may be a presence long gone, and the claim decides between two people anyway
+// (#268). Before that read, any sighting counts. Caller holds mu.
 func (d *Daemon) nameTakenLocked(name string) string {
-	if !d.namesChecked || !d.st.NamesPeople {
+	if !d.namesChecked {
 		if addr, ok := d.resolvePersonLocked(name); ok && addr != d.personAddr() {
 			dev, _ := bus.SplitAddr(addr)
 			return dev
@@ -340,23 +340,11 @@ func (d *Daemon) accountLocked() web.Account {
 	if d.st.Person == "" {
 		return web.Account{Suggested: d.suggestedNameLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo}
 	}
-	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Taken: d.nameTakenByLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left}
+	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left}
 	for _, m := range d.st.Inbox[bus.PersonSession] {
 		a.Unread = append(a.Unread, d.pageIDOfLocked(m.Event)) // as the page knows the message
 	}
 	return a
-}
-
-// nameTakenByLocked is the device whose person claimed this device's person's name in the names
-// registry first, "" if nobody else did. That can only be a name chosen before people were in the
-// registry (#268), and the page asks them for another. Caller holds mu.
-func (d *Daemon) nameTakenByLocked() string {
-	addr := d.st.PersonClaims[d.st.Person]
-	if d.st.Person == "" || addr == "" || addr == d.personAddr() {
-		return ""
-	}
-	dev, _ := bus.SplitAddr(addr)
-	return dev
 }
 
 // claimPersonName claims name for this device's person in the names registry, by the same leased
@@ -372,8 +360,8 @@ func (d *Daemon) claimPersonName(ctx context.Context, name string) error {
 	read := d.namesChecked
 	d.mu.Unlock()
 	if !read {
-		// The registry as this daemon last read it may lack a claim made since, or one an older
-		// daemon passed over (see NamesPeople); a claim on top of it would land all the same.
+		// The registry as this daemon last read it may lack a claim made since; a claim on top of
+		// it would land all the same.
 		if err := d.pollOnce(ctx); err != nil {
 			return fmt.Errorf("couldn't read the names on the remote: %v", err)
 		}
@@ -466,14 +454,10 @@ func (s pageSource) Send(ctx context.Context, to, text string, files []web.Uploa
 	}
 	d.awaitFirstSync(ctx) // as send does for a session: the names it resolves, and its push
 	d.mu.Lock()
-	named, takenBy := d.st.Person != "", d.nameTakenByLocked()
+	named := d.st.Person != ""
 	d.mu.Unlock()
 	if !named {
 		return web.Sent{}, errors.New("choose a name first")
-	}
-	if takenBy != "" {
-		// Their messages would carry a name that reaches someone else.
-		return web.Sent{}, fmt.Errorf("the person on %s has your name; choose another before you send", takenBy)
 	}
 	uploads := make([]sendFile, len(files))
 	for i, f := range files {

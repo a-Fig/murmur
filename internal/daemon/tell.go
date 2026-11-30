@@ -29,12 +29,6 @@ func (d *Daemon) isTellNotice(e bus.Event) bool {
 	return e.Type == bus.Message && e.From == bus.Addr(d.device, bus.ReceiptFrom)
 }
 
-// waitedFor is those of rec's recipients whose marks are waited for: all but those whose device
-// writes none.
-func waitedFor(rec *sentRecord) []string {
-	return slices.DeleteFunc(slices.Clone(rec.To), func(a string) bool { return slices.Contains(rec.Old, a) })
-}
-
 // tellLocked tells the sender of rec, if it asked to be told (#276) and hasn't been: once every
 // recipient whose device writes marks has got as far as it asked, or, with late, wherever they have
 // got to. The notice goes in the sender's inbox, from Murmur, and never starts a turn of its own
@@ -45,9 +39,8 @@ func (d *Daemon) tellLocked(msg string, rec *sentRecord, late bool) {
 	if rec.Tell == "" || rec.Told {
 		return
 	}
-	waited := waitedFor(rec)
 	short := 0
-	for _, addr := range waited {
+	for _, addr := range rec.To {
 		if !reached(rec.Marks[addr].State, rec.Tell) {
 			short++
 		}
@@ -64,7 +57,7 @@ func (d *Daemon) tellLocked(msg string, rec *sentRecord, late bool) {
 	if dev != d.device || sess == "" {
 		return
 	}
-	subject, body := tellText(rec, waited, short, d.labelerLocked())
+	subject, body := tellText(rec, short, d.labelerLocked())
 	d.addInboxLocked(sess, bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message,
 		From: bus.Addr(d.device, bus.ReceiptFrom), To: to, At: time.Now().UTC(), Subject: subject, Body: body})
 }
@@ -85,9 +78,9 @@ func reached(state, want string) bool {
 
 // tellText is the subject and body of the notice tellLocked gives: whether the message got as far
 // as its sender asked with every recipient, and then where it is with each, by name.
-func tellText(rec *sentRecord, waited []string, short int, label func(string) string) (subject, body string) {
+func tellText(rec *sentRecord, short int, label func(string) string) (subject, body string) {
 	verb := map[string]string{bus.MarkDelivered: "been told of", bus.MarkRead: "read"}[rec.Tell]
-	if short == 0 && slices.ContainsFunc(waited, func(a string) bool { return rec.Marks[a].State == bus.MarkHanded }) {
+	if short == 0 && slices.ContainsFunc(rec.To, func(a string) bool { return rec.Marks[a].State == bus.MarkHanded }) {
 		verb = "got" // some as a turn, which the body says; only for delivered (reached)
 	}
 	about := "your message " + strconv.Quote(bus.OneLine(rec.Subject, 60))
@@ -96,14 +89,12 @@ func tellText(rec *sentRecord, waited []string, short int, label func(string) st
 		subject = label(rec.To[0]) + " has been handed " + about + " as a turn"
 	case short == 0 && len(rec.To) == 1:
 		subject = label(rec.To[0]) + " has " + verb + " " + about
-	case short == 0 && len(waited) == len(rec.To):
-		subject = fmt.Sprintf("All %d recipients have %s %s", len(rec.To), verb, about)
 	case short == 0:
-		subject = fmt.Sprintf("All %d recipients that send receipts have %s %s", len(waited), verb, about)
+		subject = fmt.Sprintf("All %d recipients have %s %s", len(rec.To), verb, about)
 	case len(rec.To) == 1:
 		subject = label(rec.To[0]) + " hasn't " + verb + " " + about + " yet"
 	default:
-		subject = fmt.Sprintf("%d of %d recipients haven't %s %s yet", short, len(waited), verb, about)
+		subject = fmt.Sprintf("%d of %d recipients haven't %s %s yet", short, len(rec.To), verb, about)
 	}
 	var b strings.Builder
 	for _, addr := range sortedBy(rec.To, label) {
@@ -117,9 +108,6 @@ func tellText(rec *sentRecord, waited []string, short int, label func(string) st
 
 // tellState says where message rec is with the recipient at addr, and since when.
 func tellState(rec *sentRecord, addr string) string {
-	if slices.Contains(rec.Old, addr) {
-		return "its " + brand.Product + " is too old to send receipts"
-	}
 	m, ok := rec.Marks[addr]
 	if !ok {
 		return "not heard from: its device may be down, or hasn't fetched the message yet"

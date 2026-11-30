@@ -112,7 +112,7 @@ function askForName(then) {
   ui.setup = {
     mode: "edit",
     offerIndex: -1,
-    name: (a?.taken && a.name) || a?.suggested || "",
+    name: a?.suggested || "",
     nick: a?.nick || offerNick,
     error: "",
     busy: false,
@@ -136,7 +136,7 @@ async function submitName() {
   const existingNick = a?.nick || "";
   if (setup.mode === "offer" && offer) {
     if (!existingNick && offer.nick) payload.nick = offer.nick;
-  } else if (offers.length > 0 && !a?.taken) {
+  } else if (offers.length > 0) {
     const trimmedNick = setup.nick.trim();
     if (trimmedNick !== existingNick) payload.nick = trimmedNick;
   }
@@ -196,7 +196,6 @@ function dialog(label, close, ...kids) {
 function setupDialog() {
   const s = ui.setup;
   const a = ui.state?.account;
-  const taken = me()?.taken || "";
   const offers = !a?.name ? accountOffers() : [];
   const usable = !a?.name ? usableOffers() : [];
   if (s.mode === "offer") {
@@ -318,23 +317,21 @@ function setupDialog() {
       ),
     );
   }
-  const hasCrossRepo = offers.length > 0 && !taken;
+  const hasCrossRepo = offers.length > 0;
   const takenNotice = hasCrossRepo ? takenOfferNotice(offers) : "";
   const nickProblem = hasCrossRepo ? (offers.find((o) => o.nickProblem)?.nickProblem || "") : "";
   return dialog(
-    taken ? "Choose a new name" : "Choose your name",
+    "Choose your name",
     close,
-    h("h2", { class: "dialog-title" }, taken ? "Choose a new name" : "Choose your name"),
+    h("h2", { class: "dialog-title" }, "Choose your name"),
     h(
       "p",
       { class: "dialog-line" },
-      taken
-        ? "The person on " + taken + " chose " + me().name + " first, so messages to that name go to them. Pick another; what was sent to you before still reaches you."
-        : takenNotice
-          ? takenNotice + " Pick another name below — continuing shares it with this repo's team."
-          : hasCrossRepo
-            ? "Kept private on your machine. Continue to share your name with this repo's team."
-            : "Agents see it, and send to it.",
+      takenNotice
+        ? takenNotice + " Pick another name below — continuing shares it with this repo's team."
+        : hasCrossRepo
+          ? "Kept private on your machine. Continue to share your name with this repo's team."
+          : "Agents see it, and send to it.",
     ),
     h(
       "form",

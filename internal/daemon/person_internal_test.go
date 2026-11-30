@@ -59,7 +59,7 @@ func TestTheFirstDeviceSeenWithAPersonsNameKeepsIt(t *testing.T) {
 	if _, ok := d.st.People["grace"]; ok {
 		t.Errorf("a name only a message carried was recorded")
 	}
-	d.namesChecked, d.st.NamesPeople = true, true
+	d.namesChecked = true
 	if dev := d.nameTakenLocked("grace"); dev != "" {
 		t.Errorf("grace, which only a message carried, is taken by %s", dev)
 	}

@@ -39,7 +39,6 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "loopback address to listen on")
-	taken := flag.Bool("taken", false, "start with an account named maya, a name the person on maya-mbp chose first (#268)")
 	upd := flag.String("update", "none", "what the page is told of a newer release: none, auto (being installed), manual (updates off), stuck (this daemon's updater has stopped and the installer can, #1217), stuck-path (it has stopped on a binary the installer doesn't write), or ready (installed, waiting for a restart)")
 	updates := flag.String("updates", "on", "the machine's update setting (#1045): off, on or nightly")
 	updatesOverride := flag.Bool("updates-override", false, "act as if this repo's git config sets murmur.update false")
@@ -76,9 +75,6 @@ func main() {
 		src.version.Latest, src.version.Auto, src.version.Ready = "0.3.1", true, true
 	default:
 		log.Fatalf("-update must be none, auto, manual, stuck, stuck-path or ready")
-	}
-	if *taken {
-		src.account = web.Account{Name: "maya", Addr: src.self + "/human", Taken: "maya-mbp-91c0"}
 	}
 	switch *updates {
 	case web.UpdatesOff, web.UpdatesOn, web.UpdatesNightly:
@@ -693,7 +689,7 @@ func (f *fixtures) SetAccount(ctx context.Context, name string, nick *string) (w
 	if nick != nil {
 		f.account.Nick = *nick
 	}
-	f.account.Name, f.account.Addr, f.account.Suggested, f.account.Taken, f.account.Offers = name, f.self+"/human", "", "", nil
+	f.account.Name, f.account.Addr, f.account.Suggested, f.account.Offers = name, f.self+"/human", "", nil
 	for i := range f.devices {
 		if f.devices[i].Self {
 			f.devices[i].Person = &web.Person{Name: name, Addr: f.account.Addr, LastActive: time.Now(), Tags: tags.Person()}
@@ -739,13 +735,10 @@ func parseOffers(spec string, devices []web.Device) []web.AccountOffer {
 // seconds later, as an agent does, going active first so the page can show it working.
 func (f *fixtures) Send(ctx context.Context, to, text string, files []web.Upload) (web.Sent, error) {
 	f.mu.Lock()
-	takenBy, invisible := f.account.Taken, f.settings.Mode == web.ModeInvisible
+	invisible := f.settings.Mode == web.ModeInvisible
 	f.mu.Unlock()
 	if invisible {
 		return web.Sent{}, errors.New("this device is invisible: go online in Settings to send")
-	}
-	if takenBy != "" {
-		return web.Sent{}, fmt.Errorf("the person on %s has your name; choose another before you send", takenBy)
 	}
 	select {
 	case <-time.After(700 * time.Millisecond):
@@ -816,11 +809,7 @@ func (f *fixtures) receive(m web.Message) {
 		for _, s := range d.Sessions {
 			if s.Addr == m.ToAddr || m.ToKind == web.ToAll || m.ToKind == web.ToDevice && d.ID == m.To ||
 				m.ToKind == web.ToGroup && slices.ContainsFunc(s.Tags, func(t tags.Tag) bool { return t.Name == m.To }) {
-				r := web.Receipt{Addr: s.Addr, Name: s.Name}
-				if d.ID == "sam-thinkpad-a81e" {
-					r.State = web.ReceiptNone
-				}
-				rs = append(rs, r)
+				rs = append(rs, web.Receipt{Addr: s.Addr, Name: s.Name})
 			}
 		}
 	}
@@ -833,9 +822,6 @@ func (f *fixtures) receive(m web.Message) {
 	f.receipts[m.ID] = rs
 	steps := []string{bus.MarkQueued, bus.MarkDelivered, bus.MarkRead}
 	for i := range rs {
-		if rs[i].State == web.ReceiptNone {
-			continue
-		}
 		last := 1 + mrand.IntN(len(steps)) // some stay queued or delivered
 		if len(rs) == 1 {
 			last = len(steps)

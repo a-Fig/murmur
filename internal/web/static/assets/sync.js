@@ -17,7 +17,6 @@ import {
 } from "./tags.js";
 import { conversationOf, composers, composing, deviceMode, namesOf } from "./messages.js";
 import { fetched, attached, trimFetched, followFileSwitches, FILE_SWITCHES } from "./files.js";
-import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
 import { loadUpdates } from "./updates.js";
 
@@ -337,12 +336,6 @@ async function poll() {
     stateAskedAt = asked;
     followFileSwitches(state, repoFilesWereOff);
     forgetJoins();
-    // Someone else claimed this name first (#268): ask for another, once per page, unless something
-    // is already being asked.
-    if (state.account?.taken && !ui.takenAsked && !ui.setup && !ui.picker && !ui.tagMenu) {
-      ui.takenAsked = true;
-      setTimeout(() => askForName(null), 0);
-    }
     trimMessages();
     for (const id of ui.readLocal) if (!state.account?.unread?.includes(id)) ui.readLocal.delete(id);
     ui.outbox = ui.outbox.filter((item) => !(item.id && ui.ids.has(item.id)));

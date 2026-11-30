@@ -23,7 +23,7 @@ own session.
   2026-11-09). #249 kept people out of it to avoid that push, which let two people who chose one
   name before either daemon saw the other both keep it, and a message to it could reach the wrong
   one. Choosing a name now waits for the claim to land, and the page tells the second person it is
-  taken; until they choose another they can't send. A person's name can't have a session name's
+  taken. A person's name can't have a session name's
   form, so an address never reads as both, and an older daemon passes the claim over. The first
   claim stands and is never forgotten, so a message to an old name still reaches its owner, and a
   registry rewritten by an older daemon, which drops claims, is repaired with them. The cost:
@@ -33,8 +33,10 @@ own session.
   and only a registry claim moves it; a sync reads the registry and presences before the logs
   (#304), so a claim is known before any message. A message's name is shown only if the sender holds
   it, and otherwise the message is from its address; it is never recorded, since one device could
-  send a thousand under different names. The cost: a person from before #272, with no claim, who
-  re-clones keeps resolving to the old device until they choose the name again. `who` and the page
+  send a thousand under different names. A name chosen before #272 (v0.3.0) has no claim: until
+  #1408 (2026-11-29) an upgraded daemon claimed it, and the page asked a person whose name someone
+  else had claimed first for another. Every daemon running since v0.3 has done so, and that code is
+  gone. `who` and the page
   list another device's person under their name only if that name reaches them (#350).
 - **A person's direct message wakes a session past the "Within" window**, because they are waiting
   for an answer. It doesn't wake past Never, which a person also chose, nor past do not disturb,

@@ -46,7 +46,7 @@ func TestAPersonSeesHowFarTheirMessageGotOnAnotherDevice(t *testing.T) {
 
 	id := pa.sendText(bobName, "Did the build pass?\nThe one on main.")
 	r, ok := pa.receipt(id, bob)
-	if !ok || r.Name != bobName || r.State == web.ReceiptNone {
+	if !ok || r.Name != bobName {
 		t.Fatalf("the receipt as sent: %+v, %v; want %s waiting for marks", r, ok, bobName)
 	}
 	eventually(t, "queued: it reached bob's device", pa.stateIs(id, bob, bus.MarkQueued))

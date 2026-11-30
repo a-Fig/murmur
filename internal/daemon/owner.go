@@ -23,8 +23,6 @@ type meshOwner struct {
 	Policy bus.RepoPolicy `json:"policy"`
 }
 
-const teamAdminTransfer = 1
-
 // OwnerNote is what `mur owner` says in the owning clone. Ownership is this clone's device ID and
 // signing key, so deleting the clone, or its .git/murmur, before a transfer leaves the mesh with no
 // one who can administer it (#1287).
@@ -227,16 +225,12 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 	}
 	for _, dev := range sortedKeys(d.peers) {
 		p := d.peers[dev]
-		if (dev == to || !d.staleLocked(p)) && p.pres.TeamAdmin < teamAdminTransfer {
+		if (dev == to || !d.staleLocked(p)) && !teamAdminKnown(p) {
 			return bus.TeamRecord{}, fmt.Errorf("update Murmur on %s before transferring ownership", d.deviceCalledLocked(dev))
 		}
 	}
 	if d.peers[to] == nil {
 		return bus.TeamRecord{}, errors.New("ask the new owner to come online in Murmur before transferring ownership")
-	}
-	if d.peers[to].pres.TeamAdmin < teamAdminAutoRotate {
-		// An owner from before the setting would rotate on its own with it off, or drop it on.
-		return bus.TeamRecord{}, fmt.Errorf("update Murmur on %s before transferring ownership: its version doesn't follow the automatic key rotation setting", d.deviceCalledLocked(to))
 	}
 	return bus.TeamRecord{V: bus.Version, Type: bus.TeamTransfer, To: to, NextOwnerKey: pin.Sign, At: at}, nil
 }
