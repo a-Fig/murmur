@@ -85,7 +85,22 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 	entry.Set("args", toAny(museArgs))
 	entry.Set("env", env)
 	entry.Set("mode", "optional")
-	out, changed, err := jsonedit.SetIn(text, []string{"mcpServers", brand.MCPServer}, entry)
+	// On an entry that is there, join sets its own fields, and its own variables in env, and keeps
+	// the rest: a variable or a field the user added stays (#1364).
+	owned := []entryField{{[]string{"command"}, e.Exe}, {[]string{"args"}, toAny(museArgs)}}
+	for _, v := range museEnv() {
+		owned = append(owned, entryField{[]string{"env", v}, "${" + v + ":-}"})
+	}
+	owned = append(owned, entryField{[]string{"mode"}, "optional"})
+	// "required" can't stand beside the mode join sets: Muse would drop every server (above). An
+	// entry with it is the one exception to keeping the user's fields, as join replaced the whole
+	// entry before #1364.
+	out, changed, _, err := mergeServerEntry(text, entrySpec{path: []string{"mcpServers", brand.MCPServer},
+		whole: entry, owned: owned, drop: []string{"required"},
+		remote: isRemoteServer, errRemote: remoteEntryError{"mcpServers." + brand.MCPServer}})
+	if remote := (remoteEntryError{}); errors.As(err, &remote) {
+		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
 	}
