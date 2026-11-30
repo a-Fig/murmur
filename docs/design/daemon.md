@@ -108,14 +108,12 @@ message to T3, so reading the file is running code as the user.
   not the daemon. Until it is proved, a reply is read only up to 4 KB, and after up to 64 MB, about
   half again a full inbox of the longest messages; before, one that never ended was read until the
   deadline.
-- **Daemons from before the proof** (protocol 11 or older) can't prove themselves, so a client sends
-  them nothing at all, not even a stop, and says how to end one. That is the cost of an upgrade from
-  0.2, which never updates itself. `mur stop`, `mur join`, a leave and `mur uninstall` end it by its
-  process instead (#394, 2026-11-11), once the clone's lock is held and only if the process
-  daemon.json names is alive and runs mur, so a reused process ID is never ended; an agent's session
-  never ends a process on its own. Everything that talked to the old daemon failed review first
-  (Sol's reviews before v0.3.0-rc.1 and of #389): even a stop could hand the token, which is also
-  the proof's key, to a process that had taken the port while the old daemon finished.
+- **Daemons from before the proof** (protocol 11 or older, 0.2) can't prove themselves, so a client
+  takes one for no daemon and sends it nothing, not even a stop: a stop could hand the token, which
+  is also the proof's key, to a process that had taken the port while the old daemon finished (Sol's
+  reviews before v0.3.0-rc.1 and of #389). From 0.3 to 0.5.6, `mur stop` and `mur join` ended one
+  by its process (#394); that went in #1414 (2026-11-29), since 0.2 never updated itself
+  and its daemon exits 10 minutes after its last session.
 - **It answers before its first sync** (2026-11-10, #372). That sync may take its whole 10 s, and
   with Windows' process start a new binary's first start on Tyler's laptop took 21 s, past the 15 s
   a starter waits. A registration, `who`, `send` and `lookup` still wait for the sync, at most 10 s,

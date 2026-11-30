@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -922,7 +921,7 @@ type peer struct {
 
 // readFiles is what a device's presence said of files (#859).
 type readFiles struct {
-	files, off, personOff bool // bus.Presence's Files, FilesOff and PersonFilesOff
+	off, personOff bool // bus.Presence's FilesOff and PersonFilesOff
 }
 
 // fetchFail is a ref whose fetch failed: at which listed SHA, and when. It is fetched again on
@@ -1105,8 +1104,7 @@ type state struct {
 	// yet, whose key was its Claude session's (noteNamedInT3Locked, #643). Such a session has an ID
 	// made from its Claude session, as the command line's is, so the registry's address for a name
 	// can't say which of the two the name was given to: this does (shareNameLocked, Sol's reviews).
-	// A daemon from before #643 kept no such record, and none of its names is in it. It only grows,
-	// as Used does.
+	// It only grows, as Used does.
 	NamedInT3 map[string]bool `json:"namedInT3,omitempty"`
 	// Later is, by session ID, the name keys the session shares with another MCP server of its
 	// client process that had them first (uniqueKeyLocked, #38). Kept as long as ThreadLeft is,
@@ -1121,11 +1119,6 @@ type state struct {
 	// NamesRecheck says a presence showed a name never seen here, and the registry is to be read
 	// again from its start, to see whether it lost that name (see notePresenceNameLocked).
 	NamesRecheck bool `json:"namesRecheck,omitempty"`
-	// NamesPeople says the registry was read from its start by a daemon that keeps people's claims
-	// (#268). One from before read their claims and passed over them, so reading on from its
-	// NamesGood would leave them unread for good: without this, the next read starts from the
-	// beginning. NamesGood stays as it was, as it also shows whether the registry was rewritten.
-	NamesPeople bool `json:"namesPeople,omitempty"`
 	// NamePool is the names the registry has set aside for this device that no session has taken
 	// yet, oldest first. NameBinds is each name a session took from the pool whose assignment to it
 	// isn't in the registry yet, with the session's ID. Reserved is each name the registry has set
@@ -1983,15 +1976,6 @@ func (d *Daemon) loadState() error {
 	}
 	if d.st.GrantMark == nil {
 		d.st.GrantMark = map[string]time.Time{}
-	}
-	// V1's daemons also put notes about claims in inboxes, as from Murmur itself, which no address
-	// on the bus can be. This one writes none, and would show one as a teammate's message.
-	for sess, box := range d.st.Inbox {
-		if box = slices.DeleteFunc(box, func(m *inMsg) bool { return m.Event.From == brand.Name }); len(box) == 0 {
-			delete(d.st.Inbox, sess)
-		} else {
-			d.st.Inbox[sess] = box
-		}
 	}
 	return nil
 }

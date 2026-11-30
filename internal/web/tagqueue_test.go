@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness runs the page's own tagsLine, its × and "+ Tag" field, the tag menu's tagSessions and
 // the Hide button's setHidden against a stand-in fetch that holds each request until the harness lets
@@ -144,28 +138,9 @@ async function scenario(tags, run) {
 // whichever control it was; a tag with a meaning of its own goes in the same order, in the one request
 // "+ Tag" has always sent; and a refusal shows in the row.
 func TestTagChangesFromTheRowKeepTheOrderTheyWereMade(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	src := filepath.Join(dir, "page.js")
-	write(src, pageFunctions(t, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
+	wantLines(t, runPage(t, tagQueueHarness, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
 		"hasTag", "isGroupTag", "tagQueues", "groupJoins", "groupMisses", "queueTagChange", "tagSessions", "TAG_SOURCES", "tagsLine", "tagField",
-		"changeTags", "committing", "hideWanted", "setHidden"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, tagQueueHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+		"changeTags", "committing", "hideWanted", "setHidden"), []string{
 		"A: sent remove reviewing, in flight 1, shown reviewing, done remove reviewing, sent add reviewing, shown reviewing waiting reviewing, done add reviewing, sent remove reviewing, done remove reviewing",
 		"B: sent add x, in flight 1, done add x, sent remove reviewing, done remove reviewing, sent add reviewing, done add reviewing",
 		"C: sent add x, in flight 1, shown review,ui,x waiting x,ui,review, done add x, sent add ui,model:opus-5.5,hidden,review, done add ui,model:opus-5.5,hidden,review",
@@ -175,13 +150,5 @@ func TestTagChangesFromTheRowKeepTheOrderTheyWereMade(t *testing.T) {
 		"G: sent remove ui, shown ui waiting ui, done remove ui, sent add ui, done add ui",
 		"H: sent remove bad, done remove bad, sent add bad, waiting [bad], done add bad, waiting []",
 		"I: sent add ui, done add ui, waiting [ui], waiting [] shown ui",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("line %d:\n got %s\nwant %s", i, got[i], want[i])
-		}
-	}
+	})
 }

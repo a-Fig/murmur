@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness prints, for each change to a state, whether the page's signature of it changed.
 const shownStateHarness = `
@@ -45,23 +39,7 @@ console.log("no state: " + JSON.stringify(ctx.shownState(null)));
 // and aren't shown stay out of it, so a page nobody touches isn't rebuilt on every poll (#618),
 // and everything the page does show still changes it.
 func TestPageSignatureLeavesOutWhatIsNotShown(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src, harness := filepath.Join(dir, "page.js"), filepath.Join(dir, "harness.js")
-	for path, text := range map[string]string{src: pageFunctions(t, "when", "personOnline", "shownState"), harness: shownStateHarness} {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
-	want := strings.Join([]string{
+	wantLines(t, runPage(t, shownStateHarness, "when", "personOnline", "shownState"), []string{
 		"this device seen again: same",
 		"this device's person polled again: same",
 		"another device seen again: same",
@@ -72,8 +50,5 @@ func TestPageSignatureLeavesOutWhatIsNotShown(t *testing.T) {
 		"an unreachable device's last sighting: changed",
 		"a device went unreachable: changed",
 		"no state: null",
-	}, "\n")
-	if got != want {
-		t.Errorf("the harness printed\n%s\nwant\n%s", got, want)
-	}
+	})
 }

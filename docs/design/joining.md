@@ -23,9 +23,10 @@ T3 Code](clients.md#any-agent-in-t3-code-the-shell-commands)).
   to files that exist. An agent whose sandbox blocks its web fetch can't open them, so mur carries
   the pages too: `mur docs join` prints one as the installed version has it (#831).
   `docs/agents/pages.go` embeds the files themselves, so no copy can drift. The section still gives
-  the links (Tyler, 2026-11-16). With no network at all, installing and joining fail anyway. An older `init` put an `.mcp.json` entry and a hook in
-  `.claude/settings.json`; `init` now removes Murmur's own entries from those. Committing installs
-  nothing on a teammate's machine.
+  the links (Tyler, 2026-11-16). With no network at all, installing and joining fail anyway. Before #55 (2026-10-30), `init` put an
+  `.mcp.json` entry and a hook in `.claude/settings.json`, and later ones took them out again; that
+  cleanup went in #1414, as no release ever wrote them. Committing installs nothing on a
+  teammate's machine.
 - **`init` pushes its commit to the default branch** (Tyler, 2026-11-01, #119). Run in a T3
   worktree, the old "review and commit" landed the section on that worktree's branch at best, so
   teammates' agents on main never read it. Now `init` builds the commit on the remote's default

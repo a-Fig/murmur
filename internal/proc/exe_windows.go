@@ -7,6 +7,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// stillActive is the exit code GetExitCodeProcess gives for a process that hasn't exited.
+const stillActive = 259
+
 func exeOf(pid int) (string, error) {
 	if uint64(pid) > math.MaxUint32 {
 		return "", ErrGone

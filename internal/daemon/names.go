@@ -187,7 +187,7 @@ func (d *Daemon) nameOnOthersLocked(name, addr string) bool {
 // (see notePresenceNameLocked).
 func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.mu.Lock()
-	tip, good, checked, peopleRead := d.st.NamesTip, d.st.NamesGood, d.namesChecked, d.st.NamesPeople
+	tip, good, checked := d.st.NamesTip, d.st.NamesGood, d.namesChecked
 	recheck := d.st.NamesRecheck
 	d.mu.Unlock()
 	if checked && tip == sha && !recheck {
@@ -300,11 +300,8 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			switch {
 			case !desc:
 				disturbed = true
-			case peopleRead && !recheck:
+			case !recheck:
 				from = good
-			default:
-				// Not damaged, but read by a daemon that passed over people's claims (see
-				// NamesPeople): read again from the start, for them.
 			}
 		}
 		// Murmur writes a snapshot only as the first commit of a new history, a repair's, which a
@@ -357,9 +354,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.st.NamesTip = sha
 	if isCommit {
 		d.st.NamesGood = sha
-		// Read in full here, or from what was: either way, by a daemon that keeps people's claims.
-		changed = changed || !d.st.NamesPeople
-		d.st.NamesPeople = true
 	}
 	if disturbed || recheck {
 		// Only a history read from its start shows whether the registry holds every name. A
@@ -372,9 +366,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	}
 	repair := d.st.NamesRepair
 	changed = changed || repair != wasRepair
-	// The claim of a name from before people were in the registry waits for this first read (see
-	// nextNames), and nothing else would wake the assigner for it.
-	claim := !checked && len(d.unclaimedPersonNamesLocked()) > 0
 	d.namesChecked = true
 	if changed {
 		d.saveLocked()
@@ -386,7 +377,7 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if repair && !wasRepair {
 		d.log.Printf("the names registry lost names; writing a snapshot of every name in use")
 	}
-	if repair || claim {
+	if repair {
 		d.kickNames()
 	}
 }
@@ -600,34 +591,11 @@ type nameWork struct {
 	wants   []wanted
 	reserve int
 	repair  bool
-	person  []string // this device's person's names, to claim for them (#268)
+	person  []string // this device's person's name, to claim for them (#268, claimPersonName)
 }
 
 func (w nameWork) empty() bool {
 	return len(w.binds) == 0 && len(w.wants) == 0 && w.reserve == 0 && !w.repair && len(w.person) == 0
-}
-
-// unclaimedPersonNamesLocked is this device's person's names that nobody has claimed in the
-// registry: their name, and the names they had before people were in the registry, which People
-// keeps for them here. #272 claims a name when it is chosen, and a renamed person keeps their old
-// one; a name left from a rename before #272 was never claimed, and once the registry is read only a
-// claim or a live presence holds a name (nameTakenLocked), so without a claim of its own another
-// person could choose it, and messages to it would reach them. Caller holds mu.
-func (d *Daemon) unclaimedPersonNamesLocked() []string {
-	if d.st.Person == "" {
-		return nil
-	}
-	var out []string
-	if d.st.PersonClaims[d.st.Person] == "" {
-		out = append(out, d.st.Person)
-	}
-	me := d.personAddr()
-	for _, name := range sortedKeys(d.st.People) {
-		if name != d.st.Person && d.st.People[name] == me && d.st.PersonClaims[name] == "" && bus.ValidPerson(name) {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 // nameForKeyLocked is the name for session s of key: the name the key has, else the oldest in
@@ -775,11 +743,6 @@ func (d *Daemon) nextNames() nameWork {
 		w.reserve = d.opt.NamePool - len(d.st.NamePool)
 	}
 	w.repair = d.st.NamesRepair
-	if d.namesChecked {
-		// Names from before people were in the registry. Only once the registry is read: until
-		// then, a claim made before this one isn't known to be there.
-		w.person = d.unclaimedPersonNamesLocked()
-	}
 	return w
 }
 
@@ -994,9 +957,7 @@ func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 	}
 	d.known[brand.NamesRef] = sha
 	if d.st.NamesTip == tip {
-		// Nothing newer was read meanwhile; this chain, on a tip that was read in full, is read. A
-		// tip not yet read by a daemon that keeps people's claims isn't (see NamesPeople), unless
-		// this chain is a new root, which holds every name itself.
+		// Nothing newer was read meanwhile; this chain, on a tip that was read in full, is read.
 		d.st.NamesTip = sha
 		// The repair is made only if every name in use now is in the root. One can be learned while
 		// the push is out, and a sync can then find the registry it read lacking it, with no newer
@@ -1004,9 +965,7 @@ func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 		if parent == "" && !d.lacksNamesLocked(held) {
 			d.st.NamesRepair = false
 		}
-		if d.st.NamesPeople || parent == "" {
-			d.st.NamesGood, d.st.NamesPeople = sha, true
-		}
+		d.st.NamesGood = sha
 	}
 	for _, b := range w.binds {
 		d.noteNameLocked(b.name, bus.Addr(d.device, b.id))

@@ -16,7 +16,7 @@ func TestReadFileRefusesAPipe(t *testing.T) {
 		t.Skipf("no named pipes here: %v", err)
 	}
 	within(t, "ReadFile", func() {
-		if _, _, err := ReadFile(path); err != errNotRegular {
+		if _, _, err := ReadFile(path); err != ErrNotRegular {
 			t.Errorf("ReadFile on a pipe: %v", err)
 		}
 	})

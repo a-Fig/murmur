@@ -37,118 +37,83 @@ func TestHelloCarriesTheRouteFromTheEnvironment(t *testing.T) {
 }
 
 // T3's headless server (`t3 serve`) sets no T3CODE_CLI_PATH, only the thread's ID and T3CODE_HOME
-// (#780). Its Claude Code session is still T3's: the route has the `t3` that serves, which the
-// daemon uses ahead of the messaging socket, as it does in T3's app. With no `t3` to be found it
-// gets no socket, which starts no turn there, so its messages wait as notices rather than being
-// taken as read.
+// (#780). A Claude Code (#780), Antigravity (#886) or Kiro (#908) session there is still T3's: the
+// route has the `t3` that serves, and the session registers by its thread. Claude Code's route also
+// has its messaging socket, which the daemon uses after the `t3`, as it does in T3's app; with no
+// `t3` to be found it gets no socket, which starts no turn there, so its messages wait as notices
+// rather than being taken as read. The others never take Claude Code's socket. A client under
+// another parent (tmux, an editor), or run from the thread's shell with the thread's agent above
+// it, isn't the thread, and Claude Code then keeps its own socket.
 func TestHeadlessT3IsFound(t *testing.T) {
+	for _, c := range []struct {
+		agent  string
+		socket bool // takes Claude Code's messaging socket
+	}{
+		{"claude-code", true},
+		{"antigravity", false},
+		{"kiro", false},
+	} {
+		t.Run(c.agent, func(t *testing.T) {
+			thread := "thread-" + c.agent
+			t.Setenv("T3CODE_CLI_PATH", "")
+			t.Setenv("T3CODE_HOME", "/home/u/.t3")
+			t.Setenv(threadEnv, thread)
+			t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+			t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "/tmp/claude.sock")
+			t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "tok-1")
+			t.Cleanup(func() {
+				servingT3 = func(string) (string, bool) { return "", false }
+				agentAbove = func(string) bool { return false }
+			})
+			ownSocket := ""
+			if c.socket {
+				ownSocket = "/tmp/claude.sock"
+			}
+
+			servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
+			h := helloFor(c.agent, "/work")
+			want := proto.Route{T3CLI: "/home/u/.local/bin/t3", T3Home: "/home/u/.t3", T3Thread: thread}
+			if c.socket {
+				want.MsgSocket, want.MsgToken = "/tmp/claude.sock", "tok-1"
+			}
+			if h.Route != want {
+				t.Errorf("route %+v, want %+v", h.Route, want)
+			}
+			if !h.ByThread || h.ID != threadID(thread) || h.Agent != c.agent+" in T3" {
+				t.Errorf("hello %+v: want it registered by its thread, as %s in T3", h, c.agent)
+			}
+
+			for _, o := range []struct {
+				what   string
+				cli    string
+				thread bool
+				above  bool
+				socket string
+			}{
+				{"with no t3 to be found", "", true, false, ""},
+				{"under another parent", "", false, false, ownSocket},
+				{"under the thread's agent", "/home/u/.local/bin/t3", true, true, ownSocket},
+			} {
+				servingT3 = func(string) (string, bool) { return o.cli, o.thread }
+				agentAbove = func(string) bool { return o.above }
+				h := helloFor(c.agent, "/work")
+				if h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.Route.MsgSocket != o.socket || h.ByThread || h.Agent != c.agent {
+					t.Errorf("%s: %+v, want no T3 command line, socket %q, and not by its thread", o.what, h, o.socket)
+				}
+			}
+		})
+	}
+
+	// Only these agents' threads are looked for: another agent with the variable keeps its own route.
 	t.Setenv("T3CODE_CLI_PATH", "")
 	t.Setenv("T3CODE_HOME", "/home/u/.t3")
 	t.Setenv(threadEnv, "thread-1")
-	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "/tmp/claude.sock")
-	t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "tok-1")
-	t.Cleanup(func() { servingT3 = func(string) (string, bool) { return "", false } })
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
-	h := helloFor("claude-code", "/work")
-	if want := (proto.Route{T3CLI: "/home/u/.local/bin/t3", T3Home: "/home/u/.t3", T3Thread: "thread-1",
-		MsgSocket: "/tmp/claude.sock", MsgToken: "tok-1"}); h.Route != want {
-		t.Errorf("route %+v, want %+v", h.Route, want)
-	}
-	if !h.ByThread || h.Agent != "claude-code in T3" {
-		t.Errorf("hello %+v: want it registered by its thread, as in T3", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "", true }
-	h = helloFor("claude-code", "/work")
-	if h.Route.MsgSocket != "" || h.Route.T3CLI != "" || h.ByThread || h.Agent != "claude-code" {
-		t.Errorf("with no t3 to be found: %+v, want no socket, no T3 command line, and not by its thread", h)
-	}
-
-	// Only Claude Code's thread is looked for: another agent with the variable keeps its own route.
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
 	t.Setenv("MURMUR_PI_MESSAGING_SOCKET", "/tmp/pi.sock")
 	t.Setenv("MURMUR_PI_MESSAGING_TOKEN", "tok-2")
+	t.Cleanup(func() { servingT3 = func(string) (string, bool) { return "", false } })
+	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
 	if h := helloFor("pi", "/work"); h.Route.T3CLI != "" || h.Route.MsgSocket != "/tmp/pi.sock" || h.Agent != "pi" {
 		t.Errorf("pi with the thread's variable: %+v", h)
-	}
-
-	// A claude run from the thread's shell isn't the thread: it keeps its own socket, and isn't T3's.
-	agentAbove = func(string) bool { return true }
-	t.Cleanup(func() { agentAbove = func(string) bool { return false } })
-	if h := helloFor("claude-code", "/work"); h.Route.MsgSocket != "/tmp/claude.sock" || h.Route.T3CLI != "" || h.ByThread {
-		t.Errorf("under the thread's agent: %+v", h)
-	}
-}
-
-// Antigravity under T3's headless server (`t3 serve`) has T3CODE_THREAD_ID and T3CODE_HOME without
-// T3CODE_CLI_PATH (#886): it finds the serving `t3` like Claude Code does, without taking Claude
-// Code's messaging socket.
-func TestHeadlessT3AntigravityIsFound(t *testing.T) {
-	t.Setenv("T3CODE_CLI_PATH", "")
-	t.Setenv("T3CODE_HOME", "/home/u/.t3")
-	t.Setenv(threadEnv, "thread-agy-1")
-	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
-	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "/tmp/claude.sock")
-	t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "tok-1")
-	t.Cleanup(func() { servingT3 = func(string) (string, bool) { return "", false } })
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
-	h := helloFor("antigravity", "/work")
-	if want := (proto.Route{T3CLI: "/home/u/.local/bin/t3", T3Home: "/home/u/.t3", T3Thread: "thread-agy-1"}); h.Route != want {
-		t.Errorf("route %+v, want %+v", h.Route, want)
-	}
-	if !h.ByThread || h.ID != threadID("thread-agy-1") || h.Agent != "antigravity in T3" {
-		t.Errorf("hello %+v: want registered by thread as antigravity in T3", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "", true }
-	h = helloFor("antigravity", "/work")
-	if h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.Route.MsgSocket != "" || h.ByThread || h.Agent != "antigravity" {
-		t.Errorf("with no t3 found: %+v", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "", false }
-	h = helloFor("antigravity", "/work")
-	if h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.ByThread || h.Agent != "antigravity" {
-		t.Errorf("under another parent (tmux/editor): %+v", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
-	agentAbove = func(string) bool { return true }
-	t.Cleanup(func() { agentAbove = func(string) bool { return false } })
-	if h := helloFor("antigravity", "/work"); h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.ByThread || h.Agent != "antigravity" {
-		t.Errorf("under another agent: %+v", h)
-	}
-}
-
-// Kiro under T3's headless server (`t3 serve`) has T3CODE_THREAD_ID and T3CODE_HOME without
-// T3CODE_CLI_PATH (#908): it finds the serving `t3` like Claude Code and Antigravity do.
-func TestHeadlessT3KiroIsFound(t *testing.T) {
-	t.Setenv("T3CODE_CLI_PATH", "")
-	t.Setenv("T3CODE_HOME", "/home/u/.t3")
-	t.Setenv(threadEnv, "thread-kiro-1")
-	t.Setenv("CLAUDE_CODE_MESSAGING_SOCKET", "/tmp/claude.sock")
-	t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "tok-1")
-	t.Cleanup(func() { servingT3 = func(string) (string, bool) { return "", false } })
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
-	h := helloFor("kiro", "/work")
-	if want := (proto.Route{T3CLI: "/home/u/.local/bin/t3", T3Home: "/home/u/.t3", T3Thread: "thread-kiro-1"}); h.Route != want {
-		t.Errorf("route %+v, want %+v", h.Route, want)
-	}
-	if !h.ByThread || h.ID != threadID("thread-kiro-1") || h.Agent != "kiro in T3" {
-		t.Errorf("hello %+v: want registered by thread as kiro in T3", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "", false }
-	h = helloFor("kiro", "/work")
-	if h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.ByThread || h.Agent != "kiro" {
-		t.Errorf("under another parent: %+v", h)
-	}
-
-	servingT3 = func(string) (string, bool) { return "/home/u/.local/bin/t3", true }
-	agentAbove = func(string) bool { return true }
-	t.Cleanup(func() { agentAbove = func(string) bool { return false } })
-	if h := helloFor("kiro", "/work"); h.Route.T3CLI != "" || h.Route.T3Thread != "" || h.ByThread || h.Agent != "kiro" {
-		t.Errorf("under another agent: %+v", h)
 	}
 }
 

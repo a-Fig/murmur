@@ -51,11 +51,6 @@ type sentRecord struct {
 	// session or person it was sent to, or the members of its group, the sessions on its device, or
 	// every session, for everyone.
 	To []string `json:"to"`
-	// Old is those of To whose device's presence, read, didn't say it writes marks
-	// (bus.Presence.Receipts): their marks aren't waited for, and the page shows them as sent. A
-	// device with no presence here (its daemon said goodbye, as an idle one does) or one this device
-	// can't open yet isn't old, only not heard from.
-	Old []string `json:"old,omitempty"`
 	// Direct says it was sent to one session or person: a mark from whichever session took it, as
 	// one holding the recipient's name now (forwardLocked), is that recipient's.
 	Direct bool `json:"direct,omitempty"`
@@ -280,13 +275,6 @@ func (d *Daemon) applyMarkLocked(msg, addr, state string, at time.Time) {
 func (d *Daemon) recordSentLocked(e bus.Event) {
 	to, direct := d.recipientsOfLocked(e)
 	rec := &sentRecord{At: e.At, To: to, Direct: direct}
-	for _, addr := range to {
-		if dev, _ := bus.SplitAddr(addr); dev != d.device {
-			if p := d.peers[dev]; p != nil && !p.locked && !p.pres.Receipts {
-				rec.Old = append(rec.Old, addr)
-			}
-		}
-	}
 	if d.st.Sent == nil {
 		d.st.Sent = map[string]*sentRecord{}
 	}
@@ -386,8 +374,6 @@ func (d *Daemon) receiptsLocked() map[string][]web.Receipt {
 			r := web.Receipt{Addr: addr, Name: label(addr), Person: bus.IsPerson(addr)}
 			if m, ok := rec.Marks[addr]; ok {
 				r.State, r.At = m.State, m.At
-			} else if slices.Contains(rec.Old, addr) {
-				r.State = web.ReceiptNone
 			}
 			rs = append(rs, r)
 		}

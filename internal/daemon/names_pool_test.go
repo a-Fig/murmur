@@ -140,7 +140,7 @@ func TestNamesSetAsideAreNeverHandedOut(t *testing.T) {
 		t.Fatalf("set aside %q, want %s and %s", got, first, second)
 	}
 
-	b := newNamedDevice(t, remote, seededNames(7)) // the same draws, and no pool of its own
+	b := newDeviceWith(t, remote, func(d *device) { d.names = seededNames(7) }) // the same draws, and no pool of its own
 	bob, _ := b.session("bbbbbb", "claude-bob")
 	nb := b.named(bob)
 	if nb == first || nb == second {

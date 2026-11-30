@@ -36,9 +36,8 @@ func TestMarksGatherAtTheirFurthest(t *testing.T) {
 	}
 }
 
-// The sender keeps the furthest mark per recipient, however the marks arrive, and shows a recipient
-// whose device writes none as sending no receipt rather than as unread.
-func TestTheSenderKeepsTheFurthestMarkAndSaysWhoSendsNone(t *testing.T) {
+// The sender keeps the furthest mark per recipient, however the marks arrive.
+func TestTheSenderKeepsTheFurthestMark(t *testing.T) {
 	d := receiptDaemon(t)
 	d.opt.StaleAfter = time.Hour
 	d.lastPollOK = time.Now()
@@ -47,7 +46,7 @@ func TestTheSenderKeepsTheFurthestMarkAndSaysWhoSendsNone(t *testing.T) {
 	e := bus.Event{ID: "0123456789abcdef", Type: bus.Message, From: "here-0001/human", To: "*", At: time.Now(), Receipts: true}
 	d.recordSentLocked(e)
 	rec := d.st.Sent[e.ID]
-	if rec == nil || len(rec.To) != 2 || len(rec.Old) != 1 || rec.Old[0] != "old-0003/cccccc" {
+	if rec == nil || len(rec.To) != 2 {
 		t.Fatalf("the message as recorded: %+v", rec)
 	}
 	at := time.Now()
@@ -63,15 +62,15 @@ func TestTheSenderKeepsTheFurthestMarkAndSaysWhoSendsNone(t *testing.T) {
 	if r := got["new-0002/bbbbbb"]; r.State != bus.MarkRead || r.Name != "quiet-otter" || !r.At.Equal(at) {
 		t.Errorf("the recipient that read it: %+v", r)
 	}
-	if r := got["old-0003/cccccc"]; r.State != web.ReceiptNone {
-		t.Errorf("the recipient on an older Murmur: %+v, want %q", r, web.ReceiptNone)
+	if r := got["old-0003/cccccc"]; r.State != "" {
+		t.Errorf("the recipient that marked nothing: %+v, want no mark yet", r)
 	}
 	if len(d.receiptsLocked()) != 1 {
 		t.Errorf("a mark for a message that isn't ours was kept: %+v", d.st.Sent)
 	}
 
-	// A device not heard from isn't older: its daemon said goodbye, as a person's does once their
-	// page closes, or its presence can't be opened here yet. It may still mark the message.
+	// A device not heard from, whose daemon said goodbye, as a person's does once their page closes,
+	// or whose presence can't be opened here yet, may still mark the message.
 	d.peers["locked-0005"] = &peer{locked: true, lastChange: time.Now()}
 	for _, to := range []string{"gone-0004/human", "locked-0005/human"} {
 		e := bus.Event{ID: bus.NewID(), Type: bus.Message, From: "here-0001/human", To: to, At: time.Now(), Receipts: true}

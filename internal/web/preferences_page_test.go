@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness loads the page's preferences in a browser that still has a theme and a filter from
 // before #942, against a daemon whose import (the POST) is refused, with read (the GET) working or
@@ -67,43 +61,10 @@ async function load(getWorks, answers = true) {
 // theme's with them, for the next load to import (#999). If the read fails too, the browser's old
 // choices stand in, as before. A daemon that didn't answer the import isn't asked a second time.
 func TestAFailedImportStillReadsTheSavedPreferences(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	write := func(name, text string) string {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	src := write("page.js", pageFunctions(t, "legacyPreferences", "loadPreferences"))
-	b, err := exec.Command(node, write("harness.js", preferencesHarness), src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
-	want := "the read works: POST,GET onlyMine=true tagsFolded=false theme=light/light kept=Murmur:theme,Murmur:only-mine\n" +
-		"the read fails: POST,GET onlyMine=false tagsFolded=false theme=sky/sky kept=Murmur:theme,Murmur:only-mine\n" +
-		"no answer: POST onlyMine=false tagsFolded=false theme=sky/sky kept=Murmur:theme,Murmur:only-mine\n" +
-		`legacy murmur: {"theme":"dim"}`
-	if got != want {
-		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
-}
-
-// The theme preview (#1131) shows a theme's own colors by wearing its data-theme, so pointing at a
-// button must not set the page's theme or save one.
-func TestThemePeekNeverChangesThePageTheme(t *testing.T) {
-	b, err := static.ReadFile("static/assets/themepeek.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{"setTheme", "documentElement.dataset", "fetch(", "iframe"} {
-		if strings.Contains(string(b), bad) {
-			t.Errorf("themepeek.js contains %q: the preview only draws", bad)
-		}
-	}
+	wantLines(t, runPage(t, preferencesHarness, "legacyPreferences", "loadPreferences"), []string{
+		"the read works: POST,GET onlyMine=true tagsFolded=false theme=light/light kept=Murmur:theme,Murmur:only-mine",
+		"the read fails: POST,GET onlyMine=false tagsFolded=false theme=sky/sky kept=Murmur:theme,Murmur:only-mine",
+		"no answer: POST onlyMine=false tagsFolded=false theme=sky/sky kept=Murmur:theme,Murmur:only-mine",
+		`legacy murmur: {"theme":"dim"}`,
+	})
 }

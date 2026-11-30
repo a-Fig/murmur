@@ -187,8 +187,8 @@ func (d *Daemon) shareNameLocked(key, alias, id string) {
 		// the name itself, and its thread's next session is to take that address (threadIDLocked,
 		// Opus's review). Its ID is made from its Claude session, as the command line's is, so a
 		// name the command line gave, which T3 imported, is at that address too. Where nothing says
-		// which, as for a name from before #643, the thread keeps an address of its own: taking the
-		// command line's would have the two ask for one ID (Sol's reviews).
+		// which, the thread keeps an address of its own: taking the command line's would have the
+		// two ask for one ID (Sol's reviews).
 		if d.st.Used[a] != bus.Addr(d.device, id) || !d.st.NamedInT3[a] {
 			if d.st.NamedFromCLI == nil {
 				d.st.NamedFromCLI = map[string]bool{}

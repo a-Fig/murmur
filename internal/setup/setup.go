@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,26 +34,17 @@ func Init(ctx context.Context, dir string) ([]string, error) {
 	for _, s := range steps {
 		path := filepath.Join(top, filepath.FromSlash(s.name))
 		if err := inTree(top, path, s.name); err != nil {
-			if s.optional {
-				continue // as Push passes over a config file it can't follow
-			}
 			return changed, err
 		}
 		b, err := readRepoFile(path)
 		exists := err == nil
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			if s.optional {
-				continue // a config file that can't be read has nothing init can safely clean
-			}
 			return changed, err
 		}
 		e := s.edit(b, exists)
 		if e.change {
-			if err := writeOut(top, path, e); err != nil {
-				if !s.optional {
-					return changed, err
-				}
-				e.msg = err.Error()
+			if err := writeOut(path, e); err != nil {
+				return changed, err
 			}
 		}
 		if e.msg != "" {
@@ -109,26 +99,16 @@ func isGitDir(top, first string) bool {
 	return err == nil && os.SameFile(f, g)
 }
 
-// writeOut makes a step's change to the file at path. A file it removes takes its directory with it
-// when nothing else is in that, as .claude is when it held only the settings init cleaned.
-func writeOut(top, path string, e edited) error {
-	if !e.remove {
-		// Init reads every file it edits through readRepoFile, and so does the marker check. A file
-		// that the edit took past what that reads would no longer count as marked, so init would
-		// report success on a repo that doesn't say it uses Murmur.
-		if len(e.data) > maxRepoFile {
-			return fmt.Errorf("the file would be over %d MiB, more than %s reads", maxRepoFile>>20, brand.Command)
-		}
-		if err := os.WriteFile(path, e.data, 0o644); err != nil {
-			return fmt.Errorf("couldn't rewrite the file: %w", err)
-		}
-		return nil
+// writeOut makes a step's change to the file at path.
+func writeOut(path string, e edited) error {
+	// Init reads every file it edits through readRepoFile, and so does the marker check. A file
+	// that the edit took past what that reads would no longer count as marked, so init would
+	// report success on a repo that doesn't say it uses Murmur.
+	if len(e.data) > maxRepoFile {
+		return fmt.Errorf("the file would be over %d MiB, more than %s reads", maxRepoFile>>20, brand.Command)
 	}
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("couldn't remove the empty file: %w", err)
-	}
-	if dir := filepath.Dir(path); dir != top {
-		os.Remove(dir) // only if nothing else is in it
+	if err := os.WriteFile(path, e.data, 0o644); err != nil {
+		return fmt.Errorf("couldn't rewrite the file: %w", err)
 	}
 	return nil
 }
@@ -137,25 +117,19 @@ func writeOut(top, path string, e edited) error {
 // with it, so the same steps edit the working tree (Init) and build the commit Push makes.
 type step struct {
 	name string // the file, slash-separated, from the top of the tree
-	// optional is for the config files init only cleans: one that can't be read is left alone,
-	// and one that can't be written is reported in the step's message rather than failing init.
-	optional bool
-	edit     func(b []byte, exists bool) edited
+	edit func(b []byte, exists bool) edited
 }
 
 // edited is what a step does to its file.
 type edited struct {
 	msg    string // what to tell the user, after the file's name; "" for nothing
-	change bool   // the file becomes data, or goes if remove is set
-	remove bool
+	change bool   // the file becomes data
 	data   []byte
 }
 
 var steps = []step{
 	{name: "AGENTS.md", edit: markerFile},
 	{name: "CLAUDE.md", edit: markerFile},
-	{name: ".mcp.json", optional: true, edit: cleanMCPConfig},
-	{name: ".claude/settings.json", optional: true, edit: cleanClaudeHooks},
 }
 
 // Top is the root of the working tree containing dir.
@@ -195,29 +169,14 @@ const maxRepoFile = 4 << 20
 // read until memory ran out, /dev/stdin would swallow init's own input, and a terminal or a pipe
 // would block it.
 func readRepoFile(path string) ([]byte, error) {
-	if fi, err := os.Stat(path); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() {
+	b, err := jsonedit.ReadRegular(path, maxRepoFile)
+	switch {
+	case errors.Is(err, jsonedit.ErrNotRegular):
 		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() { // replaced between the two looks
-		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, maxRepoFile+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxRepoFile {
+	case errors.Is(err, jsonedit.ErrTooBig):
 		return nil, fmt.Errorf("%s is over %d MiB, more than any file an agent reads", path, maxRepoFile>>20)
 	}
-	return b, nil
+	return b, err
 }
 
 // markedAt reports whether either marker file in the commit rev has the marker. A rev that names
@@ -389,49 +348,6 @@ func isBinary(command string) bool {
 	return strings.TrimSuffix(strings.ToLower(command), ".exe") == brand.Command
 }
 
-// cleanMCPConfig takes the Murmur server out of the project's .mcp.json, where an older init put
-// it. An entry that isn't one init wrote is left, and so is everything else in the file.
-func cleanMCPConfig(raw []byte, exists bool) edited {
-	cfg, ok := parseConfig(raw, exists)
-	if !ok {
-		return edited{}
-	}
-	servers := cfg.Object("mcpServers")
-	entry := servers.Object(brand.MCPServer)
-	if entry == nil {
-		return edited{}
-	}
-	if !isOwnServer(entry) {
-		return edited{msg: "its " + brand.MCPServer + " server isn't the one an older init wrote, so it was left alone"}
-	}
-	servers.Delete(brand.MCPServer)
-	if servers.Len() == 0 {
-		cfg.Delete("mcpServers")
-	}
-	return dropOrWrite(cfg, raw, "removed the "+brand.MCPServer+" MCP server an older init added")
-}
-
-func isOwnServer(entry *jsonedit.Object) bool {
-	cmd, _ := entry.Get("command")
-	args, _ := entry.Get("args")
-	list, _ := args.([]any)
-	name, _ := cmd.(string)
-	if name == "" || len(list) == 0 || list[0] != "mcp" {
-		return false
-	}
-	return isBinary(name)
-}
-
-// cleanClaudeHooks takes Murmur's notice hook out of the project's .claude/settings.json, where an
-// older init put it. join puts it in a file that isn't committed instead.
-func cleanClaudeHooks(raw []byte, exists bool) edited {
-	cfg, ok := parseConfig(raw, exists)
-	if !ok || !RemoveHooks(cfg) {
-		return edited{}
-	}
-	return dropOrWrite(cfg, raw, "removed the "+brand.Product+" notice hook an older init added")
-}
-
 // RemoveHooks deletes Murmur's notice hook from a Claude Code settings object, along with the
 // groups, events and "hooks" key it leaves empty, and reports whether it found any.
 func RemoveHooks(cfg *jsonedit.Object) bool { return RemoveHooksExcept(cfg, "") }
@@ -499,26 +415,3 @@ func dropHooks(group *jsonedit.Object, keep string) bool {
 }
 
 func asString(v any) string { s, _ := v.(string); return s }
-
-// parseConfig parses a JSON config file; ok is false when it is missing or isn't valid JSON, which
-// cleaning treats alike: there is nothing it can safely change.
-func parseConfig(raw []byte, exists bool) (cfg *jsonedit.Object, ok bool) {
-	if !exists {
-		return nil, false
-	}
-	cfg, err := jsonedit.Parse(raw)
-	return cfg, err == nil
-}
-
-// dropOrWrite is the change that saves cfg, or deletes the file if cfg is empty, which is when init
-// made the whole file. what says what the change does.
-func dropOrWrite(cfg *jsonedit.Object, raw []byte, what string) edited {
-	if cfg.Len() == 0 {
-		return edited{msg: what + "; nothing else was in it, so the file is gone", change: true, remove: true}
-	}
-	out, err := jsonedit.Format(cfg, raw)
-	if err != nil {
-		return edited{msg: "couldn't rewrite the file: " + err.Error()}
-	}
-	return edited{msg: what, change: true, data: out}
-}

@@ -334,14 +334,19 @@ func fakeGrandchild(t *testing.T, mode string) (exe, readyPath, lockPath string)
 			}
 			endDeadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(endDeadline) {
-				if err := proc.End(pid, isSelf); err != nil {
+				// Killed only while it still runs this test's program, so a reused ID is left alone.
+				got, err := proc.Exe(pid)
+				if err != nil || !isSelf(got) {
 					break
+				}
+				if p, err := os.FindProcess(pid); err == nil {
+					p.Kill()
 				}
 				time.Sleep(15 * time.Millisecond)
 			}
 		}
 		// Give the lock probe its own budget to confirm the grandchild has exited and released its
-		// lock (covers pidfd-less Linux sandboxes and race-detector exit delays).
+		// lock (covers race-detector exit delays).
 		lockDeadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(lockDeadline) {
 			held, err := proc.Lock(lockPath)

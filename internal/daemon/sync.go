@@ -1311,7 +1311,7 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 		pres.Epoch, pres.Holds = "", nil
 	}
 	if pres.Box != nil {
-		pres.Groups, pres.Receipts, pres.Files, pres.FilesOff, pres.PersonFilesOff = false, false, false, false, false
+		pres.Files, pres.FilesOff, pres.PersonFilesOff = false, false, false
 		open, err := bus.DecryptPresence(pres, d.keyringLocked())
 		if err != nil {
 			// Encrypted for a team key this device hasn't been granted yet, or for its writer alone
@@ -1351,7 +1351,7 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	}
 	var read *readFiles
 	if opened {
-		read = &readFiles{files: pres.Files, off: pres.FilesOff, personOff: pres.PersonFilesOff}
+		read = &readFiles{off: pres.FilesOff, personOff: pres.PersonFilesOff}
 	} else if old := d.peers[dev]; old != nil {
 		read = old.read // a box that doesn't open here says nothing new of files
 	}
@@ -1408,13 +1408,13 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 // peerFilesLocked is whether the session at addr, on the device p is, takes files, as lookup and
 // send's note give it (#859): proto.FilesOn, FilesOff, or "" for unknown. It goes by the last
 // presence read with its box open, which stands while a newer one waits to be read, doesn't open
-// or is refused: a device that has files never flickers to unknown as it republishes, and a switch
-// turned shows a fetch late. A presence without files is unknown, not taken for an old daemon's:
-// each way of telling an old daemon from one just upgraded, its new presence not read yet, had a
-// gap (Sol's reviews of #865), and daemons update themselves within the hour. Caller holds mu.
+// or is refused: a device never flickers to unknown as it republishes, and a switch turned shows a
+// fetch late. A device with no presence read yet is unknown. Presence.Files, which every daemon
+// since v0.5.0 writes, isn't read: a daemon older than that would be taken to take files (#1408).
+// Caller holds mu.
 func (d *Daemon) peerFilesLocked(p *peer, addr string) string {
 	switch r := p.read; {
-	case r == nil || !r.files:
+	case r == nil:
 		return ""
 	case bus.IsPerson(addr):
 		return onOff(!r.personOff) // a person's own switch, not their agents'
@@ -2044,7 +2044,7 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 	}
 	d.colorAwayLocked()
 	built := time.Now().Round(0) // the wall clock: time asleep counts (colorAwayLocked)
-	pres := bus.Presence{V: bus.Version, Device: d.device, Host: d.host, Owner: d.owner, Nick: d.st.Nick, TeamAdmin: teamAdminAutoRotate,
+	pres := bus.Presence{V: bus.Version, Device: d.device, Host: d.host, Owner: d.owner, Nick: d.st.Nick, TeamAdmin: teamAdminLevel,
 		At:       d.nextPresenceAtLocked(),
 		Sessions: []bus.SessionInfo{}, Groups: true, Receipts: true, Files: true, FilesOff: !d.repoAllowsFiles() || !d.agentRecv.on.Load(),
 		PersonFilesOff: !d.repoAllowsFiles() || !d.pageRecv.on.Load(), DND: d.dnd.Load()}

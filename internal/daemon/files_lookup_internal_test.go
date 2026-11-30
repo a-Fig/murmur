@@ -109,13 +109,6 @@ func farPresence(receiveOff bool) bus.Presence {
 		Sessions: []bus.SessionInfo{{ID: "aaaaaa", Name: "quiet-otter", Agent: "claude", Started: time.Now().UTC()}}}
 }
 
-// fromBeforeFiles is the peer's presence as a daemon from before files writes it.
-func fromBeforeFiles() bus.Presence {
-	p := farPresence(false)
-	p.Files = false
-	return p
-}
-
 const (
 	farTakesNone = "  files: takes none (Receive files is off for agents on its device)"
 	farTakesThem = "  files: takes them"
@@ -147,10 +140,9 @@ func (r *giveUpRig) remoteSHA() string {
 	return r.git(r.remote, "rev-parse", brand.PresencePrefix+giveUpPeer)
 }
 
-// before is what the peer's presence said before a newer one came, in Sol's scenarios (#865): a
-// daemon from before files, or a current one with its agents' Receive files off. While the newer
-// one isn't read, a device that has files keeps its setting. One without is unknown throughout,
-// never taken for a daemon from before files: it may have just upgraded. Once read, the newer one says its own.
+// before is what the peer's presence said before a newer one came, in Sol's scenarios (#865): its
+// agents' Receive files off. While the newer one isn't read, the device keeps its setting. Once
+// read, the newer one says its own.
 var before = []struct {
 	name    string
 	pres    func() bus.Presence
@@ -160,7 +152,6 @@ var before = []struct {
 	read    string // once the newer one is read
 	readOff bool
 }{
-	{"from before files", fromBeforeFiles, farPresence(true), farUnknown, false, farTakesNone, true},
 	{"with files", func() bus.Presence { return farPresence(true) }, farPresence(false), farTakesNone, true, farTakesThem, false},
 }
 
@@ -361,37 +352,6 @@ func TestALockedThenARefusedPresenceLeaveTheLastOneRead(t *testing.T) {
 	}
 }
 
-// Sol's fourth review of #865: a fetch outside the syncs brings a daemon's presence from before
-// files, and lands after the remote has moved on to its upgrade. The sync reads what landed, the
-// old one, while the listing shows the new: lookup says unknown, not that it predates files, and the
-// next sync reads the upgrade.
-func TestAnOldPresenceThatLandsBehindTheUpgradeIsUnknown(t *testing.T) {
-	r := newGiveUpRig(t)
-	ref := brand.PresencePrefix + giveUpPeer
-	r.pushPresenceOf(fromBeforeFiles())
-	old := r.remoteSHA()
-	r.git(r.work, "fetch", "-q", r.remote, "+"+ref+":"+ref) // as the fetch outside the syncs left it
-	r.pushPresenceOf(farPresence(true))
-	newer := r.remoteSHA()
-	r.d.mu.Lock()
-	// What it brought, as endSlowFetch records it: the sync goes by that (#979).
-	r.d.unfetched[ref] = fetchFail{sha: newer, slow: true, landed: true, got: old}
-	r.d.mu.Unlock()
-	r.sync()
-	r.d.mu.Lock()
-	p := r.d.peers[giveUpPeer]
-	readOld := p != nil && p.sha == old
-	r.d.mu.Unlock()
-	if !readOld {
-		t.Fatalf("the sync didn't read the presence that landed (peer %+v), so this tested nothing", p)
-	}
-	r.wantFiles("the old one read, the upgrade listed", farUnknown)
-	r.wantNote("the old one read, the upgrade listed", false)
-
-	r.sync()
-	r.wantFiles("the upgrade read", farTakesNone)
-}
-
 // A device that has files, republishing as a heartbeat does, is never unknown in lookup: the last
 // presence read stands while each newer one is fetched and read (#859).
 func TestADeviceWithFilesIsNeverUnknownAsItRepublishes(t *testing.T) {
@@ -416,28 +376,6 @@ func (r *giveUpRig) noFilesNote(addr string) string {
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	return r.d.noFilesNoteLocked(bus.Event{Type: bus.Message, From: r.d.device + "/aaaaaa", To: addr}, "quiet-otter")
-}
-
-// A device that ran a daemon from before files and has since upgraded, its new presence failing to
-// fetch: lookup says its files are unknown and send promises nothing, until the new presence is
-// read (#859).
-func TestAnUpgradedDeviceWhosePresenceFailsToFetchIsUnknownUntilRead(t *testing.T) {
-	r := newGiveUpRig(t)
-	r.pushPresenceOf(fromBeforeFiles())
-	r.sync()
-	r.wantFiles("before the upgrade", farUnknown)
-	r.wantNote("before the upgrade", false)
-
-	recovered := r.failPresenceFetches()
-	r.pushPresenceOf(farPresence(true))
-	r.sync()
-	r.wantFiles("its new presence unfetched", farUnknown)
-	r.wantNote("its new presence unfetched", false)
-
-	recovered()
-	r.sync()
-	r.wantFiles("its new presence read", farTakesNone)
-	r.wantNote("its new presence read", true)
 }
 
 // A presence sealed for a team key this device gets later is unknown until then, and read once it
@@ -545,19 +483,6 @@ func lockedPresence(t *testing.T, team *ecdh.PrivateKey, sign ed25519.PrivateKey
 		t.Fatal(err)
 	}
 	return msg
-}
-
-// A device whose presence was read and has no Files runs a daemon from before files, or is one
-// whose newer presence isn't read yet: lookup can't tell them apart, so says unknown, and send
-// promises nothing (#859).
-func TestLookupOfADeviceFromBeforeFilesSaysUnknown(t *testing.T) {
-	r := newGiveUpRig(t)
-	r.pushPresenceOf(fromBeforeFiles())
-	r.sync()
-	if got, line := r.lookupFilesOf(bus.Addr(giveUpPeer, "aaaaaa")); got != "" || line != farUnknown {
-		t.Errorf("lookup: %q (%q), want %q", line, got, farUnknown)
-	}
-	r.wantNote("from before files", false)
 }
 
 // A current daemon's presence whose box doesn't open here says nothing of files: its Files wasn't

@@ -95,18 +95,42 @@ func checkNotSentFor(t *testing.T, d *device, when, name string) {
 	}
 }
 
-// Receive files turned on in All repos fetches the files that came while it was off, as turning it
-// on in the repo does (#1316), however the change reaches the repo.
-func TestAllReposReceiveFilesFetchesWhatCameWithoutThem(t *testing.T) {
+// A message that came while Receive files was off has its files fetched once the switch goes on
+// before the session reads it, and then gives their paths (#1316). Before, it listed them with no
+// path for good: it had been queued at once, with no fetch, and nothing fetched them after. That
+// is so whether the switch goes on in the repo or in All repos, however the change reaches the
+// repo; and a daemon that starts with it on fetches them, as a daemon from before #1316 left such a
+// message for good. Its switches are read after the first look at the inboxes, which refused
+// everything.
+func TestReceiveFilesTurnedOnFetchesWhatCameWithoutThem(t *testing.T) {
 	t.Parallel()
 	const on = `{"receiveFiles":true}`
 	for _, tc := range []struct {
-		name   string
-		turnOn func(t *testing.T, b, other *device)
+		name string
+		// allRepos gives b a clone beside it, other, that shares its All repos settings.
+		allRepos bool
+		turnOn   func(t *testing.T, b, other *device)
 	}{
-		{"from its own page", func(t *testing.T, b, other *device) { setAllRepos(t, b, on) }},
-		{"from another clone's page", func(t *testing.T, b, other *device) { setAllRepos(t, other, on) }},
-		{"at its daemon's start", func(t *testing.T, b, other *device) {
+		{"from the repo's page", false, func(t *testing.T, b, _ *device) {
+			pb := b.page()
+			if code, body := pb.call("PUT", "/api/settings", pb.token,
+				`{"wake":{"when":"within"},"receiveFiles":true,"agentsReceiveOff":false,"filesSet":["receiveFiles","agentsReceiveOff"]}`); code != 200 {
+				t.Fatalf("turning Receive files on: %d %s", code, body)
+			}
+		}},
+		{"in the repo's settings at its daemon's start", false, func(t *testing.T, b, _ *device) {
+			b.stop()
+			settings := filepath.Join(b.gitDir, brand.StateDir, "settings.json")
+			if err := os.WriteFile(settings, []byte(`{"sendFiles":true,"receiveFiles":true}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			checkNotSentFor(t, b, "before the start", "build.log")
+			b.start()
+			b.session("bbbbbb", "")
+		}},
+		{"from its own All repos page", true, func(t *testing.T, b, other *device) { setAllRepos(t, b, on) }},
+		{"from another clone's All repos page", true, func(t *testing.T, b, other *device) { setAllRepos(t, other, on) }},
+		{"in All repos at its daemon's start", true, func(t *testing.T, b, other *device) {
 			b.stop()
 			setAllRepos(t, other, on)
 			checkNotSentFor(t, b, "before the start", "build.log")
@@ -121,8 +145,13 @@ func TestAllReposReceiveFilesFetchesWhatCameWithoutThem(t *testing.T) {
 			t.Parallel()
 			remote, dir := newRemote(t), t.TempDir()
 			a := newDevice(t, remote)
-			b := newDeviceWith(t, remote, func(d *device) { d.clones, d.filesOff = dir, true })
-			other := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = dir, true })
+			var b, other *device
+			if tc.allRepos {
+				b = newDeviceWith(t, remote, func(d *device) { d.clones, d.filesOff = dir, true })
+				other = newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = dir, true })
+			} else {
+				b = newDeviceWith(t, remote, func(d *device) { d.filesOff = true })
+			}
 			a.session("aaaaaa", "")
 			bob, _ := b.session("bbbbbb", "")
 			sendLog(t, a, b, bob, "build.log")

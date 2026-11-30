@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness runs the page's own chatMessages and findSettled at a fixed noon, with messages sorted
 // as conversations() sorts them: by sortAt, the sender's time capped at when it arrived (sync.js).
@@ -68,26 +62,7 @@ console.log("same clock too: " + [last([g1, g2]), last([g2, g1])].join(", "));
 // and today's again after it, nor show a settled session as stopped in the future. What a message
 // shows of its own time stays the sender's (#1378).
 func TestDayDividersFollowTheOrderNotTheSendersClock(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	src := filepath.Join(dir, "page.js")
-	write(src, pageFunctions(t, "when", "orderedAt", "RUN_MS", "chatMessages", "findSettled"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, messageDaysHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+	wantLines(t, runPage(t, messageDaysHarness, "when", "orderedAt", "RUN_MS", "chatMessages", "findSettled"), []string{
 		"days: day Sun Nov 29 2026",
 		"heads: early true, late true, ahead false",
 		"shown: early 29, late 29, ahead 30",
@@ -95,13 +70,5 @@ func TestDayDividersFollowTheOrderNotTheSendersClock(t *testing.T) {
 		"settled earlier: a true, b true",
 		"ahead together: f2 at arrival, f2 at arrival, f2 at arrival",
 		"same clock too: g2 at arrival, g1 at arrival",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("line %d:\n got %s\nwant %s", i, got[i], want[i])
-		}
-	}
+	})
 }
