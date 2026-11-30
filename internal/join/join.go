@@ -322,8 +322,7 @@ func Join(ctx context.Context, e Env, dir string) (Report, error) {
 		}
 	}
 	// A daemon left running by an older mur answers, but can't do what this one does (hand a message
-	// over as a turn, for one): it is replaced. One from before proof (0.2) can't be asked to stop,
-	// and Replace ends it by its process (#394).
+	// over as a turn, for one): it is replaced.
 	steps.start("starting this clone's daemon")
 	c, err := client.Connect(ctx, p.GitDir, false)
 	switch {

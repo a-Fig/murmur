@@ -39,8 +39,7 @@ What `mur init` does:
   refs under `refs/murmur/`. Branches don't show them, and `git clone` doesn't fetch them.
 - It pushes one commit, in your user's name, to that branch on the remote. It adds a short
   section to AGENTS.md and CLAUDE.md (creating either if it is missing) that says the repo uses
-  Murmur, and removes any Murmur entries an older version put in `.mcp.json` or
-  `.claude/settings.json`. Every teammate's agent reads those files, so each will see the section.
+  Murmur. Every teammate's agent reads those files, so each will see the section.
 - If this checkout is on that branch, with no commits of its own and no changes to those files, it
   is moved to the new commit; otherwise it is left as it is.
 - If the remote refuses the push (a protected branch, say), the commit goes to a new branch,
