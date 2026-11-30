@@ -119,8 +119,8 @@ func (w *caseWatch) leaked(t *testing.T, grace time.Duration) []caseProc {
 // process behind.
 func TestCancelMidCall(t *testing.T) {
 	t.Run("Head", func(t *testing.T) {
-		d := caseRepo(t)
-		caseCommit(t, d, "base", caseHourAgo())
+		d := repo(t)
+		commitAt(t, d, "base", hourAgo())
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		w := caseWatchChildren(t)
@@ -134,12 +134,12 @@ func TestCancelMidCall(t *testing.T) {
 		}
 	})
 	t.Run("NewCommits", func(t *testing.T) {
-		d := caseRepo(t)
-		before := caseHead(t, d)
+		d := repo(t)
+		before := head(t, d)
 		// A long history no ref reached at before, as when a command fetches and checks out a
 		// large unrelated project, so the walk takes long enough to cancel in the middle.
-		caseFastImport(t, d, 150000, nil, false)
-		after := caseHead(t, d)
+		fastImport(t, d, 150000, nil, false)
+		after := head(t, d)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		w := caseWatchChildren(t)
