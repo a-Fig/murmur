@@ -481,7 +481,7 @@ func TestMessagesNoticesInbox(t *testing.T) {
 	// send's note goes by: who lists a stale device's sessions too.
 	mesh := "refs/murmur/mesh/" + b.self()
 	eventually(t, "bob's start on b's log", func() bool {
-		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(busText(t, remote, b), bob+" started (")
+		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(openedLog(t, remote, b), bob+" started (")
 	})
 	sees := func(d *device, addr string) bool {
 		for _, dv := range d.do(proto.Request{Op: proto.OpWho}).Devices {

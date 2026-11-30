@@ -24,8 +24,10 @@ import (
 // where another device's waits for a fetch; and a daemon that starts again reads its own ref back
 // as it reads any other device's. A second device only added its git and the wait for the two to
 // see each other: about two thirds of the git these tests started.
-// TestMessageForAT3SessionIsHandedOverAsATurn keeps a message from another device going in as a
-// turn.
+// The T3 row of TestMessageIsHandedOverAsATurnThroughItsRoute keeps a message from another device
+// going in as a turn. A `t3` that took the message and then failed, as one does that times out or
+// has its output lost after T3 accepted it, is not run again, past the retry wait: that is the T3
+// row of TestFailedHandoffFallsBackToTheNotice.
 
 // lateT3 is a `t3` that isn't there yet: exe names a command that doesn't exist, until install puts
 // the stand-in in its place. A handoff to it fails before anything starts.
@@ -35,34 +37,9 @@ func lateT3(t *testing.T) (exe string, install func(), calls func() []t3Call) {
 	return exe, func() { installFakeT3(t, exe) }, calls
 }
 
-// A `t3` that took the message and then failed, as one does that times out or has its output lost
-// after T3 accepted it, is not run again: the message may be in the thread already, and it would
-// be there twice. It waits for the hook's notice instead, and is never handed over a second time.
-func TestAHandoffThatMayHaveLandedIsNotRepeated(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	exe, calls := useFakeT3(t)
-	setFakeT3(t, exe, fakeT3Fail, "1") // the stand-in records the call, which is T3 having it, and then fails
-	b := newDeviceWith(t, remote, func(d *device) { d.pushRetry = 300 * time.Millisecond })
-	b.session("aaaaaa", "") // the sender, on the same device
-	bob, _ := b.sessionRoute("bbbbbb", "claude-bob", proto.Route{T3CLI: exe, T3Thread: "thread-bob"})
-
-	b.send("aaaaaa", bob, "might have landed", "body")
-	eventually(t, "the attempt", func() bool { return len(calls()) == 1 })
-	holds(t, "no second call after the retry wait", 2*time.Second, func() bool { return len(calls()) == 1 })
-	var notices []string
-	eventually(t, "the notice", func() bool {
-		notices = append(notices, b.hook("claude-bob", 0)...)
-		return len(notices) > 0
-	})
-	if notices[0] != "might have landed" {
-		t.Errorf("notices: %q", notices)
-	}
-}
-
-// The same holds over a restart of the daemon (#82): the memory of a handoff that may have landed
-// was in the daemon alone, so a daemon that started within the 15 minutes a message stays fit to hand over
-// sent the same turn again. The mark is saved before the handoff, so it is there whether the daemon
+// A handoff that may have landed is not repeated over a restart of the daemon either (#82): the
+// memory of one was in the daemon alone, so a daemon that started within the 15 minutes a message
+// stays fit to hand over sent the same turn again. The mark is saved before the handoff, so it is there whether the daemon
 // stopped after the call failed or in the middle of it, and the message is left to the notice.
 func TestAHandoffThatMayHaveLandedIsNotRepeatedAfterARestart(t *testing.T) {
 	t.Parallel()
