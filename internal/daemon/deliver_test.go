@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/testgit"
+	"github.com/a-Fig/murmur/internal/web"
 )
 
 // Tests of handing a message over to a session as a turn (#57). `t3` is a stand-in: the test
@@ -296,47 +298,376 @@ func (d *device) unread(id, claude string) (inbox, notices []string) {
 	return inbox, notices
 }
 
-// A message for a session in T3 runs `t3 thread send <thread> -` with the text on standard input,
-// once, and is no longer unread: not in the inbox, not in the hook's notices.
-func TestMessageForAT3SessionIsHandedOverAsATurn(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	exe, calls := useFakeT3(t)
-	var out syncBuf
-	a, b := newDevice(t, remote), newDeviceWith(t, remote, func(d *device) { d.logTo = &out })
-	alice, _ := a.session("aaaaaa", "")
-	bob, _ := b.sessionRoute("bbbbbb", "claude-bob", proto.Route{T3CLI: exe, T3Home: "/t3/home", T3Thread: "thread-bob"})
-	aliceName := a.named(alice)
-	eventually(t, "presence", func() bool { return a.seesSession(bob) && b.seesSession(alice) })
+// via is one way into a session, as a test of handoffs sees it: the route the session's MCP server
+// registers, what has come through it so far (runs of the stand-in, or lines on a socket) and how
+// much of that one handoff is, and where the session is reached, which no log may show.
+type via struct {
+	route   proto.Route
+	reached func() int
+	one     int
+	runs    int // runs of the stand-in t3, codex or opencode a handoff makes
+	// turn is the first handoff's turn, read once what this way in wraps it in is checked.
+	turn    func(t *testing.T) string
+	secrets []string
+}
 
-	body := "Are you changing it?\nI say \"yes\" — and 100% über-sure.\n\n  indented"
-	a.send("aaaaaa", bob, "auth middleware?", body)
-	eventually(t, "the handoff", func() bool { return len(calls()) > 0 })
+// throughT3 is a session in T3, reached by `t3 thread send <thread> -` with the turn on standard
+// input, in its T3 home.
+func throughT3(exe string, calls func() []t3Call) via {
+	return via{
+		route:   proto.Route{T3CLI: exe, T3Home: "/t3/home", T3Thread: "thread-bob"},
+		reached: func() int { return len(calls()) }, one: 1, runs: 1,
+		turn: func(t *testing.T) string {
+			c := calls()[0]
+			if strings.Join(c.Args, " ") != "thread send thread-bob -" {
+				t.Errorf("t3 was run as %q, want thread send thread-bob -", c.Args)
+			}
+			if c.Home != "/t3/home" {
+				t.Errorf("T3CODE_HOME was %q", c.Home)
+			}
+			return c.Stdin
+		},
+	}
+}
 
-	c := calls()[0]
-	if strings.Join(c.Args, " ") != "thread send thread-bob -" {
-		t.Errorf("t3 was run as %q, want thread send thread-bob -", c.Args)
+// throughSocket is a Claude Code session outside T3, reached through its messaging socket: the
+// auth line with the token the MCP server passed on, then the user message.
+func throughSocket(t *testing.T) via {
+	sock := useFakeSocket(t)
+	return via{
+		route:   proto.Route{MsgSocket: sock.path, MsgToken: "tok-bob-1"},
+		reached: func() int { return len(sock.lines()) }, one: 2,
+		turn:    func(t *testing.T) string { return socketTurn(t, sock.lines(), "tok-bob-1") },
+		secrets: []string{"tok-bob-1", sock.path},
 	}
-	if c.Home != "/t3/home" {
-		t.Errorf("T3CODE_HOME was %q", c.Home)
+}
+
+// throughCodex is a Codex session outside T3, reached by `codex queue` for its thread, in its Codex
+// home.
+func throughCodex(t *testing.T, exe string, calls func() []t3Call) via {
+	home := filepath.Join(t.TempDir(), "codex home")
+	return via{
+		route:   proto.Route{CodexCLI: exe, Native: "0199aaaa-thread-bob", CodexHome: home},
+		reached: func() int { return len(calls()) }, one: 1, runs: 1,
+		turn: func(t *testing.T) string {
+			c := calls()[0]
+			if len(c.Args) != 4 || strings.Join(c.Args[:3], " ") != "queue --thread 0199aaaa-thread-bob" || !strings.HasPrefix(c.Args[3], "--message=") {
+				t.Fatalf("codex was run as %q", c.Args)
+			}
+			if c.CodexHome != home {
+				t.Errorf("CODEX_HOME was %q, want the session's, %q", c.CodexHome, home)
+			}
+			return strings.TrimPrefix(c.Args[3], "--message=")
+		},
 	}
-	for _, want := range []string{
-		"Message from " + aliceName + " (test",
-		"via " + brand.Product + ":\n\n> auth middleware?\n\n> Are you changing it?\n> I say \"yes\" — and 100% über-sure.\n> \n>   indented\n",
-		"Reply with " + brand.Product + "'s `send` to " + aliceName + " if a reply is needed.",
-	} {
-		if !strings.Contains(c.Stdin, want) {
-			t.Errorf("the turn lacks %q:\n%s", want, c.Stdin)
+}
+
+// throughOpenCode is an OpenCode session outside T3, reached by `opencode api session.prompt` for
+// its session, in the state directory its shared server is registered in, with a body that holds
+// the turn and asks for it to wait behind a running one.
+func throughOpenCode(t *testing.T, exe string, calls func() []t3Call) via {
+	state := filepath.Join(t.TempDir(), "opencode state")
+	return via{
+		route:   proto.Route{OpenCodeCLI: exe, Native: "ses_bob123", OpenCodeState: state},
+		reached: func() int { return len(calls()) }, one: 1, runs: 1,
+		turn: func(t *testing.T) string {
+			c := calls()[0]
+			if len(c.Args) != 6 || strings.Join(c.Args[:5], " ") != "api session.prompt --param sessionID=ses_bob123 -d" {
+				t.Fatalf("opencode was run as %q", c.Args)
+			}
+			if c.State != state {
+				t.Errorf("XDG_STATE_HOME was %q, want the session's, %q", c.State, state)
+			}
+			var sent struct{ Text, Delivery string }
+			if err := json.Unmarshal([]byte(c.Args[5]), &sent); err != nil {
+				t.Fatalf("the body %q: %v", c.Args[5], err)
+			}
+			if sent.Delivery != "queue" {
+				t.Errorf("the body is %+v, want it queued behind a running turn", sent)
+			}
+			return sent.Text
+		},
+	}
+}
+
+// handoffCounts checks that the health snapshot counts want on the route that counted points to,
+// and nothing tried on the others.
+func handoffCounts(t *testing.T, d *device, counted func(*web.DeliveryHealth) *web.HandoffHealth, want web.HandoffHealth) {
+	t.Helper()
+	h, _ := d.page().health()
+	mine := counted(&h.Delivery)
+	for _, route := range []*web.HandoffHealth{&h.Delivery.T3, &h.Delivery.Socket, &h.Delivery.CLI} {
+		if route == mine && *route != want || route != mine && route.Tried != 0 {
+			t.Errorf("the health snapshot counts the handoffs %+v, want %+v on this route alone", h.Delivery, want)
 		}
 	}
+}
 
-	eventually(t, "the message to be marked read", func() bool { return strings.Contains(out.String(), "as a turn") })
-	holds(t, "one handoff, and nothing unread", 1500*time.Millisecond, func() bool {
-		inbox, notices := b.unread("bbbbbb", "claude-bob")
-		return len(inbox) == 0 && len(notices) == 0 && len(calls()) == 1
-	})
-	if !logHas(b, "handed \"auth middleware?\"") {
-		t.Errorf("the log doesn't say the message was handed over: %+v", b.do(proto.Request{Op: proto.OpLog, Limit: 50}).Events)
+// A message for a session is handed over as a turn by the way in its MCP server found (#57, #135):
+// T3's command line, Claude Code's messaging socket, Codex's queue or OpenCode's server. It goes
+// once, framed alike on every route, and is then no longer unread: not in the inbox, not in the
+// hook's notices. The health snapshot counts it on its route alone, and the log has neither the
+// message's text nor where the session is reached.
+//
+// The T3 row's sender is on another device, which keeps a message from another device going in as
+// a turn; the other rows' is a session beside bob (#1010), as deliver_repeat_test.go says why that
+// is enough.
+func TestMessageIsHandedOverAsATurnThroughItsRoute(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		fromAfar bool   // the sender is a session on another device
+		claude   string // bob's client session ID; "" is a session with no hook, which has its inbox
+		marked   string // what the log says once the message is handed over
+		counted  func(*web.DeliveryHealth) *web.HandoffHealth
+		via      func(t *testing.T, exe string, calls func() []t3Call) via
+	}{
+		{"T3", true, "claude-bob", "as a turn", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.T3 },
+			func(_ *testing.T, exe string, calls func() []t3Call) via { return throughT3(exe, calls) }},
+		{"a Claude Code session's messaging socket", false, "claude-bob", "through the messaging socket",
+			func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.Socket },
+			func(t *testing.T, _ string, _ func() []t3Call) via { return throughSocket(t) }},
+		{"Codex's queue", false, "", "through Codex's queue", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughCodex},
+		{"OpenCode's server", false, "", "through OpenCode's server", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughOpenCode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			exe, calls := useFakeT3(t)
+			v := tc.via(t, exe, calls)
+			var out syncBuf
+			b := newDeviceWith(t, remote, func(d *device) { d.logTo = &out })
+			a := b
+			if tc.fromAfar {
+				a = newDevice(t, remote)
+			}
+			alice, _ := a.session("aaaaaa", "")
+			bob, _ := b.sessionRoute("bbbbbb", tc.claude, v.route)
+			aliceName := a.named(alice)
+			if tc.fromAfar {
+				eventually(t, "presence", func() bool { return a.seesSession(bob) && b.seesSession(alice) })
+			}
+
+			body := "Are you changing it?\nI say \"yes\" — and 100% über-sure.\n\n  indented"
+			a.send("aaaaaa", bob, "auth middleware?", body)
+			eventually(t, "the handoff", func() bool { return v.reached() >= v.one })
+			turn := v.turn(t)
+			for _, want := range []string{
+				"Message from " + aliceName + " (test",
+				"via " + brand.Product + ":\n\n> auth middleware?\n\n> Are you changing it?\n> I say \"yes\" — and 100% über-sure.\n> \n>   indented\n",
+				"Reply with " + brand.Product + "'s `send` to " + aliceName + " if a reply is needed.",
+			} {
+				if !strings.Contains(turn, want) {
+					t.Errorf("the turn lacks %q:\n%s", want, turn)
+				}
+			}
+
+			eventually(t, "the message to be marked read", func() bool { return strings.Contains(out.String(), tc.marked) })
+			handoffCounts(t, b, tc.counted, web.HandoffHealth{Tried: 1, Handed: 1})
+			holds(t, "one handoff, and nothing unread", 1500*time.Millisecond, func() bool {
+				inbox, notices := b.unread("bbbbbb", tc.claude)
+				return len(inbox) == 0 && (tc.claude == "" || len(notices) == 0) && v.reached() == v.one && len(calls()) == v.runs
+			})
+			if !logHas(b, "handed \"auth middleware?\"") {
+				t.Errorf("the log doesn't say the message was handed over: %+v", b.do(proto.Request{Op: proto.OpLog, Limit: 50}).Events)
+			}
+			for _, secret := range append(v.secrets, "über-sure") {
+				if strings.Contains(out.String(), secret) {
+					t.Errorf("the log has %q:\n%s", secret, out.String())
+				}
+			}
+		})
+	}
+}
+
+// A session in T3 is reached through T3, whatever else its route names: a messaging socket in its
+// environment is T3's, and T3 may not take a turn it didn't start; a client command line would put
+// the message where T3 doesn't show it.
+//
+// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
+// message came from. deliver_repeat_test.go says why that is enough.
+func TestSessionInT3IsReachedThroughT3Alone(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		other func(t *testing.T, exe string, calls func() []t3Call) via // the other way in its route names
+	}{
+		{"a messaging socket", func(t *testing.T, _ string, _ func() []t3Call) via { return throughSocket(t) }},
+		// The same stand-in as T3's, so a run of it as codex is a call that isn't thread send.
+		{"Codex's command line", throughCodex},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			exe, calls := useFakeT3(t)
+			route, other := throughT3(exe, calls).route, tc.other(t, exe, calls)
+			route.MsgSocket, route.MsgToken = other.route.MsgSocket, other.route.MsgToken
+			route.CodexCLI, route.Native = other.route.CodexCLI, other.route.Native
+			b := newDevice(t, remote)
+			b.session("aaaaaa", "") // the sender, on the same device
+			bob, _ := b.sessionRoute("bbbbbb", "", route)
+
+			b.send("aaaaaa", bob, "hi", "there")
+			eventually(t, "the handoff", func() bool { return len(calls()) == 1 })
+			if c := calls()[0]; strings.Join(c.Args, " ") != "thread send thread-bob -" {
+				t.Errorf("the handoff ran %q, want t3's thread send", c.Args)
+			}
+			pg := b.page()
+			eventually(t, "the handoff counted", func() bool {
+				h, _ := pg.health()
+				return h.Delivery.T3.Handed == 1
+			})
+			handoffCounts(t, b, func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.T3 }, web.HandoffHealth{Tried: 1, Handed: 1})
+			if other.route.MsgSocket != "" {
+				holds(t, "nothing on the socket", 500*time.Millisecond, func() bool { return other.reached() == 0 })
+			}
+		})
+	}
+}
+
+// The socket and the client's command line belong to a running session: once its MCP server is
+// gone, so is its token, and a Codex thread nobody has open would keep the message in its queue,
+// out of the inbox, until it is next resumed, so a message sent then is not handed over. The
+// command line is run only for a conversation the client has named: Codex's server learns its
+// thread from its first tool call, and until then there is nowhere to queue.
+//
+// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
+// message came from. deliver_repeat_test.go says why that is enough.
+func TestHandoffNeedsARunningSession(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		via  func(t *testing.T, exe string, calls func() []t3Call) via
+		// unknown, if set, is the route the session has before its client names the conversation.
+		unknown func(exe string) proto.Route
+	}{
+		{"a messaging socket", func(t *testing.T, _ string, _ func() []t3Call) via { return throughSocket(t) }, nil},
+		{"Codex's command line", throughCodex, func(exe string) proto.Route { return proto.Route{CodexCLI: exe} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			exe, calls := useFakeT3(t)
+			v := tc.via(t, exe, calls)
+			b := newTimedDevice(t, remote, 300*time.Millisecond, time.Hour)
+			b.session("aaaaaa", "") // the sender, on the same device
+			route := v.route
+			if tc.unknown != nil {
+				route = tc.unknown(exe)
+			}
+			bob, conn := b.sessionRoute("bbbbbb", "", route)
+
+			if tc.unknown != nil {
+				b.send("aaaaaa", bob, "before the thread is known", "hello")
+				holds(t, "no handoff without a thread", 700*time.Millisecond, func() bool { return v.reached() == 0 })
+				if r := b.do(proto.Request{Op: proto.OpRoute, Session: "bbbbbb", Route: &v.route}); r.Error != "" {
+					t.Fatal(r.Error)
+				}
+			} else {
+				b.send("aaaaaa", bob, "while you are here", "hello")
+			}
+			eventually(t, "the handoff", func() bool { return v.reached() == v.one })
+
+			conn.Close()
+			eventually(t, "bob stopped", func() bool { return busLines(b, bob, "stopped") == 1 })
+			b.send("aaaaaa", bob, "while you were away", "wake up")
+			holds(t, "nothing more handed over", time.Second, func() bool { return v.reached() == v.one })
+		})
+	}
+}
+
+// A handoff that fails leaves the message to the hook's notice, or to the inbox of a session with
+// no hook, which still show it, and the log says so once per session however many messages fail,
+// with the first line of what the command said but without the message or where the session is
+// reached. A call that ran and then failed is not made
+// again: it may have come after T3 took the message (see deliver_repeat_test.go). A socket that
+// can't be written to is tried once more before that.
+//
+// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
+// message came from. deliver_repeat_test.go says why that is enough.
+func TestFailedHandoffFallsBackToTheNotice(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		claude  string // bob's client session ID; "" is a session with no hook, which has its inbox
+		failed  string // what the log says, once
+		counted func(*web.DeliveryHealth) *web.HandoffHealth
+		// via is bob's way in, made to fail, with what the log mustn't have beside the message.
+		via  func(t *testing.T, exe string) (proto.Route, []string)
+		runs int    // runs of the stand-in for each message
+		says string // what of the command's output the log carries
+	}{
+		{"t3 took the message and failed", "claude-bob", "as a turn through T3 failed",
+			func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.T3 },
+			func(t *testing.T, exe string) (proto.Route, []string) {
+				setFakeT3(t, exe, fakeT3Fail, "1") // the stand-in records the call, which is T3 having it, and then fails
+				return proto.Route{T3CLI: exe, T3Thread: "thread-bob"}, []string{"second line"}
+			}, 1, "no thread with that id"},
+		{"no socket where the route says", "claude-bob", "through the messaging socket failed",
+			func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.Socket },
+			func(t *testing.T, _ string) (proto.Route, []string) {
+				dir, err := os.MkdirTemp("", "murs")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.RemoveAll(dir) })
+				return proto.Route{MsgSocket: filepath.Join(dir, "gone-socket-5d2e"), MsgToken: "tok-secret-5d2e"},
+					[]string{"tok-secret-5d2e", "gone-socket-5d2e"}
+			}, 0, ""},
+		{"OpenCode's command failed", "", "handing a message over as a turn through OpenCode's server failed",
+			func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI },
+			func(t *testing.T, exe string) (proto.Route, []string) {
+				setFakeT3(t, exe, fakeT3Fail, "1")
+				return proto.Route{OpenCodeCLI: exe, Native: "ses_bob"}, nil
+			}, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			exe, calls := useFakeT3(t)
+			route, secrets := tc.via(t, exe)
+			var out syncBuf
+			// A retry would come within the holds below.
+			b := newDeviceWith(t, remote, func(d *device) { d.logTo, d.pushRetry = &out, 300*time.Millisecond })
+			b.session("aaaaaa", "") // the sender, on the same device
+			bob, _ := b.sessionRoute("bbbbbb", tc.claude, route)
+
+			pg := b.page()
+			var heard []string // what bob has been told of, by the hook or in its inbox
+			hear := func() {
+				if tc.claude != "" {
+					heard = append(heard, b.hook(tc.claude, 0)...)
+					return
+				}
+				for _, m := range b.do(proto.Request{Op: proto.OpInbox, Session: "bbbbbb"}).Messages {
+					heard = append(heard, m.Subject)
+				}
+			}
+			for i, subject := range []string{"first", "second"} {
+				b.send("aaaaaa", bob, subject, "body "+subject+" 7c1e")
+				eventually(t, "the failed handoff of "+subject, func() bool {
+					h, _ := pg.health()
+					return tc.counted(&h.Delivery).Failed == int64(i+1)
+				})
+				eventually(t, subject+" left to bob", func() bool { hear(); return slices.Contains(heard, subject) })
+			}
+			holds(t, "one attempt for each message", 2*time.Second, func() bool { return len(calls()) == 2*tc.runs })
+			if hear(); strings.Join(heard, ",") != "first,second" {
+				t.Errorf("bob was told of %q, want first and second", heard)
+			}
+			handoffCounts(t, b, tc.counted, web.HandoffHealth{Tried: 2, Failed: 2})
+			if n := strings.Count(out.String(), tc.failed); n != 1 {
+				t.Errorf("the log says it %d times, want once:\n%s", n, out.String())
+			}
+			if !strings.Contains(out.String(), tc.says) {
+				t.Errorf("the log should carry the first line of the command's output, and only that:\n%s", out.String())
+			}
+			for _, secret := range append(secrets, "7c1e") {
+				if strings.Contains(out.String(), secret) {
+					t.Errorf("the log has %q:\n%s", secret, out.String())
+				}
+			}
+		})
 	}
 }
 
@@ -368,51 +699,6 @@ func TestMessagesForOneSessionAreHandedOverInOrder(t *testing.T) {
 		} else if i > 0 && !strings.HasPrefix(c.Stdin, named) {
 			t.Errorf("handoff %d was %q, want it to start %q", i, c.Stdin, named)
 		}
-	}
-}
-
-// A failed handoff is left to the hook's notice, which still shows the message, and the log says so
-// once per session however many messages fail. It is not tried again: the failure may have come
-// after T3 took the message (see deliver_repeat_test.go).
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
-func TestFailedHandoffFallsBackToTheNotice(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	exe, calls := useFakeT3(t)
-	setFakeT3(t, exe, fakeT3Fail, "1")
-	var out syncBuf
-	b := newDeviceWith(t, remote, func(d *device) { d.logTo = &out })
-	b.session("aaaaaa", "") // the sender, on the same device
-	bob, _ := b.sessionRoute("bbbbbb", "claude-bob", proto.Route{T3CLI: exe, T3Thread: "thread-bob"})
-
-	b.send("aaaaaa", bob, "first", "body one")
-	eventually(t, "the attempt", func() bool { return len(calls()) >= 1 })
-	var notices []string
-	eventually(t, "the notice", func() bool {
-		notices = append(notices, b.hook("claude-bob", 0)...)
-		return len(notices) > 0
-	})
-	if notices[0] != "first" {
-		t.Fatalf("notices: %q", notices)
-	}
-	b.send("aaaaaa", bob, "second", "body two")
-	eventually(t, "an attempt more", func() bool { return len(calls()) >= 2 })
-	eventually(t, "the second notice", func() bool {
-		n := b.hook("claude-bob", 0)
-		return len(n) > 0 && n[0] == "second"
-	})
-	holds(t, "one attempt for each message", 800*time.Millisecond, func() bool { return len(calls()) == 2 })
-
-	if n := strings.Count(out.String(), "as a turn through T3 failed"); n != 1 {
-		t.Errorf("the log says it %d times, want once:\n%s", n, out.String())
-	}
-	if !strings.Contains(out.String(), "no thread with that id") || strings.Contains(out.String(), "second line") {
-		t.Errorf("the log should carry t3's first line of output, and only that:\n%s", out.String())
-	}
-	if strings.Contains(out.String(), "body one") {
-		t.Errorf("the log has a message's text:\n%s", out.String())
 	}
 }
 
