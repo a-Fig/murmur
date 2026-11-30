@@ -8,8 +8,8 @@ import {
   named, learn, fromName, personNames, me, myName, personOnline, unreadCount,
 } from "./state.js";
 import { loadPreferences } from "./preferences.js";
-import { AuthError, takeToken, takeKey, api } from "./api.js";
-import { announce, render } from "./render.js";
+import { AuthError, takeToken, takeKey, api, pageHidden } from "./api.js";
+import { announce, render, tellTitle } from "./render.js";
 import { restartStuck, loadRepoCount } from "./sidebar.js";
 import {
   inGroup, isGroupTag, tagWanted, sessionByAddr, tagQueues, groupJoins, groupMisses, tagSessions,
@@ -290,6 +290,19 @@ function shownState(state) {
   return { ...state, devices };
 }
 
+// A changed page is rebuilt when someone can see it. A hidden page has no one to show a rebuild to,
+// and each one leaves a page's worth of old elements for a collection a hidden window may not get
+// for days (#1405), so it only passes the title and the unread count on. `last` stays as it was, so
+// the poll made when the page is shown again finds a changed signature and rebuilds it then.
+function showChange(sig) {
+  if (pageHidden()) {
+    tellTitle();
+    return;
+  }
+  last = sig;
+  render();
+}
+
 async function poll() {
   if (inflight) return;
   inflight = true;
@@ -369,10 +382,7 @@ async function poll() {
   const typing = document.activeElement?.tagName === "INPUT" || composing || (inComposer && NARROW.matches);
   const selecting = document.getSelection()?.isCollapsed === false;
   const scrolling = Date.now() - scrolledAt < 1000;
-  if (sig !== last && !typing && !selecting && !scrolling) {
-    last = sig;
-    render();
-  }
+  if (sig !== last && !typing && !selecting && !scrolling) showChange(sig);
   // The first state starts the PR lookups; ask again soon, so their answers show without a wait.
   const first = !polled;
   polled = true;

@@ -18,7 +18,7 @@ import { loadUpdates } from "./updates.js";
 import { refreshTip } from "./tips.js";
 import { refreshPeek } from "./themepeek.js";
 
-export { announce, render, go, goSettings, setView, starRow };
+export { announce, render, tellTitle, go, goSettings, setView, starRow };
 
 let content; // the scrolling pane, kept across renders so its scroll position is too
 
@@ -237,11 +237,16 @@ function render() {
   placeProfile();
   placeLive();
   announceShown();
-  document.title = (unreadCount() ? "(" + unreadCount() + ") " : "") + NAME; // tellApp says the same
-  tellApp();
+  tellTitle();
   refreshTip();
   refreshPeek();
   queueMicrotask(markOpenRead);
+}
+
+// The unread count in the tab's title, and the same to the desktop app. It needs no rebuild.
+function tellTitle() {
+  document.title = (unreadCount() ? "(" + unreadCount() + ") " : "") + NAME; // tellApp says the same
+  tellApp();
 }
 
 // A rebuild makes new fields, whose caret starts at one end.
