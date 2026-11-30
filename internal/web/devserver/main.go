@@ -39,7 +39,6 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "loopback address to listen on")
-	taken := flag.Bool("taken", false, "start with an account named maya, a name the person on maya-mbp chose first (#268)")
 	upd := flag.String("update", "none", "what the page is told of a newer release: none, auto (being installed), manual (updates off), stuck (this daemon's updater has stopped and the installer can, #1217), stuck-path (it has stopped on a binary the installer doesn't write), or ready (installed, waiting for a restart)")
 	updates := flag.String("updates", "on", "the machine's update setting (#1045): off, on or nightly")
 	updatesOverride := flag.Bool("updates-override", false, "act as if this repo's git config sets murmur.update false")
@@ -47,6 +46,7 @@ func main() {
 	running := flag.String("running", "0.3.0", "the daemon's version; a prerelease, like 0.3.1-nightly.20261121, offers going back to stable")
 	repo := flag.String("repo", "", "the repo this page is a clone of, as owner/name (a-Fig/murmur) or a name alone, which a remote with no owner gives (#1126)")
 	repos := flag.String("repos", "", "comma-separated repos, each owner/name or a name alone, and @path after one to set its folder (two clones of one repo, #1280): each is served on a port of its own, and the page's picker switches between them (#348); the last starts stopped")
+	taken := flag.Bool("taken", false, "start with an account named maya, a name the registry gives to the person on maya-mbp (#268)")
 	offer := flag.String("offer", "", "semicolon-separated cross-repo account offers as name[:nick]@repo (for #1277 screenshots/testing)")
 	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off. With -repos, each repo has a policy of its own")
 	member := flag.Bool("member", false, "maya's device owns the mesh, so Repo settings shows that policy and can't change it")
@@ -741,11 +741,11 @@ func (f *fixtures) Send(ctx context.Context, to, text string, files []web.Upload
 	f.mu.Lock()
 	takenBy, invisible := f.account.Taken, f.settings.Mode == web.ModeInvisible
 	f.mu.Unlock()
-	if invisible {
-		return web.Sent{}, errors.New("this device is invisible: go online in Settings to send")
-	}
 	if takenBy != "" {
 		return web.Sent{}, fmt.Errorf("the person on %s has your name; choose another before you send", takenBy)
+	}
+	if invisible {
+		return web.Sent{}, errors.New("this device is invisible: go online in Settings to send")
 	}
 	select {
 	case <-time.After(700 * time.Millisecond):
@@ -816,11 +816,7 @@ func (f *fixtures) receive(m web.Message) {
 		for _, s := range d.Sessions {
 			if s.Addr == m.ToAddr || m.ToKind == web.ToAll || m.ToKind == web.ToDevice && d.ID == m.To ||
 				m.ToKind == web.ToGroup && slices.ContainsFunc(s.Tags, func(t tags.Tag) bool { return t.Name == m.To }) {
-				r := web.Receipt{Addr: s.Addr, Name: s.Name}
-				if d.ID == "sam-thinkpad-a81e" {
-					r.State = web.ReceiptNone
-				}
-				rs = append(rs, r)
+				rs = append(rs, web.Receipt{Addr: s.Addr, Name: s.Name})
 			}
 		}
 	}
@@ -833,9 +829,6 @@ func (f *fixtures) receive(m web.Message) {
 	f.receipts[m.ID] = rs
 	steps := []string{bus.MarkQueued, bus.MarkDelivered, bus.MarkRead}
 	for i := range rs {
-		if rs[i].State == web.ReceiptNone {
-			continue
-		}
 		last := 1 + mrand.IntN(len(steps)) // some stay queued or delivered
 		if len(rs) == 1 {
 			last = len(steps)

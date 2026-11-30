@@ -1326,7 +1326,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 	var tellNote string
 	if tellMe != "" {
 		// Kept like a person's, with whom it is for, and told once it gets that far (tell.go). If
-		// none of them writes marks there is nothing to wait for, and the sender is told so now.
+		// it reached nobody there is nothing to wait for, and the sender is told so now.
 		d.mu.Lock()
 		e.Receipts = true
 		d.recordSentLocked(e)
@@ -1335,10 +1335,10 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		// The sender's own reading of a message to itself tells it nothing, and the notice would go
 		// in the inbox that reading is emptying.
 		rec.To = slices.DeleteFunc(rec.To, func(a string) bool { return a == from })
-		if len(waitedFor(rec)) == 0 {
+		if len(rec.To) == 0 {
 			delete(d.st.Sent, e.ID)
 			e.Receipts, tellMe = false, ""
-			tellNote = "You won't be told how far it gets: it reached no session whose " + brand.Product + " sends receipts."
+			tellNote = "You won't be told how far it gets: it reached no session."
 		}
 		d.saveLocked()
 		d.mu.Unlock()
@@ -1421,7 +1421,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		muters := d.mutersLocked(from, dev)
 		var members []string
 		if group {
-			members, _ = d.groupMembersLocked(to, from)
+			members = d.groupMembersLocked(to, from)
 			muters = slices.DeleteFunc(muters, func(m string) bool { return !slices.Contains(members, m) })
 		}
 		unwoken := d.unwokenLocked(from, dev, group, members, wake)

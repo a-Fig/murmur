@@ -298,11 +298,11 @@ func (d *Daemon) personNameProblemLocked(name string) string {
 }
 
 // nameTakenLocked is the device whose person has name, other than this one, "" if none. Once the
-// registry has been read by a daemon that keeps people's claims, only a claim there or a live
-// presence takes a name: a sighting in People alone may be a presence long gone, and the claim
-// decides between two people anyway (#268). Before that read, any sighting counts. Caller holds mu.
+// registry has been read this run, only a claim there or a live presence takes a name: a sighting
+// in People alone may be a presence long gone, and the claim decides between two people anyway
+// (#268). Before that read, any sighting counts. Caller holds mu.
 func (d *Daemon) nameTakenLocked(name string) string {
-	if !d.namesChecked || !d.st.NamesPeople {
+	if !d.namesChecked {
 		if addr, ok := d.resolvePersonLocked(name); ok && addr != d.personAddr() {
 			dev, _ := bus.SplitAddr(addr)
 			return dev
@@ -347,9 +347,11 @@ func (d *Daemon) accountLocked() web.Account {
 	return a
 }
 
-// nameTakenByLocked is the device whose person claimed this device's person's name in the names
-// registry first, "" if nobody else did. That can only be a name chosen before people were in the
-// registry (#268), and the page asks them for another. Caller holds mu.
+// nameTakenByLocked is the device whose person holds this device's person's name in the names
+// registry, "" if this device does or nobody does. A name is set here only once its claim lands, so
+// this is a clone that kept its state and lost its keys: it came back under a new device ID, and the
+// claim, which never moves, still names the old one, where messages to the name go. The page asks
+// for another name. Caller holds mu.
 func (d *Daemon) nameTakenByLocked() string {
 	addr := d.st.PersonClaims[d.st.Person]
 	if d.st.Person == "" || addr == "" || addr == d.personAddr() {
@@ -372,8 +374,8 @@ func (d *Daemon) claimPersonName(ctx context.Context, name string) error {
 	read := d.namesChecked
 	d.mu.Unlock()
 	if !read {
-		// The registry as this daemon last read it may lack a claim made since, or one an older
-		// daemon passed over (see NamesPeople); a claim on top of it would land all the same.
+		// The registry as this daemon last read it may lack a claim made since; a claim on top of
+		// it would land all the same.
 		if err := d.pollOnce(ctx); err != nil {
 			return fmt.Errorf("couldn't read the names on the remote: %v", err)
 		}

@@ -1131,8 +1131,6 @@ func (d *Daemon) filesHere(e bus.Event) bool {
 	return true
 }
 
-const teamAdminFiles = 3
-
 // refuses applies the mesh owner's policy to every message. The device's receive switch applies
 // only to another device's attachments. Text arrives in either case.
 func (d *Daemon) refuses(sw *fileSwitch, e bus.Event) bool {

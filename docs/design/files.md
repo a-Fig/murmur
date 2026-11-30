@@ -60,11 +60,12 @@ own switches, which apply again if the mesh owner allows files.
   device sends them. It goes by the last presence read with its box open (`peerFilesLocked`),
   which stands while a newer one is fetched, waits to be read, doesn't open, or is refused as not
   the device's own. So a device that has files never flickers to unknown as it republishes, and a
-  switch turned shows a fetch late. A presence without `files` is `takes: unknown`, as is a device
-  with nothing read. Nothing says the device predates files: four reviews (Sol's, of #865) each
-  found a way an upgraded device, its new presence not yet read, would be taken for an old one,
-  and with daemons updating themselves within the hour ([updating](updating.md)) the claim was
-  worth little (Tyler, 2026-11-17).
+  switch turned shows a fetch late. A device with nothing read is `takes: unknown`. Nothing says
+  the device predates files: four reviews (Sol's, of #865) each found a way an upgraded device, its
+  new presence not yet read, would be taken for an old one, and with daemons updating themselves
+  within the hour ([updating](updating.md)) the claim was worth little (Tyler, 2026-11-17). Until
+  #1408 (2026-11-29) a presence without `files` was unknown too; now the flag isn't read, and a
+  daemon older than v0.5.0 would be shown as taking files.
 - **The path limit stays** as a second guard when sending is on ([What is checked](#what-is-checked)).
 
 ## How a file travels
@@ -312,9 +313,9 @@ Tyler's decision (2026-11-15): sent, not refused. A daemon from before files ign
 `files` and gives its sessions the text, with no sign there was more. Refusing would hold back the
 text for a gap the updater closes within an hour ([updating](updating.md)). A device's presence
 says whether its daemon takes files (`files`, beside `groups` and `receipts`). Until 2026-11-17 a
-sender was told which recipients' devices didn't; since #859 such a recipient is unknown, in
-`lookup` and in `send`'s note alike, as a presence without `files` may be an upgraded device's
-that hasn't been read yet (see `lookup` above).
+sender was told which recipients' devices didn't; from #859 such a recipient was unknown; since
+#1408 (2026-11-29) the flag isn't read at all, as every daemon since v0.5.0 writes it. It is still
+written, for v0.5.x readers.
 
 A client from before files talking to a newer daemon sends none. A newer client finds an older
 daemon by its protocol number (23) and replaces it, as for any request an older daemon can't serve.

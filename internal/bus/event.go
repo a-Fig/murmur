@@ -450,14 +450,14 @@ type Presence struct {
 	// do-not-disturb tag while it lasts, and this says why.
 	DND bool `json:"dnd,omitempty"`
 	// Groups says the device's daemon gives its sessions what is sent to a group they are in, and
-	// takes an agent's add to one (#184). A sender is told of a member whose device doesn't.
-	Groups bool `json:"groups,omitempty"`
-	// Receipts says the device's daemon writes marks for the messages that ask for them (#26). A
-	// sender shows a recipient on a device without it as sending no receipts, not as unread.
+	// takes an agent's add to one (#184). Receipts says it writes marks for the messages that ask
+	// for them (#26). Files says it fetches the files a message carries and gives its sessions
+	// their paths (#570). Every daemon since v0.5.0 writes all three as true, and since #1408 none
+	// is read; they are still written because v0.5.x daemons read them, and take a device without
+	// them for an older one.
+	Groups   bool `json:"groups,omitempty"`
 	Receipts bool `json:"receipts,omitempty"`
-	// Files says the device's daemon fetches the files a message carries and gives its sessions
-	// their paths (#570). A sender is told of a recipient whose device doesn't.
-	Files bool `json:"files,omitempty"`
+	Files    bool `json:"files,omitempty"`
 	// FilesOff says the device's person turned Receive files off for its agents (#765): they take a
 	// message's text and not its files, and a sender is told so. PersonFilesOff says the same of the
 	// person themselves, on the page.
