@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +23,7 @@ func TestADamagedStateIsKeptOnceAtTheStart(t *testing.T) {
 	t.Parallel()
 	_, dir, damaged := lostKeysClone(t)
 	d := &Daemon{dir: dir, log: log.New(io.Discard, "", 0)}
-	kp, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
+	kp, _, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,4 +117,20 @@ func TestAFailedFlushKeepsTheFileThatWasThere(t *testing.T) {
 			t.Errorf("%s is left: %v", p, err)
 		}
 	}
+}
+
+// Point 2 of Opus's re-check of e645850e: a state.json that is there but can't be read stops
+// open() before the identity, which could otherwise rewrite it before it was copied.
+func TestOpenStopsWhenStateCantBeRead(t *testing.T) {
+	opt, dir, _ := openClone(t, func(device string) string {
+		return fmt.Sprintf(`{"processed": "not a map", "pins": {%q: {"sign": "aa", "box": "bb"}}, "nameKeys": {"k1": "old-name"}}`, device)
+	})
+	state, device := read(t, filepath.Join(dir, "state.json")), read(t, filepath.Join(dir, "device"))
+	was := readStateFile
+	readStateFile = func(string) ([]byte, error) { return nil, errors.New("input/output error") }
+	defer func() { readStateFile = was }()
+	if _, err := open(context.Background(), opt, dir); err == nil || !strings.Contains(err.Error(), "input/output error") {
+		t.Fatalf("open: %v, want the read's failure", err)
+	}
+	unchanged(t, dir, state, device)
 }

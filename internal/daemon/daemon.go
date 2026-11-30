@@ -1538,9 +1538,14 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	// A damaged state.json is kept before the identity can rewrite it (#1380).
-	kept, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
+	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
 	if err != nil {
 		return nil, err
+	}
+	if kept != "" {
+		// Said here, as the identity may mend the file (dropOldNames takes out the field that was
+		// wrong), and loadState then reads it whole and says nothing.
+		d.log.Printf("state.json doesn't decode (%v); the file as it was is kept as %s", why, kept)
 	}
 	d.keptState = kept
 	device, signKey, boxKey, err := loadIdentity(dir, opt.Log, sealedLocally(ctx, gitx.Git{Dir: opt.GitDir}))
@@ -1883,14 +1888,13 @@ func (d *Daemon) loadState() error {
 		} else {
 			// Kept before anything here saves over it, so a person can look at what was in it: by
 			// the start, before the identity could rewrite it (keepDamagedState), else here.
-			kept := d.keptState
-			if kept == "" {
-				var kerr error
-				if kept, kerr = keepBadState(d.statePath(), b, time.Now()); kerr != nil {
-					return badStateError(d.statePath(), err, kerr)
-				}
+			if kept := d.keptState; kept != "" {
+				d.log.Printf("state.json unreadable, starting fresh; its copy is the one kept above, %s: %v", kept, err)
+			} else if kept, kerr := keepBadState(d.statePath(), b, time.Now()); kerr != nil {
+				return badStateError(d.statePath(), err, kerr)
+			} else {
+				d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
 			}
-			d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
 		}
 		d.st = state{}
 	}

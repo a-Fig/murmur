@@ -56,34 +56,49 @@ func stateDecodeError(b []byte) error {
 	return json.Unmarshal(b, &st)
 }
 
-// badStateError is the start stopping because the state file at path doesn't decode (why) and a
-// copy of it couldn't be kept (err).
+// badStateError is a start, of the daemon or of `mur init`'s team record, stopping because the
+// state file at path doesn't decode (why) and a copy of it couldn't be kept (err).
 func badStateError(path string, why, err error) error {
-	return fmt.Errorf("%s can't be read (%v), and a copy of it couldn't be kept (%w), so the daemon didn't start, which leaves the file as it is",
+	return fmt.Errorf("%s can't be read (%v), and a copy of it couldn't be kept (%w), so this stopped before anything was written, which leaves the file as it is",
 		filepath.Base(path), why, err)
 }
 
+// stateReadError is a state file that is there and couldn't be read at all, by keepDamagedState.
+type stateReadError struct{ err error }
+
+func (e stateReadError) Error() string {
+	return fmt.Sprintf("state.json can't be read (%v), so the daemon didn't start, which leaves the file as it is", e.err)
+}
+
+func (e stateReadError) Unwrap() error { return e.err }
+
+// readStateFile reads the state file for keepDamagedState; a test makes it fail.
+var readStateFile = os.ReadFile
+
 // keepDamagedState keeps a copy of the state file at path if it is there and doesn't decode
-// (keepBadState), and says where: "" where it is missing, empty, can't be read (loadState says so)
-// or decodes. A start calls it before anything can write the file or the device ID, since
-// loadIdentity, giving a device whose keys are gone a new ID, rewrites the file through
-// dropOldNames, which reads it as any JSON object: one field of the wrong type doesn't stop it.
-// A copy that can't be kept is an error, and the start stops before either is written: the new
-// ID beside the old names is what #617 was.
-func keepDamagedState(path string, now time.Time) (string, error) {
-	b, err := os.ReadFile(path)
+// (keepBadState), and says where, and why it doesn't: "" where it is missing, empty or decodes. A
+// start calls it before anything can write the file or the device ID, since loadIdentity, giving a
+// device whose keys are gone a new ID, rewrites the file through dropOldNames, which reads it as
+// any JSON object: one field of the wrong type doesn't stop it. A copy that can't be kept is an
+// error, and the start stops before either is written: the new ID beside the old names is what
+// #617 was. So is a file that is there and can't be read (stateReadError), which a daemon's start
+// stops on too: unread here, it could be rewritten before it was copied. `mur init`'s team record
+// goes on past one, as it did before.
+func keepDamagedState(path string, now time.Time) (kept string, why, err error) {
+	b, err := readStateFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, nil
+	}
 	if err != nil {
-		return "", nil
+		return "", nil, stateReadError{err}
 	}
-	why := stateDecodeError(b)
-	if why == nil {
-		return "", nil
+	if why = stateDecodeError(b); why == nil {
+		return "", nil, nil
 	}
-	kept, err := keepBadState(path, b, now)
-	if err != nil {
-		return "", badStateError(path, why, err)
+	if kept, err = keepBadState(path, b, now); err != nil {
+		return "", why, badStateError(path, why, err)
 	}
-	return kept, nil
+	return kept, why, nil
 }
 
 // maxBadStates is how many damaged state files keepBadState keeps, so one that keeps going bad

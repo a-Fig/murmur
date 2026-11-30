@@ -2255,7 +2255,8 @@ func (d *Daemon) liveNamesLocked() map[string]bool {
 func (d *Daemon) pruneInboxes() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	// Saved once, at the end, if anything went: each step only takes entries out of the state, and
+	// Saved once, at the end, if anything changed: each step only changes the state (takes entries
+	// out, and pruneSessionNamesLocked also notes times in NamesSeen), under mu throughout, and
 	// nothing is sent or deleted on the way, so no step needs its own save. One for each, flushed,
 	// held mu for seconds when many sessions' stops ran out at once (Opus's review of #1403).
 	changed := false

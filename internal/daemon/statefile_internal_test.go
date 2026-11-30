@@ -156,7 +156,7 @@ func TestAStateFileThatCantBeKeptIsLeftAlone(t *testing.T) {
 	writeBadState = func(string, []byte) error { return errors.New("disk full") }
 	defer func() { writeBadState = was }()
 	err := d.loadState()
-	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "didn't start") {
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "stopped before anything was written") {
 		t.Fatalf("err %v, want a start that stops and says why", err)
 	}
 	if got, _ := os.ReadFile(d.statePath()); !bytes.Equal(got, bad) {

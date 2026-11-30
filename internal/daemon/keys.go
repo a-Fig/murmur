@@ -63,8 +63,10 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 	if err := proc.Protect(dir); err != nil {
 		return "", err
 	}
-	// As a daemon's start does: loadIdentity may rewrite a damaged state.json (#1380).
-	if _, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now()); err != nil {
+	// As a daemon's start does: loadIdentity may rewrite a damaged state.json (#1380). A file that
+	// can't be read at all goes on as before, so `mur init` doesn't fail where it used to work;
+	// and where the copy is kept isn't said (#1403's re-check).
+	if _, _, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now()); err != nil && !errors.As(err, new(stateReadError)) {
 		return "", err
 	}
 	device, sign, box, err := loadIdentity(dir, nil, sealedLocally(ctx, gitx.Git{Dir: gitDir}))
