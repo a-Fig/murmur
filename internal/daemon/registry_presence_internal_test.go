@@ -135,8 +135,10 @@ func TestRepairFoundWhileAPushIsOutIsStillMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims, _ := claimsAt(t, d, tip); claims[lost] == "" {
-		t.Fatalf("the registry lost %s: %v", lost, claims)
+	// At the address the presence showed it at: a repair that left it out would leave the name's
+	// stopped session unreachable, as its own device sees nothing missing to write back.
+	if claims, _ := claimsAt(t, d, tip); claims[lost] != bus.Addr("far-0001", "ffffff") {
+		t.Fatalf("the registry has %s at %q: %v", lost, claims[lost], claims)
 	}
 }
 

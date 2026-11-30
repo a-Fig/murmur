@@ -66,7 +66,7 @@ names routes by it all the same.
   its grace. Only between client processes: two MCP servers of one Codex process on one thread are
   still two sessions, the later with a name of its own. And only outside T3.
   - *The registry still has the name at the first session's address*, where another device sends
-    once no presence shows the name. So what arrives for that session after it has stopped counts
+    once the saved device's presence doesn't show the name. So what arrives for that session after it has stopped counts
     as the thread's: it is forwarded to the name's holder, or kept for the next session that takes
     the name.
   - *Cost.* A person who goes back to the first program and carries on there talks to a session
@@ -143,21 +143,28 @@ names routes by it all the same.
 - **Without the remote**, a session that finds no name set aside works as `device/session`, shown as
   pending, and the daemon keeps trying, at once when the remote is back.
 - **Sending to a name.** A name is looked up in this device's sessions, then in this device's record
-  of its last holder (below), then in other devices' presence, then in the registry, so a message to
-  a session that has stopped is kept for it like any other. A device ID shaped like a name is read
-  as a device if no session has that name.
-  - *When a presence shows a name that isn't its device's* (#604, 2026-11-15). A presence is
-    whatever its device wrote. While the device the registry has the name on is up, only its
-    presence counts, and if no session there shows the name the message goes to the registry's
-    address, where it is kept. It was the first presence by device ID, so a device that listed
-    someone's name was sent their messages when its ID sorted first, or when their session had
-    stopped. With the registry's device gone or stale, a presence still being written goes before
-    a stale one: a clone that loses its keys file comes back under a new device ID with its names
-    ([encryption](encryption.md), #617), and the registry still has them on the old one. Until the
-    old one goes stale, a send to such a name still goes to it.
-    `who`, `lookup` and the page still show the name on each device that claims it, and a message
-    from such a session shows the name as its sender: taking the name off a presence the registry
-    disagrees with would hide that clone's names for good.
+  of its last holder (below), then in the presence of the device the name is saved for, then at the
+  saved address, so a message to a session that has stopped is kept for it like any other. A device
+  ID shaped like a name is read as a device if no session has that name.
+  - *Which device a name is for* (#604). A presence is whatever its device wrote, and so is a
+    registry record. A daemon saves a name for the first device it reads it for, from the registry
+    or a presence, and once a name is set aside, only that device can give it an address, whatever
+    another presence or registry record says. Only that device's presence answers for the name, up
+    or not; if no session there shows it, the message waits at the saved address, and a name only set
+    aside has none, so the send fails and says which device set it aside. `who`, `lookup` and the
+    page still show a name on each device that claims it.
+  - *Before this*, another device's presence could answer for a name while its device was away.
+    That was for a clone that lost its keys before #617 (2026-11-16) and came back under a new device
+    ID with its names. Sends to those names can now go to the old device ID, or, for a name the clone
+    took from those set aside after losing its keys, be refused, live session or not.
+  - *What it costs.* A daemon keeps the first address or reservation it saves for a name, even if
+    it's wrong. Sends to that name can then fail or go to another device, including in Private mode,
+    even while the right device is online. Someone with push access can cause this if a daemon reads
+    their record or presence before the right one. New daemons and ones that were away are most at
+    risk, but up-to-date daemons can be affected too. Putting the registry back doesn't clear what
+    was saved, and a repair can spread it to other daemons, even after that. Wrong addresses saved by
+    older versions stay too. Nothing clears it automatically, including a restart. Sending to the
+    full `device/session` address skips the name lookup.
 - **A name a session has left.** A session that followed Claude Code (#9) or Pi (#1145) to another
   conversation isn't called its old name any more, but the registry still has that name down for
   its Murmur ID. A send to the old name reaches the session, and says it is called something else now. An error
