@@ -7,9 +7,9 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 )
 
-// While the device the registry has a name on is up, a send to the name goes there, whatever
-// another device's presence shows. With that device gone or stale, it goes to a device still
-// writing its presence before a stale one (#604).
+// Where a name is saved for a device, or set aside for one, a send to the name goes to that device,
+// whatever another device's presence shows, and whether that device is up or not (#604): to the
+// session its presence shows the name on, stale or not, and failing that to the saved address.
 func TestResolveNameAmongPresences(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -30,16 +30,18 @@ func TestResolveNameAmongPresences(t *testing.T) {
 			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(true)}, "peer-0002/x"},
 		{"the registry's device, whichever of its sessions shows the name (#37)", "peer-0002/earlier", "",
 			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(true)}, "peer-0002/x"},
-		{"a live device over the registry's, gone stale: a clone back under a new ID", "peer-0001/x", "",
-			map[string]*peer{"peer-0001": shows(false), "peer-0002": shows(true)}, "peer-0002/x"},
+		{"the registry's device gone stale, over a live one showing the name", "peer-0001/x", "",
+			map[string]*peer{"peer-0001": shows(false), "peer-0002": shows(true)}, "peer-0001/x"},
 		{"the registry's device when every one is stale", "peer-0002/x", "",
 			map[string]*peer{"peer-0001": shows(false), "peer-0002": shows(false)}, "peer-0002/x"},
 		{"the device that set the name aside", "", "peer-0002",
 			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(true)}, "peer-0002/x"},
-		{"the first by device ID when the registry knows neither", "peer-0009/x", "",
-			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(true)}, "peer-0001/x"},
-		{"the only one that shows it, whatever the registry says", "peer-0009/x", "",
-			map[string]*peer{"peer-0001": {lastChange: now}, "peer-0002": shows(false)}, "peer-0002/x"},
+		{"the registry's address when its device is away and others show the name", "peer-0009/x", "",
+			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(true)}, "peer-0009/x"},
+		{"the registry's address when its device is away and a stale one shows the name", "peer-0009/x", "",
+			map[string]*peer{"peer-0001": {lastChange: now}, "peer-0002": shows(false)}, "peer-0009/x"},
+		{"the registry's device gone stale, whichever of its sessions shows the name", "peer-0002/earlier", "",
+			map[string]*peer{"peer-0001": shows(true), "peer-0002": shows(false)}, "peer-0002/x"},
 		{"the registry's address when no presence shows it", "peer-0009/x", "",
 			map[string]*peer{"peer-0001": {lastChange: now}}, "peer-0009/x"},
 		{"the registry's address when its device is up and the session has stopped", "peer-0002/stopped", "",

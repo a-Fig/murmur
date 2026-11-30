@@ -244,7 +244,8 @@ func (d *Daemon) noteNamedInT3Locked(agent, key, name string) {
 // last it took, unless it gave its Codex thread up to another program (yieldThreadLocked). The
 // name it was given then was for a session that ends with its server, while the registry still
 // has the thread's name at its address, which is where another device sends a message for the
-// thread once no presence shows the name. Such a message is the thread's (#568). Caller holds mu.
+// thread once the saved device's presence doesn't show the name. Such a message is the thread's
+// (#568). Caller holds mu.
 func (d *Daemon) keptForLocked(id string) string {
 	if name := d.st.NameKeys[d.st.ThreadLeft[id]]; name != "" {
 		return name
