@@ -235,18 +235,16 @@ func ReadFile(path string) (o *Object, raw []byte, err error) {
 // os.ErrNotExist.
 func ReadText(path string) ([]byte, error) { return readRegular(path) }
 
-// readRegular is os.ReadFile for a regular file, or a link to one, and an error for anything else.
-// A config file can be a link a repo committed (a worktree's .claude/settings.local.json), and a
-// link to a device or a pipe would be read without end (/dev/zero), or block (a terminal, a pipe
-// with no writer). A regular file is read up to 256 MiB, far past the largest .claude.json, which
-// grows with Claude Code's history: some "regular" files never end (/proc/self/pagemap on Linux).
-// A longer one is an error, not cut short: a prefix can still parse ("{}" and then space), and
-// writing it back would lose the rest.
-func readRegular(path string) ([]byte, error) {
+// ReadRegular is os.ReadFile for a regular file, or a link to one, of at most max bytes, and an
+// error for anything else: ErrNotRegular, or ErrTooBig for a longer file rather than its first
+// part. A link to a device or a pipe would be read without end (/dev/zero), or block (a terminal,
+// a pipe with no writer), and some "regular" files never end (/proc/self/pagemap on Linux).
+// Package setup reads a working tree's marker files with it, which a commit can make anything.
+func ReadRegular(path string, max int64) ([]byte, error) {
 	if fi, err := os.Stat(path); err != nil {
 		return nil, err
 	} else if !fi.Mode().IsRegular() {
-		return nil, errNotRegular
+		return nil, ErrNotRegular
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -256,10 +254,22 @@ func readRegular(path string) ([]byte, error) {
 	if fi, err := f.Stat(); err != nil {
 		return nil, err
 	} else if !fi.Mode().IsRegular() { // replaced between the two looks
-		return nil, errNotRegular
+		return nil, ErrNotRegular
 	}
-	b, err := io.ReadAll(io.LimitReader(f, readCap+1))
-	if err == nil && int64(len(b)) > readCap {
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err == nil && int64(len(b)) > max {
+		return nil, ErrTooBig
+	}
+	return b, err
+}
+
+// readRegular is ReadRegular for a config file. A config file can be a link a repo committed (a
+// worktree's .claude/settings.local.json). It is read up to 256 MiB, far past the largest
+// .claude.json, which grows with Claude Code's history. A longer one is an error, not cut short: a
+// prefix can still parse ("{}" and then space), and writing it back would lose the rest.
+func readRegular(path string) ([]byte, error) {
+	b, err := ReadRegular(path, readCap)
+	if err == ErrTooBig {
 		return nil, errTooBig
 	}
 	return b, err
@@ -270,5 +280,8 @@ var readCap int64 = 256 << 20
 
 var errTooBig = errors.New("is over 256 MiB, so it was left alone")
 
-// errNotRegular has no path in it: ReadFile's callers say which file.
-var errNotRegular = errors.New("isn't a regular file, so it was left alone")
+// ErrNotRegular and ErrTooBig have no path in them: callers say which file.
+var (
+	ErrNotRegular = errors.New("isn't a regular file, so it was left alone")
+	ErrTooBig     = errors.New("is over the most that is read, so it was left alone")
+)

@@ -51,7 +51,7 @@ func TestReadFileRefusesALinkToADevice(t *testing.T) {
 		t.Skipf("no symbolic links here: %v", err)
 	}
 	within(t, "ReadFile", func() {
-		if _, _, err := ReadFile(link); err != errNotRegular {
+		if _, _, err := ReadFile(link); err != ErrNotRegular {
 			t.Errorf("ReadFile on a link to /dev/zero: %v", err)
 		}
 	})
