@@ -9,73 +9,9 @@ import (
 	"testing"
 )
 
-// #1364: OpenCode's, Antigravity's and Muse's joins set their own fields on a Murmur entry the
+// #1364: Antigravity's and Muse's joins set their own fields on a Murmur entry the
 // user already has and keep the rest, as Cursor's and Kiro's do (#1199); a remote server named
 // murmur is left alone (#1213); and Grok's join leaves a hook file that isn't its own, with a note.
-
-func TestOpenCodeJoinKeepsTheUsersFieldsOnItsServer(t *testing.T) {
-	for _, tc := range []struct {
-		version, before string
-		server          []string
-		want            map[string]string // field: value as plain JSON
-	}{
-		{"1.19.5", `{"mcp": {"murmur": {"type": "local", "command": ["/old/mur", "mcp"], "enabled": false, "timeout": 9000, "environment": {"A": "b"}}}}`,
-			[]string{"mcp", "murmur"}, map[string]string{"enabled": "false", "timeout": "9000", "environment": `{"A":"b"}`, "type": `"local"`}},
-		{"opencode v2.2.0", "{\n  // mine\n  \"mcp\": {\"servers\": {\"murmur\": {\"command\": [\"/old/mur\"], \"disabled\": true, \"codemode\": true,},},},\n}\n",
-			[]string{"mcp", "servers", "murmur"}, map[string]string{"disabled": "true", "codemode": "true", "type": `"local"`}},
-	} {
-		t.Run(tc.version, func(t *testing.T) {
-			sb := newSandbox(t, false)
-			withAgents(sb)
-			withOpenCode(t, sb, tc.version)
-			path := filepath.Join(sb.OpenCodeDir, "opencode.json")
-			write(t, path, tc.before)
-			h := openCodeHome(sb)
-			if _, _, err := sb.registerOpenCodeAt(context.Background(), h); err != nil {
-				t.Fatal(err)
-			}
-			got := read(t, path)
-			cmd := `["` + strings.ReplaceAll(sb.Exe, `\`, `\\`) + `","mcp","--agent","opencode"]`
-			if v := value(t, got, append(tc.server, "command")...); v != cmd {
-				t.Errorf("command: %s, want %s", v, cmd)
-			}
-			for field, want := range tc.want {
-				if v := value(t, got, append(tc.server, field)...); v != want {
-					t.Errorf("%s: %s, want the user's %s\n%s", field, v, want, got)
-				}
-			}
-			if did, fresh, err := sb.registerOpenCodeAt(context.Background(), h); err != nil || fresh || len(did) != 0 || read(t, path) != got {
-				t.Errorf("second join: did=%q fresh=%v err=%v", did, fresh, err)
-			}
-			if _, _, err := sb.unregisterOpenCodeAt(context.Background(), []agentHome{h}); err != nil {
-				t.Fatal(err)
-			}
-			if v := value(t, read(t, path), tc.server...); v != "" {
-				t.Errorf("after uninstall the entry is %s", v)
-			}
-		})
-	}
-}
-
-func TestOpenCodeJoinLeavesARemoteEntryAlone(t *testing.T) {
-	for _, body := range []string{
-		`{"mcp": {"murmur": {"type": "remote", "url": "https://example.com/mcp", "enabled": true}}}`,
-		`{"mcp": {"servers": {"murmur": {"url": "https://example.com/mcp"}}}}`,
-	} {
-		sb := newSandbox(t, false)
-		withAgents(sb)
-		withOpenCode(t, sb, "1.19.5")
-		path := filepath.Join(sb.OpenCodeDir, "opencode.json")
-		write(t, path, body)
-		did, fresh, err := sb.registerOpenCodeAt(context.Background(), openCodeHome(sb))
-		if err == nil || !strings.Contains(err.Error(), "remote") || !strings.Contains(err.Error(), path) || fresh || len(did) != 0 {
-			t.Errorf("%s: did=%q fresh=%v err=%v, want a refusal that names the file", body, did, fresh, err)
-		}
-		if read(t, path) != body {
-			t.Errorf("opencode.json was changed:\n%s", read(t, path))
-		}
-	}
-}
 
 func antigravityHome(t *testing.T, sb *sandbox) agentHome {
 	t.Helper()

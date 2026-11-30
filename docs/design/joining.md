@@ -104,44 +104,17 @@ Everything it writes is outside the repo's tracked files:
   also writes no hook or allow rule when its server couldn't be registered, for any reason. Join and uninstall in
   a scratch home also refuse a home whose `mcp.json`, `hooks.json`, permissions file, record or
   skills are links to files outside the temporary folder (#995).
-- **OpenCode's, Antigravity's and Muse's entries** (#1364, 2026-11-29). Join sets its own fields on
-  a `murmur` entry the user already has and keeps the rest, as for Cursor and Kiro: OpenCode's `type`
-  and `command`, Antigravity's `command` and `args`, Muse's `command`, `args`, `mode` and its own
-  variables in `env` (a variable the user added stays; a null `env` is filled in, as a missing one
-  is). An entry that isn't an object, a null one included, is refused, as Cursor's and Kiro's are.
-  Muse's `required` is the one field join takes out: beside the `mode` join sets, Muse 1.4.14 drops
-  every MCP server (`muse.go`).
-- **OpenCode's entries, wherever they are** (#1401's re-check, 2026-11-29). Which entry OpenCode
-  uses is from its source at v1.19.6, v2.2.0 and v2.4.3. OpenCode 1 merges the version 1 entries
-  (`mcp.murmur`) of `opencode.json` and then `opencode.jsonc` key by key, and ignores version 2's.
-  OpenCode 2 takes one entry whole, the last there of `opencode.json`'s version 1 entry, its version
-  2 entry (`mcp.servers.murmur`), then `opencode.jsonc`'s two. It ignores a version 1 entry with no
-  `type`, and an entry that says neither on nor off is on. Join changes nothing OpenCode uses but its
-  own fields, so on or off stays as it was:
-  - An entry of the shape join writes is updated where it is, in either file, and keeps the rest.
-    Join adds no `enabled` or `codemode` to it.
-  - The other shape's entry moves to join's shape in its own file where that version uses it:
-    OpenCode 2's version 1 entries with a `type`, or, for OpenCode 1, version 2's where there is no
-    version 1 entry at all. Where the version uses none, every entry of the other shape moves. It
-    says the same in the new shape: version 1 turns a server off with `"enabled": false`, and version
-    2 with `"disabled": true`. It keeps `environment` and `cwd`, which both read the same, and to
-    version 2 also `codemode` and a version 1 `timeout`, as `catalog` and `execution`
-    (opencode.ai/docs/migrate-v1). The rest of it goes: version 2's object `timeout`, `protocol` and
-    `pool`, and its `codemode` when it goes to version 1, as OpenCode 1 isn't known to read it.
-  - Every other entry of the other shape goes, as that version ignores it.
-  - Only a config with no entry of either shape gets a new one, with `"enabled": true` or
-    `"codemode": false`, in the `.jsonc` when both files are there.
-
-  Each file is edited on its own, and nothing is copied from one to the other, so a write that fails
-  leaves on or off as it was. A version join can't learn is taken for OpenCode 1, whose shape both
-  versions load. Where both shapes are there and disagree, one of version 2 then takes the version 1
-  entry's word rather than its own version 2 entry's. Before #1401's re-check, join wrote its own
-  entry in the `.jsonc` and made the `.json`'s join's whole (#136), and an off a user had set could
-  come back on.
-
-  A remote `murmur` entry is refused, and nothing is written: OpenCode's `"type": "remote"` or a
-  `url`; Antigravity's `serverUrl`, `httpUrl` or `url`; Muse's as Cursor's. Their uninstalls take the
-  whole entry out, as before, without listing the user's fields.
+- **Antigravity's and Muse's entries** (#1364, 2026-11-29). Join sets its own fields on a `murmur`
+  entry the user already has and keeps the rest, as for Cursor and Kiro: Antigravity's `command` and
+  `args`, Muse's `command`, `args`, `mode` and its own variables in `env` (a variable the user added
+  stays; a null `env` is filled in, as a missing one is). An entry that isn't an object, a null one
+  included, is refused, as Cursor's and Kiro's are. Muse's `required` is the one field join takes
+  out: beside the `mode` join sets, Muse 1.4.14 drops every MCP server (`muse.go`). A remote
+  `murmur` entry is refused, and nothing is written: Antigravity's `serverUrl`, `httpUrl` or `url`;
+  Muse's as Cursor's. Their uninstalls take the whole entry out, as before, without listing the
+  user's fields. OpenCode's join still replaces its entry whole: keeping a user's fields there,
+  on or off included, wasn't safe across its versions and files, and has an issue of its own
+  (#1412).
 - **Grok's hook file** (#1364). `hooks/murmur.json` is join's while it is exactly what join writes
   for a command in one of the forms join writes, each with its own kind of absolute path (sh's quotes
   round a Unix one; a bare one, or PowerShell's `&`, before a Windows one with backslashes, whichever

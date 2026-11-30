@@ -46,9 +46,8 @@ import (
 //     sharedAgent); OpenCode 1 names none, and its plugin names the process's sessions as one
 //     (opencodeplugin.go). The process gets OpenCode's environment, T3CODE_CLI_PATH included when
 //     T3 started OpenCode.
-//   - With both opencode.json and opencode.jsonc there, OpenCode reads the .jsonc last (Codex's
-//     review of #136, 2026-11-01; its source at v1.19.6, v2.2.0 and v2.4.3): a new entry and the
-//     allow rule go there. How each version picks the entry it uses is at openCodeCarried.
+//   - With both opencode.json and opencode.jsonc there, OpenCode reads the .jsonc last, and its
+//     entries win (Codex's review of #136, 2026-11-01): join writes there.
 //   - It watches its config: a server added while it runs connects within seconds, and a session
 //     already open has its tools from its next turn (seen on 2.2.0).
 
@@ -74,129 +73,16 @@ func (s openCodeShape) other() openCodeShape {
 	return openCodeV2
 }
 
-// entry is a new entry, for a config that has none: join's fields, and the version's default.
 func (s openCodeShape) entry(exe string) *jsonedit.Object {
 	o := jsonedit.New()
-	for _, f := range s.owned(exe) {
-		o.Set(f.path[0], f.val)
-	}
+	o.Set("type", "local")
+	o.Set("command", append([]any{exe}, toAny(openCodeArgs)...))
 	if s.v2() {
 		o.Set("codemode", false)
 	} else {
 		o.Set("enabled", true)
 	}
 	return o
-}
-
-// owned are the fields join sets on an entry that is there; everything else on it stays, on/off
-// included (#1364).
-func (s openCodeShape) owned(exe string) []entryField {
-	return []entryField{{[]string{"type"}, "local"}, {[]string{"command"}, append([]any{exe}, toAny(openCodeArgs)...)}}
-}
-
-// Which entry OpenCode uses, from its source (tags v1.19.6, v2.2.0 and v2.4.3, read by Opus for
-// #1401, 2026-11-29). OpenCode 1 merges the version 1 entries of opencode.json and then
-// opencode.jsonc, key by key, and ignores version 2's. OpenCode 2 takes one entry whole, the last
-// there of: opencode.json's version 1 entry, its version 2 entry, then opencode.jsonc's two in the
-// same order. It ignores a version 1 entry with no "type", and one that doesn't say on or off is on.
-//
-// So join changes no entry OpenCode uses but for its own fields, and on/off stays as it was: it
-// updates the entries of the shape it writes where they are; takes out the other shape's where
-// that version ignores them; and moves one that version uses to its shape in its own file, saying
-// the same there. Version 1 turns a server off with "enabled": false and version 2 with
-// "disabled": true. "environment" and "cwd" mean the same in both; version 1's "timeout" (a
-// number) is version 2's "catalog" and "execution" (opencode.ai/docs/migrate-v1); version 2 reads
-// "codemode" in a version 1 entry too. The rest of a moved entry goes.
-var openCodeCarried = []string{"environment", "cwd"}
-
-// onOff is the field that says off, or on, in s.
-func (s openCodeShape) onOff(off bool) entryField {
-	if s.v2() {
-		return entryField{[]string{"disabled"}, off}
-	}
-	return entryField{[]string{"enabled"}, !off}
-}
-
-// openCodeEntryIn is the entry of shape s in text, nil where there is none.
-func openCodeEntryIn(text string, s openCodeShape) map[string]any {
-	raw, found, err := jsonedit.GetIn(text, s.server)
-	if err != nil || !found {
-		return nil
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(raw), &obj) != nil || obj == nil {
-		return map[string]any{} // there, though not an object: the merge refuses it
-	}
-	return obj
-}
-
-// usesOther says text has an entry of the other shape than s that could be moved to s: for
-// OpenCode 2, a version 1 entry it reads, one with a "type"; for OpenCode 1, a version 2 entry.
-func usesOther(text string, s openCodeShape) bool {
-	e := openCodeEntryIn(text, s.other())
-	return e != nil && (!s.v2() || e["type"] != nil)
-}
-
-// moved is the entry of shape s that the other shape's entry in text says the same as.
-func (s openCodeShape) moved(exe, text string) *jsonedit.Object {
-	o := s.entry(exe)
-	old := s.other()
-	raw, _, _ := jsonedit.GetIn(text, old.server)
-	was, err := jsonedit.Parse([]byte(raw))
-	if err != nil {
-		return o
-	}
-	if v, ok := was.Get(old.onOff(true).path[0]); ok {
-		if b, isBool := v.(bool); isBool {
-			f := s.onOff(b == old.onOff(true).val)
-			o.Set(f.path[0], f.val)
-		}
-	}
-	for _, k := range openCodeCarried {
-		if v, ok := was.Get(k); ok {
-			o.Set(k, v)
-		}
-	}
-	if s.v2() {
-		if v, ok := was.Get("codemode"); ok {
-			o.Set("codemode", v)
-		}
-		if v, ok := was.Get("timeout"); ok {
-			if _, isObject := v.(*jsonedit.Object); !isObject {
-				t := jsonedit.New()
-				t.Set("catalog", v)
-				t.Set("execution", v)
-				o.Set("timeout", t)
-			}
-		}
-	}
-	return o
-}
-
-// isOpenCodeRemote says an OpenCode server entry is a remote one: {"type": "remote", "url": ...}.
-func isOpenCodeRemote(entry map[string]any) bool {
-	if _, ok := entry["url"]; ok {
-		return true
-	}
-	t, ok := entry["type"]
-	if !ok || t == nil {
-		return false
-	}
-	s, isString := t.(string)
-	return !isString || !strings.EqualFold(s, "local")
-}
-
-// openCodeRemoteAt is the error for a remote server at path in text, nil where there is none.
-func openCodeRemoteAt(text string, path []string) error {
-	raw, found, err := jsonedit.GetIn(text, path)
-	if err != nil || !found {
-		return err
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(raw), &obj) == nil && obj != nil && isOpenCodeRemote(obj) {
-		return remoteEntryError{strings.Join(path, ".")}
-	}
-	return nil
 }
 
 // The allow rules: version 1's key in "permission", version 2's item in "permissions".
@@ -309,73 +195,70 @@ func (e Env) registerOpenCodeAt(ctx context.Context, h agentHome) (did []string,
 	return did, fresh || wrote, err
 }
 
-// registerOpenCodeConfigAt is registerOpenCodeAt's edit of OpenCode's config files, in shape. Each
-// file is edited on its own, and on/off can't change, whichever of them is written: nothing is
-// copied from one to the other (#1401's review).
+// registerOpenCodeConfigAt is registerOpenCodeAt's edit of OpenCode's config files, in shape.
 func (e Env) registerOpenCodeConfigAt(h agentHome, shape openCodeShape) (did []string, fresh bool, err error) {
+	entry := shape.entry(e.Exe)
 	path, other := openCodeFile(h.Dir)
-	files := []string{path}
-	if other != "" {
-		files = append(files, other)
+	text, err := readOpenCode(path)
+	if err != nil {
+		return nil, false, err
 	}
-	texts := make([]string, len(files))
-	// An entry of shape in either file; one of the other shape that shape's version uses; any of it.
-	here, used, others := false, false, false
-	for i, f := range files {
-		if texts[i], err = readOpenCode(f); err != nil {
+	ed, err := editOpenCode(text, shape, entry, true)
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
+	}
+	// OpenCode merges the two files, so an entry for the server in the one read first would add its
+	// keys to the one join writes (a "disabled": true, say): it is made the same. Murmur's entries
+	// of the other shape go from it too, since OpenCode 1 refuses a whole config over a
+	// "permissions".
+	var otherDid []string
+	if other != "" {
+		otext, err := readOpenCode(other)
+		if err != nil {
 			return nil, false, err
 		}
-		for _, s := range []openCodeShape{shape, shape.other()} {
-			if err := openCodeRemoteAt(texts[i], s.server); err != nil {
-				return nil, false, fmt.Errorf("%s: %w", f, err)
+		oed, err := editOpenCode(otext, shape, entry, false)
+		if err != nil {
+			return nil, false, fmt.Errorf("%s: %w", other, err)
+		}
+		if oed.out != otext {
+			if err := parses(oed.out); err != nil {
+				return nil, false, fmt.Errorf("%s: %w", other, err)
+			}
+			if err := writeAtomic(other, []byte(oed.out), 0o644); err != nil {
+				return nil, false, fmt.Errorf("%s: %w", other, err)
+			}
+			if oed.moved {
+				otherDid = append(otherDid, h.Label+": moved "+brand.Product+"'s entries in "+other+" to the shape "+shape.name+" loads")
+			}
+			if oed.set {
+				otherDid = append(otherDid, h.Label+": made the "+brand.MCPServer+" server in "+other+" the same as in "+path)
+			}
+			if oed.ruleOut {
+				otherDid = append(otherDid, h.Label+": took "+brand.Product+"'s permission rule out of "+other+", so that the one in "+path+" comes last")
 			}
 		}
-		here = here || openCodeEntryIn(texts[i], shape) != nil
-		used = used || usesOther(texts[i], shape)
-		others = others || openCodeEntryIn(texts[i], shape.other()) != nil
 	}
-	// OpenCode 2 uses the last of the entries, so a version 1 entry it reads moves in its own file.
-	// OpenCode 1 ignores version 2's, so they move only where it has none of its own: an OpenCode
-	// that was version 2, or a version join can't learn. Where the version uses none at all, every
-	// entry of the other shape moves, saying what it said there (a version 1 entry with no type,
-	// "enabled": false, that OpenCode 2 ignores, stays off), and only a config with none gets a new
-	// one.
-	m := openCodeMoves{used: shape.v2() || !here, all: !here && !used, add: !here && !others}
-	eds := make([]openCodeEdit, len(files))
-	for i := range files {
-		if eds[i], err = editOpenCode(texts[i], shape, e.Exe, i == 0, m); err != nil {
-			if i == 0 {
-				err = fmt.Errorf("%w, so the server wasn't added", err)
-			}
-			return nil, false, fmt.Errorf("%s: %w", files[i], err)
-		}
+	if ed.out == text {
+		return otherDid, len(otherDid) > 0, nil
 	}
-	for i := len(files) - 1; i >= 0; i-- {
-		f, ed := files[i], eds[i]
-		if ed.out == texts[i] {
-			continue
-		}
-		if err := parses(ed.out); err != nil {
-			return did, fresh, fmt.Errorf("%s: %w", f, err)
-		}
-		if err := writeAtomic(f, []byte(ed.out), 0o644); err != nil {
-			return did, fresh, fmt.Errorf("%s: %w", f, err)
-		}
-		if ed.moved {
-			did = append(did, h.Label+": moved "+brand.Product+"'s entries in "+f+" to the shape "+shape.name+" loads")
-		}
-		if ed.set {
-			did = append(did, h.Label+": registered the "+brand.MCPServer+" MCP server for you, in every project ("+f+")")
-		}
-		if ed.ruleOut {
-			did = append(did, h.Label+": took "+brand.Product+"'s permission rule out of "+f+", so that the one in "+path+" comes last")
-		}
-		if ed.allowed {
-			did = append(did, h.Label+": allowed "+brand.Product+"'s tools, so they don't ask each time ("+f+")")
-		}
-		fresh = fresh || ed.set || ed.moved
+	if err := parses(ed.out); err != nil {
+		return nil, false, fmt.Errorf("%s: %w, so the server wasn't added", path, err)
 	}
-	return did, fresh, nil
+	if err := writeAtomic(path, []byte(ed.out), 0o644); err != nil {
+		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
+	did = otherDid
+	if ed.moved {
+		did = append(did, h.Label+": moved "+brand.Product+"'s entries in "+path+" to the shape "+shape.name+" loads")
+	}
+	if ed.set {
+		did = append(did, h.Label+": registered the "+brand.MCPServer+" MCP server for you, in every project ("+path+")")
+	}
+	if ed.allowed {
+		did = append(did, h.Label+": allowed "+brand.Product+"'s tools, so they don't ask each time ("+path+")")
+	}
+	return did, ed.set || ed.moved || len(otherDid) > 0, nil
 }
 
 func (e Env) hasOpenCode() bool {
@@ -418,29 +301,24 @@ type openCodeEdit struct {
 	ruleOut bool // version 1's rule taken out of the file read first
 }
 
-// openCodeMoves says which entries of the other shape editOpenCode moves to the shape it writes:
-// those that shape's version uses (used), or any (all); and whether the file join writes gets a new
-// entry (add).
-type openCodeMoves struct{ used, all, add bool }
-
-// editOpenCode puts Murmur's server in text in shape, and takes out the other shape's entry and
-// rule. An entry of shape there gets join's own fields and keeps the rest. Where there is none, one
-// of the other shape moves to it as m says (openCodeCarried), and main, the file join writes, gets
-// a new one if m says so. main also gets the allow rule.
-func editOpenCode(text string, shape openCodeShape, exe string, main bool, m openCodeMoves) (ed openCodeEdit, err error) {
+// editOpenCode puts Murmur's entries in text in shape, and takes out any of the other shape's.
+// main is the file join writes, which gets the server and the rule whatever it had; the other file
+// gets the server only where it had one, of either shape, and no rule.
+func editOpenCode(text string, shape openCodeShape, entry *jsonedit.Object, main bool) (ed openCodeEdit, err error) {
 	old := shape.other()
 	ed.out = text
-	switch {
-	case openCodeEntryIn(text, shape) != nil:
-		ed.out, ed.set, _, err = mergeServerEntry(ed.out, entrySpec{path: shape.server, whole: shape.entry(exe),
-			owned: shape.owned(exe), remote: isOpenCodeRemote, errRemote: remoteEntryError{strings.Join(shape.server, ".")}})
-	case openCodeEntryIn(text, old) != nil && (m.all || m.used && usesOther(text, shape)):
-		ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, shape.moved(exe, text))
-	case main && m.add:
-		ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, shape.entry(exe))
-	}
+	_, had, err := jsonedit.GetIn(text, shape.server)
 	if err != nil {
 		return ed, err
+	}
+	_, hadOld, err := jsonedit.GetIn(text, old.server)
+	if err != nil {
+		return ed, err
+	}
+	if main || had || hadOld {
+		if ed.out, ed.set, err = jsonedit.SetIn(ed.out, shape.server, entry); err != nil {
+			return ed, err
+		}
 	}
 	// The other shape's server and rule go, and what held them if nothing else is left in it: an
 	// empty "permissions" is still one OpenCode 1 refuses.
@@ -554,15 +432,14 @@ func openCodeRemoval(_ Env, h agentHome) string {
 		if _, found, _ := jsonedit.GetIn(text, openCodeV1.server); found {
 			what = append(what, "\""+brand.MCPServer+"\" from mcp")
 		}
-		// The rule is in the file join writes, and the server may be in the other (#1401's re-check).
+		if len(what) == 0 {
+			continue
+		}
 		if _, removed, _ := jsonedit.RemoveIn(text, []string{"permissions"}, openCodeV2Rule); removed {
 			what = append(what, "the "+brand.MCPServer+"_* rule from permissions")
 		}
 		if _, found, _ := jsonedit.GetIn(text, openCodeV1Rule); found {
 			what = append(what, "\""+openCodeV1Rule[1]+"\" from permission")
-		}
-		if len(what) == 0 {
-			continue
 		}
 		steps = append(steps, "delete "+strings.Join(what, ", ")+" in "+path)
 	}

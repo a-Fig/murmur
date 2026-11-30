@@ -24,9 +24,9 @@ import (
 // server's tools (#1213). Join refuses it before it edits the file or writes any approval, and
 // uninstall leaves it.
 //
-// OpenCode, Antigravity and Muse get the same merge through mergeServerEntry, for their own shapes
-// (#1364), and refuse a remote entry as well. Their uninstalls take the whole entry out without
-// listing the user's fields that went with it.
+// Antigravity and Muse get the same merge through mergeServerEntry, for their own shapes (#1364),
+// and refuse a remote entry as well. Their uninstalls take the whole entry out without listing the
+// user's fields that went with it. OpenCode's join still replaces its entry whole (#1412).
 
 // errRemoteServer is a `murmur` entry in mcp.json that is a remote server.
 var errRemoteServer = errors.New(`"mcpServers.` + brand.MCPServer + `" is a remote server (it has a url, or a type other than stdio), not a local one ` +
@@ -100,7 +100,7 @@ type entryField struct {
 }
 
 // entrySpec is how join writes Murmur's entry for one agent whose entry has a shape of its own
-// (OpenCode's, Antigravity's, Muse's, #1364), for mergeServerEntry.
+// (Antigravity's, Muse's, #1364), for mergeServerEntry.
 type entrySpec struct {
 	path  []string         // where the entry is
 	whole *jsonedit.Object // a new entry
