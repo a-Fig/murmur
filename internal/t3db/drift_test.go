@@ -3,6 +3,9 @@ package t3db
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -126,69 +129,168 @@ func timed(t *testing.T, read func()) {
 	}
 }
 
-func TestStateOfUnderSchemaDrift(t *testing.T) {
-	want := State{Busy: true, LastRun: time.Date(2026, 11, 7, 22, 30, 0, 0, time.UTC), Model: "claude-opus-5-5"}
-	cases := driftCases(map[string][]string{
-		threadsTable: {"thread_id", "archived_at", "deleted_at", "payload_json"},
-		runsTable:    {"thread_id", "status", "requested_at", "completed_at", "ordinal"},
-	}, map[string][]string{threadsTable: {"title"}, runsTable: {"run_id"}})
-	// The provider table is ThreadOf's: StateOf doesn't miss it.
-	cases = append(cases, driftCase{"provider_threads gone", drift{table: providerTable, gone: true}, true})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			home := drifted(t, tc.dr)
-			var got State
-			var err error
-			timed(t, func() { got, err = StateOf(context.Background(), "", home, "t1") })
-			switch {
-			case tc.ok && (err != nil || got != want):
-				t.Errorf("StateOf = %+v, %v; want %+v", got, err, want)
-			case !tc.ok && (err == nil || errors.Is(err, ErrNotFound) || got != State{}):
-				t.Errorf("StateOf = %+v, %v; want an error that is not ErrNotFound, and no State", got, err)
-			}
-		})
+// reader is one of the three readers, which all read through queryOne, as the tests ask it about
+// the one thread drifted makes: what it reads, and what it answers there.
+type reader struct {
+	name string
+	read func(home string) (any, error)
+	want any
+	// reads are the tables it reads, with the columns of each it reads; unread are columns of them
+	// it doesn't read, and others the tables it doesn't miss.
+	reads, unread map[string][]string
+	others        []string
+	// gaveUpWithin bounds how long it may wait on a locked database.
+	gaveUpWithin time.Duration
+}
+
+var readers = []reader{
+	{
+		name:         "ThreadOf",
+		read:         func(home string) (any, error) { return lookup(home, "s1") },
+		want:         "t1",
+		reads:        map[string][]string{providerTable: {"thread_id", "payload_json", "updated_at"}},
+		unread:       map[string][]string{providerTable: {"provider"}},
+		others:       []string{threadsTable, runsTable},
+		gaveUpWithin: 5 * time.Second,
+	},
+	{
+		name:         "TitleOf",
+		read:         func(home string) (any, error) { return TitleOf(context.Background(), "", home, "t1") },
+		want:         "A title",
+		reads:        map[string][]string{threadsTable: {"thread_id", "title"}},
+		unread:       map[string][]string{threadsTable: {"payload_json", "archived_at"}},
+		others:       []string{runsTable, providerTable},
+		gaveUpWithin: 3 * time.Second,
+	},
+	{
+		name: "StateOf",
+		read: func(home string) (any, error) { return StateOf(context.Background(), "", home, "t1") },
+		want: State{Busy: true, LastRun: time.Date(2026, 11, 7, 22, 30, 0, 0, time.UTC), Model: "claude-opus-5-5"},
+		reads: map[string][]string{
+			threadsTable: {"thread_id", "archived_at", "deleted_at", "payload_json"},
+			runsTable:    {"thread_id", "status", "requested_at", "completed_at", "ordinal"},
+		},
+		unread: map[string][]string{threadsTable: {"title"}, runsTable: {"run_id"}},
+		// The provider table is ThreadOf's: StateOf doesn't miss it.
+		others:       []string{providerTable},
+		gaveUpWithin: Total + time.Second, // room for a slow runner, as timed allows
+	},
+}
+
+// failed fails the test unless the read gave an error that is not ErrNotFound, which means T3 was
+// read and has no such thread, and no answer.
+func (r reader) failed(t *testing.T, got any, err error) {
+	t.Helper()
+	if err == nil || errors.Is(err, ErrNotFound) || got != reflect.Zero(reflect.TypeOf(r.want)).Interface() {
+		t.Errorf("%s = %+v, %v; want an error that is not ErrNotFound, and no answer", r.name, got, err)
 	}
 }
 
-func TestThreadOfUnderSchemaDrift(t *testing.T) {
-	cases := driftCases(map[string][]string{providerTable: {"thread_id", "payload_json", "updated_at"}},
-		map[string][]string{providerTable: {"provider"}})
-	cases = append(cases,
-		driftCase{"threads gone", drift{table: threadsTable, gone: true}, true},
-		driftCase{"runs gone", drift{table: runsTable, gone: true}, true})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			home := drifted(t, tc.dr)
-			var got string
-			var err error
-			timed(t, func() { got, err = lookup(home, "s1") })
-			switch {
-			case tc.ok && (err != nil || got != "t1"):
-				t.Errorf("ThreadOf = %q, %v; want t1", got, err)
-			case !tc.ok && (err == nil || errors.Is(err, ErrNotFound) || got != ""):
-				t.Errorf("ThreadOf = %q, %v; want an error that is not ErrNotFound", got, err)
-			}
-		})
+func TestReadersUnderSchemaDrift(t *testing.T) {
+	for _, r := range readers {
+		cases := driftCases(r.reads, r.unread)
+		for _, table := range r.others {
+			cases = append(cases, driftCase{strings.TrimPrefix(table, "orchestration_v2_projection_") + " gone", drift{table: table, gone: true}, true})
+		}
+		for _, tc := range cases {
+			t.Run(r.name+"/"+tc.name, func(t *testing.T) {
+				home := drifted(t, tc.dr)
+				var got any
+				var err error
+				timed(t, func() { got, err = r.read(home) })
+				if !tc.ok {
+					r.failed(t, got, err)
+				} else if err != nil || got != r.want {
+					t.Errorf("%s = %+v, %v; want %+v", r.name, got, err, r.want)
+				}
+			})
+		}
 	}
 }
 
-func TestTitleOfUnderSchemaDrift(t *testing.T) {
-	cases := driftCases(map[string][]string{threadsTable: {"thread_id", "title"}},
-		map[string][]string{threadsTable: {"payload_json", "archived_at"}})
-	cases = append(cases,
-		driftCase{"runs gone", drift{table: runsTable, gone: true}, true},
-		driftCase{"provider_threads gone", drift{table: providerTable, gone: true}, true})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			home := drifted(t, tc.dr)
-			var got string
-			var err error
-			timed(t, func() { got, err = TitleOf(context.Background(), "", home, "t1") })
-			switch {
-			case tc.ok && (err != nil || got != "A title"):
-				t.Errorf("TitleOf = %q, %v; want %q", got, err, "A title")
-			case !tc.ok && (err == nil || errors.Is(err, ErrNotFound) || got != ""):
-				t.Errorf("TitleOf = %q, %v; want an error that is not ErrNotFound", got, err)
+// Whatever is wrong with T3's database is an error, not a panic or a wrong answer, and not
+// ErrNotFound, which means T3 was read and has no such thread.
+func TestReadersFailSoftly(t *testing.T) {
+	// db makes T3's data directory with a database made by stmts.
+	db := func(t *testing.T, stmts ...string) string {
+		home := t.TempDir()
+		db := open(t, t3.StateDB(home))
+		defer db.Close()
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return home
+	}
+	for _, r := range readers {
+		cases := map[string]func(t *testing.T) string{
+			"no data directory": func(t *testing.T) string { return filepath.Join(t.TempDir(), "nothing") },
+			"no database": func(t *testing.T) string {
+				home := t.TempDir()
+				if err := os.MkdirAll(filepath.Dir(t3.StateDB(home)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				return home
+			},
+			"the database is a directory": func(t *testing.T) string {
+				home := t.TempDir()
+				if err := os.MkdirAll(t3.StateDB(home), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				return home
+			},
+			"not a database": func(t *testing.T) string {
+				home := t.TempDir()
+				os.MkdirAll(filepath.Dir(t3.StateDB(home)), 0o755)
+				if err := os.WriteFile(t3.StateDB(home), []byte("this is not sqlite, and long enough to be read as a header, or not"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return home
+			},
+			"an empty database": func(t *testing.T) string { return db(t, `CREATE TABLE unrelated (x)`) },
+			"its tables with other columns": func(t *testing.T) string {
+				var stmts []string
+				for table := range r.reads {
+					stmts = append(stmts, `CREATE TABLE `+table+` (id TEXT, data TEXT)`)
+				}
+				return db(t, stmts...)
+			},
+		}
+		for name, make := range cases {
+			t.Run(r.name+"/"+name, func(t *testing.T) {
+				got, err := r.read(make(t))
+				r.failed(t, got, err)
+			})
+		}
+	}
+}
+
+// T3 writing the database at that moment holds a lock readers wait for. StateOf, which the daemon
+// calls every few seconds and before every handoff, and the other readers wait only the moment
+// they are allowed, then give up and say so, and read the database as it was once the lock is gone.
+func TestReadersGiveUpOnALockedDatabase(t *testing.T) {
+	defer func(b, tot time.Duration) { Busy, Total = b, tot }(Busy, Total)
+	Busy, Total = 150*time.Millisecond, 2*time.Second
+	for _, r := range readers {
+		t.Run(r.name, func(t *testing.T) {
+			home := drifted(t, drift{})
+			w := open(t, t3.StateDB(home))
+			defer w.Close()
+			if _, err := w.Exec(`BEGIN EXCLUSIVE`); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			got, err := r.read(home)
+			r.failed(t, got, err)
+			if took := time.Since(start); took > r.gaveUpWithin {
+				t.Errorf("took %s to give up", took)
+			}
+			if _, err := w.Exec(`ROLLBACK`); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := r.read(home); err != nil || got != r.want {
+				t.Errorf("once the lock is released: %+v, %v; want %+v", got, err, r.want)
 			}
 		})
 	}
@@ -306,35 +408,5 @@ func TestStateOfWithPayloadsShapedOtherwise(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("payload %s: %+v, %v; want %+v", tc.payload, got, err, tc.want)
 		}
-	}
-}
-
-// T3 writing the database at that moment holds a lock: StateOf, which the daemon calls every few
-// seconds and before every handoff, gives up within Total and says so, and reads it once the lock
-// is gone.
-func TestStateOfGivesUpOnALockedDatabase(t *testing.T) {
-	defer func(b, tot time.Duration) { Busy, Total = b, tot }(Busy, Total)
-	Busy, Total = 150*time.Millisecond, 2*time.Second
-	home := stateFixture(t,
-		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 't', NULL, NULL, '{}')`,
-		`INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', 'running', '2026-11-07T22:30:00.000Z', NULL, 1)`)
-	w := open(t, t3.StateDB(home))
-	defer w.Close()
-	if _, err := w.Exec(`BEGIN EXCLUSIVE`); err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	got, err := StateOf(context.Background(), "", home, "t1")
-	if err == nil || errors.Is(err, ErrNotFound) || got != (State{}) {
-		t.Fatalf("StateOf = %+v, %v; want an error", got, err)
-	}
-	if took := time.Since(start); took > Total+time.Second { // room for a slow runner, as timed allows
-		t.Errorf("took %s to give up, well past Total (%s)", took, Total)
-	}
-	if _, err := w.Exec(`ROLLBACK`); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := StateOf(context.Background(), "", home, "t1"); err != nil || !got.Busy {
-		t.Errorf("once the lock is released: %+v, %v", got, err)
 	}
 }
