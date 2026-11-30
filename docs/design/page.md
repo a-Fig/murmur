@@ -222,7 +222,8 @@ from it is in [a person on the page](people.md).
   hidden pages shows none of either after a restart. The desktop app's
   page also says it is the app's, which keeps the daemon running, minimized too, without counting as
   someone looking ([desktop](desktop.md)).
-- **A hidden page polls but doesn't rebuild** (#1405). A poll rebuilds the page only when its signature
+- **A hidden page polls but doesn't rebuild** (#1410), so old elements don't build up between the
+  browser's collections of them. A poll rebuilds the page only when its signature
   changed, and not while `document.hidden` is true or the desktop app has said its window is
   minimized (`murmurMinimized`); a page nobody has told rebuilds as before. The first build is never
   skipped, so a page that loads hidden has its content and errors. A skipped poll still sets the title

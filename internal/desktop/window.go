@@ -269,7 +269,7 @@ func (a *app) tellFront() {
 
 // tellMinimized tells the page whether the window is minimized, if that isn't what it was last told,
 // and says nothing where the system can't tell. A minimized WebView2 window's document may stay
-// visible to the page, which then goes on rebuilding itself for nobody (#1405); told, it leaves the
+// visible to the page, which then goes on rebuilding itself for nobody (#1410); told, it leaves the
 // rebuilds until it is restored. Only minimized counts: a window behind others is still seen. A page
 // without murmurMinimized, an older one, ignores it. On the UI thread.
 func (a *app) tellMinimized() {

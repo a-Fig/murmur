@@ -136,7 +136,7 @@ func TestTheWindowTellsThePageWhetherItIsInFront(t *testing.T) {
 }
 
 // The window tells its page whether it is minimized each time that changes, a new document again,
-// and nothing where the system can't say. Being behind other windows isn't minimized (#1405).
+// and nothing where the system can't say. Being behind other windows isn't minimized (#1410).
 func TestTheWindowTellsThePageWhetherItIsMinimized(t *testing.T) {
 	v := &fakeView{}
 	n := &fakeNative{front: true}

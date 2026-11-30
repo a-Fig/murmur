@@ -291,17 +291,16 @@ function shownState(state) {
 }
 
 // A poll rebuilds the page when its signature has changed, unless the page is hidden. A hidden page
-// has no one to show a rebuild to, and each one leaves a page's worth of old elements for a
-// collection that a hidden window may not run for days (#1405). Hidden means the browser says so
-// (document.hidden, a background tab) or the desktop app says its window is minimized, which
-// WebView2 may not pass on to the page (ui.minimized, appSaysMinimized): a window that is visible
-// but isn't in front, beside an editor or on another monitor, is still looked at and still
-// rebuilds, and so is any page nobody has told. The first
-// build is never skipped, so a page that loads hidden has its content and its errors; and a hidden
-// page still does what the rest of a render does when hidden: the title and the app's unread count,
-// and markOpenRead, which only clears ui.reading then. `last` stays the signature of what was built,
-// so the first poll after the page is shown finds a changed one and rebuilds, and a poll in flight
-// when that happens rebuilds when it ends.
+// has no one to show a rebuild to, and each one leaves a page's worth of old elements that build up
+// until the browser next collects them (#1410). Hidden means the browser says so (document.hidden,
+// a background tab) or the desktop app says its window is minimized, which WebView2 may not pass on
+// to the page (ui.minimized, appSaysMinimized). A window that is visible but isn't in front, beside
+// an editor or on another monitor, is still looked at and still rebuilds, and so is a page nobody
+// has told. The first build is never skipped, so a page that loads hidden has its content and its
+// errors. A hidden page still does what the rest of a render does when hidden: the title and the
+// app's unread count, and markOpenRead, which only clears ui.reading then. `last` stays the
+// signature of what was built, so the first poll after the page is shown finds a changed one and
+// rebuilds, and a poll in flight when that happens rebuilds when it ends.
 let built = false;
 function showChange(sig) {
   if (sig === last) return;

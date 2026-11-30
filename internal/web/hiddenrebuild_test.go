@@ -48,18 +48,18 @@ const cases = {
   "minimized, document still visible": [["A", "s", "f", "n"], ["B", "s", "f", "m"], ["C", "s", "f", "m"]],
   "minimized and behind": [["A", "s", "f", "n"], ["B", "s", "b", "m"]],
   "restored": [["A", "s", "f", "n"], ["B", "s", "f", "m"], "restore", ["B", "s", "f", "n"]],
+  "restored, data as it was": [["A", "s", "f", "n"], ["A", "s", "f", "m"], "restore", ["A", "s", "f", "n"]],
   "loaded minimized": [["A", "s", "f", "m"], ["B", "s", "f", "m"]],
   "never told": [["A", "s"], ["B", "s"], ["C", "s"]],
 };
 for (const [name, polls] of Object.entries(cases)) console.log(name + ": " + run(polls));
 `
 
-// A page nobody is looking at doesn't rebuild itself on every poll (#1405): each rebuild leaves its
-// old elements for a collection that a hidden window may not run for days, which is how a window
-// left open grew to over 3 GB. The title and the unread count still go out, and the signature the
-// page last built stays, so the first poll after it is shown again rebuilds it. Only the browser's
-// own word that the page is hidden counts: a window that is visible but isn't in front still shows
-// what it is given.
+// A page nobody is looking at doesn't rebuild itself on every poll (#1410): each rebuild leaves its
+// old elements to build up until the browser collects them. The title and the unread count still go
+// out, and the signature the page last built stays, so the first poll after it is shown again
+// rebuilds it. Only the browser's own word that the page is hidden, or the app's that its window is
+// minimized, counts: a window that is visible but isn't in front still shows what it is given.
 func TestAHiddenPageDoesNotRebuildButStillTellsTheTitle(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -101,6 +101,7 @@ func TestAHiddenPageDoesNotRebuildButStillTellsTheTitle(t *testing.T) {
 		// Restored: the page forgets what it built and polls, and that poll rebuilds even with the
 		// data as it was.
 		"restored: RTMPR",
+		"restored, data as it was: RPR",
 		"loaded minimized: RTM",
 		// Told nothing, it rebuilds as it always did.
 		"never told: RRR",
