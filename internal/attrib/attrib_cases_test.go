@@ -2,16 +2,14 @@ package attrib_test
 
 // Cases written to grade three builds of this package (2026-10-29), kept because they pin real
 // behaviour: many refs, clocks, rewrites, stash, detached and unborn HEADs, shallow clones and
-// read-only snapshots. Their helpers carry a "case" prefix to stay apart from the other files'.
+// read-only snapshots.
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,111 +18,20 @@ import (
 	"github.com/a-Fig/murmur/internal/attrib"
 )
 
-// caseEnv is the environment for every git the tests run. Identity and config travel in the
-// environment, not -c flags, so the gits that rebase, pull and stash spawn inherit them too.
-func caseEnv(extra []string) []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "GIT_") {
-			env = append(env, kv)
-		}
-	}
-	env = append(env,
-		"GIT_AUTHOR_NAME=Attribution Case", "GIT_AUTHOR_EMAIL=case@example.invalid",
-		"GIT_COMMITTER_NAME=Attribution Case", "GIT_COMMITTER_EMAIL=case@example.invalid",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
-		// gc.auto and maintenance.auto: after a commit, git may start maintenance in the background
-		// and leave it writing the commit-graph after the test ends, when the test's directory is
-		// being removed ("unlinkat …/objects/info/commit-graphs: directory not empty", TestManyBranches
-		// on macOS CI, 2026-11-13).
-		"GIT_CONFIG_COUNT=7",
-		"GIT_CONFIG_KEY_0=commit.gpgsign", "GIT_CONFIG_VALUE_0=false",
-		"GIT_CONFIG_KEY_1=init.defaultBranch", "GIT_CONFIG_VALUE_1=main",
-		"GIT_CONFIG_KEY_2=core.autocrlf", "GIT_CONFIG_VALUE_2=false",
-		"GIT_CONFIG_KEY_3=core.hooksPath", "GIT_CONFIG_VALUE_3="+filepath.ToSlash(filepath.Join(os.TempDir(), "murmur-attrib-no-hooks")),
-		"GIT_CONFIG_KEY_4=advice.detachedHead", "GIT_CONFIG_VALUE_4=false",
-		"GIT_CONFIG_KEY_5=gc.auto", "GIT_CONFIG_VALUE_5=0",
-		"GIT_CONFIG_KEY_6=maintenance.auto", "GIT_CONFIG_VALUE_6=false",
-	)
-	return append(env, extra...)
-}
-
-func caseGitIn(t testing.TB, dir string, stdin string, extra []string, args ...string) string {
+// run takes Head before and after action and returns what NewCommits credits.
+func run(t testing.TB, dir string, action func()) (before, after attrib.Ref, got []attrib.Commit) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = caseEnv(extra)
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("git %v: %v\n%s%s", args, err, out.String(), errb.String())
-	}
-	return strings.TrimSpace(out.String())
-}
-
-func caseGit(t testing.TB, dir string, args ...string) string {
-	t.Helper()
-	return caseGitIn(t, dir, "", nil, args...)
-}
-
-// caseDated returns environment entries that date a commit's author and committer at when.
-func caseDated(when time.Time) []string {
-	d := fmt.Sprintf("@%d +0000", when.Unix())
-	return []string{"GIT_COMMITTER_DATE=" + d, "GIT_AUTHOR_DATE=" + d}
-}
-
-// caseHourAgo dates a commit well before any command under test began.
-func caseHourAgo() []string { return caseDated(time.Now().Add(-time.Hour)) }
-
-func caseRepo(t testing.TB) string {
-	t.Helper()
-	d := t.TempDir()
-	caseGit(t, d, "init", "-q", "-b", "main")
-	return d
-}
-
-// caseCommit makes an empty commit; env may date it.
-func caseCommit(t testing.TB, dir, subject string, env []string) string {
-	t.Helper()
-	caseGitIn(t, dir, "", env, "commit", "-q", "--allow-empty", "-m", subject)
-	return caseGit(t, dir, "rev-parse", "HEAD")
-}
-
-func caseHead(t testing.TB, dir string) attrib.Ref {
-	t.Helper()
-	r, err := attrib.Head(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("Head(%s): %s", dir, caseShort(err))
-	}
-	return r
-}
-
-// caseRun takes Head before and after action and returns what NewCommits credits.
-func caseRun(t testing.TB, dir string, action func()) (before, after attrib.Ref, got []attrib.Commit) {
-	t.Helper()
-	before = caseHead(t, dir)
+	before = head(t, dir)
 	action()
-	after = caseHead(t, dir)
+	after = head(t, dir)
 	got, err := attrib.NewCommits(context.Background(), dir, before, after)
 	if err != nil {
-		t.Fatalf("NewCommits: %s", caseShort(err))
+		t.Fatalf("NewCommits: %s", err)
 	}
 	return before, after, got
 }
 
-// caseShort keeps a failure readable: git's errors here quote the whole command line.
-func caseShort(err error) string {
-	s := err.Error()
-	if len(s) > 400 {
-		s = s[:200] + " ... " + s[len(s)-200:]
-	}
-	return s
-}
-
-func caseSubjects(cs []attrib.Commit) []string {
+func subjects(cs []attrib.Commit) []string {
 	var s []string
 	for _, c := range cs {
 		s = append(s, c.Subject)
@@ -132,16 +39,16 @@ func caseSubjects(cs []attrib.Commit) []string {
 	return s
 }
 
-func caseWant(t testing.TB, got []attrib.Commit, subjects ...string) {
+func wantSubjects(t testing.TB, got []attrib.Commit, want ...string) {
 	t.Helper()
-	if g, w := strings.Join(caseSubjects(got), "|"), strings.Join(subjects, "|"); g != w {
-		t.Errorf("credited %q, want %q", caseSubjects(got), subjects)
+	if g, w := strings.Join(subjects(got), "|"), strings.Join(want, "|"); g != w {
+		t.Errorf("credited %q, want %q", subjects(got), want)
 	}
 }
 
-// caseFastImport writes n hour-old empty commits onto refs/heads/main in one process, and, when
+// fastImport writes n hour-old empty commits onto refs/heads/main in one process, and, when
 // refFor is set, a ref at each: a branch, or an annotated tag when annotated is true.
-func caseFastImport(t testing.TB, dir string, n int, refFor func(i int) string, annotated bool) {
+func fastImport(t testing.TB, dir string, n int, refFor func(i int) string, annotated bool) {
 	t.Helper()
 	ts := time.Now().Add(-time.Hour).Unix()
 	var b strings.Builder
@@ -158,31 +65,31 @@ func caseFastImport(t testing.TB, dir string, n int, refFor func(i int) string, 
 			}
 		}
 	}
-	caseGitIn(t, dir, b.String(), nil, "fast-import", "--quiet")
+	gitIn(t, dir, b.String(), nil, "fast-import", "--quiet")
 }
 
 // An amend that changes nothing, in the same second as the original, rebuilds the same object.
 func TestAmendNoChangeSameSecond(t *testing.T) {
 	t.Run("original made earlier", func(t *testing.T) {
-		d := caseRepo(t)
-		caseCommit(t, d, "base", caseHourAgo())
-		same := caseDated(time.Now())
-		orig := caseCommit(t, d, "draft", same)
-		before, after, got := caseRun(t, d, func() { caseGitIn(t, d, "", same, "commit", "-q", "--amend", "--allow-empty", "--no-edit") })
+		d := repo(t)
+		commitAt(t, d, "base", hourAgo())
+		same := dated(time.Now())
+		orig := commitAt(t, d, "draft", same)
+		before, after, got := run(t, d, func() { gitEnv(t, d, same, "commit", "-q", "--amend", "--allow-empty", "--no-edit") })
 		if after.SHA != orig || before.SHA != orig {
 			t.Fatalf("amend made a new object: %s -> %s", orig, after.SHA)
 		}
-		caseWant(t, got)
+		wantSubjects(t, got)
 	})
 	t.Run("original made by the command", func(t *testing.T) {
-		d := caseRepo(t)
-		caseCommit(t, d, "base", caseHourAgo())
-		same := caseDated(time.Now())
-		_, _, got := caseRun(t, d, func() {
-			caseCommit(t, d, "draft", same)
-			caseGitIn(t, d, "", same, "commit", "-q", "--amend", "--allow-empty", "--no-edit")
+		d := repo(t)
+		commitAt(t, d, "base", hourAgo())
+		same := dated(time.Now())
+		_, _, got := run(t, d, func() {
+			commitAt(t, d, "draft", same)
+			gitEnv(t, d, same, "commit", "-q", "--amend", "--allow-empty", "--no-edit")
 		})
-		caseWant(t, got, "draft")
+		wantSubjects(t, got, "draft")
 	})
 }
 
@@ -191,24 +98,24 @@ func TestAmendNoChangeSameSecond(t *testing.T) {
 func TestRebaseOfPushedCommits(t *testing.T) {
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
-	caseGit(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	git(t, root, "init", "-q", "--bare", "-b", "main", origin)
 	d := filepath.Join(root, "dev")
-	caseGit(t, root, "clone", "-q", origin, d)
-	caseCommit(t, d, "base", caseHourAgo())
-	caseGit(t, d, "push", "-q", "origin", "main")
-	caseGit(t, d, "checkout", "-q", "-b", "feature")
-	f1 := caseCommit(t, d, "f1", caseHourAgo())
-	f2 := caseCommit(t, d, "f2", caseHourAgo())
-	caseGit(t, d, "push", "-q", "-u", "origin", "feature")
-	caseGit(t, d, "checkout", "-q", "main")
-	caseCommit(t, d, "main-2", caseHourAgo())
-	caseGit(t, d, "push", "-q", "origin", "main")
-	caseGit(t, d, "checkout", "-q", "feature")
-	_, after, got := caseRun(t, d, func() {
-		caseGit(t, d, "rebase", "-q", "--keep-empty", "main")
-		caseGit(t, d, "push", "-q", "--force", "origin", "feature")
+	git(t, root, "clone", "-q", origin, d)
+	commitAt(t, d, "base", hourAgo())
+	git(t, d, "push", "-q", "origin", "main")
+	git(t, d, "checkout", "-q", "-b", "feature")
+	f1 := commitAt(t, d, "f1", hourAgo())
+	f2 := commitAt(t, d, "f2", hourAgo())
+	git(t, d, "push", "-q", "-u", "origin", "feature")
+	git(t, d, "checkout", "-q", "main")
+	commitAt(t, d, "main-2", hourAgo())
+	git(t, d, "push", "-q", "origin", "main")
+	git(t, d, "checkout", "-q", "feature")
+	_, after, got := run(t, d, func() {
+		git(t, d, "rebase", "-q", "--keep-empty", "main")
+		git(t, d, "push", "-q", "--force", "origin", "feature")
 	})
-	caseWant(t, got, "f1", "f2")
+	wantSubjects(t, got, "f1", "f2")
 	for _, c := range got {
 		if c.SHA == f1 || c.SHA == f2 {
 			t.Errorf("credited the pushed original %s", c.SHA)
@@ -221,70 +128,70 @@ func TestRebaseOfPushedCommits(t *testing.T) {
 
 // Stash writes commits under refs/stash, none reachable from HEAD.
 func TestStashAndPop(t *testing.T) {
-	d := caseRepo(t)
+	d := repo(t)
 	if err := os.WriteFile(filepath.Join(d, "f.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	caseGit(t, d, "add", "f.txt")
-	caseCommit(t, d, "base", caseHourAgo())
+	git(t, d, "add", "f.txt")
+	commitAt(t, d, "base", hourAgo())
 	os.WriteFile(filepath.Join(d, "f.txt"), []byte("two\n"), 0o644)
 	os.WriteFile(filepath.Join(d, "untracked.txt"), []byte("u\n"), 0o644)
-	_, _, got := caseRun(t, d, func() {
-		caseGit(t, d, "stash", "push", "-q", "-u")
-		if caseGit(t, d, "rev-parse", "--verify", "-q", "refs/stash") == "" {
+	_, _, got := run(t, d, func() {
+		git(t, d, "stash", "push", "-q", "-u")
+		if git(t, d, "rev-parse", "--verify", "-q", "refs/stash") == "" {
 			t.Fatal("stash made no commit")
 		}
-		caseGit(t, d, "stash", "pop", "-q")
+		git(t, d, "stash", "pop", "-q")
 	})
-	caseWant(t, got)
+	wantSubjects(t, got)
 	// A stash left in place is no different.
-	_, _, got = caseRun(t, d, func() { caseGit(t, d, "stash", "push", "-q", "-u") })
-	caseWant(t, got)
+	_, _, got = run(t, d, func() { git(t, d, "stash", "push", "-q", "-u") })
+	wantSubjects(t, got)
 }
 
 // A detached HEAD that moves back: to an ancestor, which rule 2 drops, and to a commit no ref
 // reaches any more, which only rule 3 drops.
 func TestDetachedMovesToOldCommit(t *testing.T) {
-	d := caseRepo(t)
-	caseCommit(t, d, "c1", caseHourAgo())
-	caseCommit(t, d, "c2", caseHourAgo())
-	caseCommit(t, d, "c3", caseHourAgo())
-	orphaned := caseCommit(t, d, "orphaned", caseHourAgo())
-	caseGit(t, d, "reset", "-q", "--hard", "HEAD~1")
-	caseGit(t, d, "checkout", "-q", "--detach")
-	_, after, got := caseRun(t, d, func() { caseGit(t, d, "checkout", "-q", "--detach", "HEAD~2") })
+	d := repo(t)
+	commitAt(t, d, "c1", hourAgo())
+	commitAt(t, d, "c2", hourAgo())
+	commitAt(t, d, "c3", hourAgo())
+	orphaned := commitAt(t, d, "orphaned", hourAgo())
+	git(t, d, "reset", "-q", "--hard", "HEAD~1")
+	git(t, d, "checkout", "-q", "--detach")
+	_, after, got := run(t, d, func() { git(t, d, "checkout", "-q", "--detach", "HEAD~2") })
 	if after.Branch != "" {
 		t.Fatalf("Branch = %q, want detached", after.Branch)
 	}
-	caseWant(t, got)
-	_, _, got = caseRun(t, d, func() { caseGit(t, d, "checkout", "-q", "--detach", orphaned) })
-	caseWant(t, got)
+	wantSubjects(t, got)
+	_, _, got = run(t, d, func() { git(t, d, "checkout", "-q", "--detach", orphaned) })
+	wantSubjects(t, got)
 }
 
 // Commits on a detached HEAD that no ref reaches, made in the same second as the snapshot: only
 // before's own SHA keeps the earlier one from being credited to the next command.
 func TestDetachedCommitsNoRefReaches(t *testing.T) {
-	d := caseRepo(t)
-	caseCommit(t, d, "base", caseHourAgo())
-	caseGit(t, d, "checkout", "-q", "--detach")
-	now := caseDated(time.Now())
-	caseCommit(t, d, "earlier", now)
-	_, _, got := caseRun(t, d, func() { caseCommit(t, d, "later", now) })
-	caseWant(t, got, "later")
+	d := repo(t)
+	commitAt(t, d, "base", hourAgo())
+	git(t, d, "checkout", "-q", "--detach")
+	now := dated(time.Now())
+	commitAt(t, d, "earlier", now)
+	_, _, got := run(t, d, func() { commitAt(t, d, "later", now) })
+	wantSubjects(t, got, "later")
 }
 
-type caseFile struct {
+type fileState struct {
 	sum   [32]byte
 	mod   time.Time
 	mode  fs.FileMode
 	isDir bool
 }
 
-// caseSnapshot records every path under dir, .git included, and each file's bytes and modification
+// snapshot records every path under dir, .git included, and each file's bytes and modification
 // time.
-func caseSnapshot(t testing.TB, dir string) map[string]caseFile {
+func snapshot(t testing.TB, dir string) map[string]fileState {
 	t.Helper()
-	m := map[string]caseFile{}
+	m := map[string]fileState{}
 	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -294,14 +201,14 @@ func caseSnapshot(t testing.TB, dir string) map[string]caseFile {
 			// A directory's time on Windows comes from its parent's index, updated lazily, so
 			// it can change between two reads with no write; created or removed entries show
 			// up below as paths anyway.
-			m[rel] = caseFile{isDir: true}
+			m[rel] = fileState{isDir: true}
 			return nil
 		}
 		info, err := os.Lstat(p)
 		if err != nil {
 			return err
 		}
-		f := caseFile{mod: info.ModTime(), mode: info.Mode()}
+		f := fileState{mod: info.ModTime(), mode: info.Mode()}
 		{
 			b, err := os.ReadFile(p)
 			if err != nil {
@@ -323,31 +230,31 @@ func caseSnapshot(t testing.TB, dir string) map[string]caseFile {
 func TestReadOnlyWithUncommittedChanges(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("linked=%v", linked), func(t *testing.T) {
-			d := caseRepo(t)
+			d := repo(t)
 			for _, f := range []string{"a.txt", "b.txt"} {
 				os.WriteFile(filepath.Join(d, f), []byte(f+"\n"), 0o644)
 			}
-			caseGit(t, d, "add", ".")
-			caseCommit(t, d, "base", caseHourAgo())
+			git(t, d, "add", ".")
+			commitAt(t, d, "base", hourAgo())
 			wt := d
 			if linked {
 				wt = filepath.Join(t.TempDir(), "wt")
-				caseGit(t, d, "worktree", "add", "-q", "-b", "side", wt)
+				git(t, d, "worktree", "add", "-q", "-b", "side", wt)
 			}
 			os.WriteFile(filepath.Join(wt, "a.txt"), []byte("staged\n"), 0o644)
-			caseGit(t, wt, "add", "a.txt")
+			git(t, wt, "add", "a.txt")
 			os.WriteFile(filepath.Join(wt, "a.txt"), []byte("unstaged\n"), 0o644)
 			os.WriteFile(filepath.Join(wt, "b.txt"), []byte("B.txt\n"), 0o644) // same size, racy
 			os.WriteFile(filepath.Join(wt, "new.txt"), []byte("untracked\n"), 0o644)
-			repoBefore, wtBefore := caseSnapshot(t, d), caseSnapshot(t, wt)
-			before := caseHead(t, wt)
-			after := caseHead(t, wt)
+			repoBefore, wtBefore := snapshot(t, d), snapshot(t, wt)
+			before := head(t, wt)
+			after := head(t, wt)
 			if _, err := attrib.NewCommits(context.Background(), wt, before, after); err != nil {
 				t.Fatal(err)
 			}
-			for name, pair := range map[string][2]map[string]caseFile{
-				"repository": {repoBefore, caseSnapshot(t, d)},
-				"worktree":   {wtBefore, caseSnapshot(t, wt)},
+			for name, pair := range map[string][2]map[string]fileState{
+				"repository": {repoBefore, snapshot(t, d)},
+				"worktree":   {wtBefore, snapshot(t, wt)},
 			} {
 				was, now := pair[0], pair[1]
 				for p, f := range was {
@@ -369,21 +276,21 @@ func TestReadOnlyWithUncommittedChanges(t *testing.T) {
 
 // A linked worktree on an orphan branch is unborn; its first commit is credited and nothing else.
 func TestUnbornLinkedWorktree(t *testing.T) {
-	d := caseRepo(t)
-	caseCommit(t, d, "base", caseHourAgo())
-	caseCommit(t, d, "main-2", caseHourAgo())
+	d := repo(t)
+	commitAt(t, d, "base", hourAgo())
+	commitAt(t, d, "main-2", hourAgo())
 	wt := filepath.Join(t.TempDir(), "wt")
-	caseGit(t, d, "worktree", "add", "-q", "--detach", wt)
-	caseGit(t, wt, "checkout", "-q", "--orphan", "fresh")
-	before, after, got := caseRun(t, wt, func() { caseCommit(t, wt, "first", nil) })
+	git(t, d, "worktree", "add", "-q", "--detach", wt)
+	git(t, wt, "checkout", "-q", "--orphan", "fresh")
+	before, after, got := run(t, wt, func() { commit(t, wt, "first") })
 	if before.SHA != "" || before.Branch != "fresh" {
 		t.Errorf("before = %q on %q, want unborn on fresh", before.SHA, before.Branch)
 	}
-	caseWant(t, got, "first")
+	wantSubjects(t, got, "first")
 	if len(got) == 1 && (got[0].Branch != "fresh" || got[0].SHA != after.SHA) {
 		t.Errorf("credited %+v, want HEAD on fresh", got[0])
 	}
-	if m := caseHead(t, d); m.Branch != "main" {
+	if m := head(t, d); m.Branch != "main" {
 		t.Errorf("main worktree Branch = %q", m.Branch)
 	}
 }
@@ -391,99 +298,99 @@ func TestUnbornLinkedWorktree(t *testing.T) {
 // An orphan branch made from a branch with history: its root commit is credited, and switching
 // back to the old branch credits nothing.
 func TestOrphanBranch(t *testing.T) {
-	d := caseRepo(t)
-	caseCommit(t, d, "c1", caseHourAgo())
-	caseCommit(t, d, "c2", caseHourAgo())
-	_, _, got := caseRun(t, d, func() {
-		caseGit(t, d, "checkout", "-q", "--orphan", "fresh")
-		caseCommit(t, d, "new root", nil)
+	d := repo(t)
+	commitAt(t, d, "c1", hourAgo())
+	commitAt(t, d, "c2", hourAgo())
+	_, _, got := run(t, d, func() {
+		git(t, d, "checkout", "-q", "--orphan", "fresh")
+		commit(t, d, "new root")
 	})
-	caseWant(t, got, "new root")
-	_, _, got = caseRun(t, d, func() { caseCommit(t, d, "next", nil) })
-	caseWant(t, got, "next")
-	_, _, got = caseRun(t, d, func() { caseGit(t, d, "checkout", "-q", "main") })
-	caseWant(t, got)
+	wantSubjects(t, got, "new root")
+	_, _, got = run(t, d, func() { commit(t, d, "next") })
+	wantSubjects(t, got, "next")
+	_, _, got = run(t, d, func() { git(t, d, "checkout", "-q", "main") })
+	wantSubjects(t, got)
 }
 
 // A shallow clone: a commit on it, deepening it while committing, and pulling into it.
 func TestShallowClone(t *testing.T) {
-	up := caseRepo(t)
+	up := repo(t)
 	for i := 1; i <= 5; i++ {
-		caseCommit(t, up, fmt.Sprintf("up %d", i), caseHourAgo())
+		commitAt(t, up, fmt.Sprintf("up %d", i), hourAgo())
 	}
 	d := filepath.Join(t.TempDir(), "shallow")
-	caseGit(t, up, "clone", "-q", "--depth", "1", "file://"+filepath.ToSlash(up), d)
-	if caseGit(t, d, "rev-parse", "--is-shallow-repository") != "true" {
+	git(t, up, "clone", "-q", "--depth", "1", "file://"+filepath.ToSlash(up), d)
+	if git(t, d, "rev-parse", "--is-shallow-repository") != "true" {
 		t.Fatal("clone is not shallow")
 	}
-	_, _, got := caseRun(t, d, func() { caseCommit(t, d, "mine", nil) })
-	caseWant(t, got, "mine")
-	_, _, got = caseRun(t, d, func() {
-		caseGit(t, d, "fetch", "-q", "--unshallow")
-		caseCommit(t, d, "mine 2", nil)
+	_, _, got := run(t, d, func() { commit(t, d, "mine") })
+	wantSubjects(t, got, "mine")
+	_, _, got = run(t, d, func() {
+		git(t, d, "fetch", "-q", "--unshallow")
+		commit(t, d, "mine 2")
 	})
-	caseWant(t, got, "mine 2")
+	wantSubjects(t, got, "mine 2")
 
 	d2 := filepath.Join(t.TempDir(), "shallow2")
-	caseGit(t, up, "clone", "-q", "--depth", "1", "file://"+filepath.ToSlash(up), d2)
-	caseCommit(t, up, "up 6", caseHourAgo())
-	_, _, got = caseRun(t, d2, func() { caseGit(t, d2, "pull", "-q", "--ff-only") })
-	caseWant(t, got)
+	git(t, up, "clone", "-q", "--depth", "1", "file://"+filepath.ToSlash(up), d2)
+	commitAt(t, up, "up 6", hourAgo())
+	_, _, got = run(t, d2, func() { git(t, d2, "pull", "-q", "--ff-only") })
+	wantSubjects(t, got)
 }
 
 // Windows caps a command line near 32K characters. 2,000 branches at distinct commits are
 // about 82K of "^sha" arguments if every tip goes on the command line.
 func TestManyBranches(t *testing.T) {
-	d := caseRepo(t)
-	caseFastImport(t, d, 2000, func(i int) string { return fmt.Sprintf("refs/heads/many/b%04d", i) }, false)
-	_, _, got := caseRun(t, d, func() { caseCommit(t, d, "new", nil) })
-	caseWant(t, got, "new")
+	d := repo(t)
+	fastImport(t, d, 2000, func(i int) string { return fmt.Sprintf("refs/heads/many/b%04d", i) }, false)
+	_, _, got := run(t, d, func() { commit(t, d, "new") })
+	wantSubjects(t, got, "new")
 }
 
 // Release tags are annotated. A repo with 2,000 of them must not make Head slow: it runs before
 // and after every shell command an agent runs.
 func TestManyAnnotatedTags(t *testing.T) {
-	d := caseRepo(t)
-	caseFastImport(t, d, 2000, func(i int) string { return fmt.Sprintf("v0.%d", i) }, true)
+	d := repo(t)
+	fastImport(t, d, 2000, func(i int) string { return fmt.Sprintf("v0.%d", i) }, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	start := time.Now()
 	before, err := attrib.Head(ctx, d)
 	if err != nil {
-		t.Fatalf("Head with 2,000 annotated tags, after %v: %s", time.Since(start), caseShort(err))
+		t.Fatalf("Head with 2,000 annotated tags, after %v: %s", time.Since(start), err)
 	}
 	t.Logf("Head with 2,000 annotated tags took %v", time.Since(start))
-	caseCommit(t, d, "new", nil)
-	after := caseHead(t, d)
+	commit(t, d, "new")
+	after := head(t, d)
 	got, err := attrib.NewCommits(ctx, d, before, after)
 	if err != nil {
-		t.Fatalf("NewCommits: %s", caseShort(err))
+		t.Fatalf("NewCommits: %s", err)
 	}
-	caseWant(t, got, "new")
+	wantSubjects(t, got, "new")
 }
 
 // A teammate whose clock runs an hour ahead pushes; the command pulls. Rule 3 alone lets the
 // fetched commit through, since its date is after the snapshot.
 func TestFutureDatedFetch(t *testing.T) {
 	t.Run("fast-forward", func(t *testing.T) {
-		up := caseRepo(t)
-		caseCommit(t, up, "base", caseHourAgo())
+		up := repo(t)
+		commitAt(t, up, "base", hourAgo())
 		d := filepath.Join(t.TempDir(), "clone")
-		caseGit(t, up, "clone", "-q", up, d)
-		caseCommit(t, up, "from the future", caseDated(time.Now().Add(time.Hour)))
-		_, _, got := caseRun(t, d, func() { caseGit(t, d, "pull", "-q", "--ff-only") })
-		caseWant(t, got)
+		git(t, up, "clone", "-q", up, d)
+		commitAt(t, up, "from the future", dated(time.Now().Add(time.Hour)))
+		_, _, got := run(t, d, func() { git(t, d, "pull", "-q", "--ff-only") })
+		wantSubjects(t, got)
 	})
 	t.Run("merge", func(t *testing.T) {
-		up := caseRepo(t)
-		caseCommit(t, up, "base", caseHourAgo())
+		up := repo(t)
+		commitAt(t, up, "base", hourAgo())
 		d := filepath.Join(t.TempDir(), "clone")
-		caseGit(t, up, "clone", "-q", up, d)
-		caseCommit(t, d, "local", caseHourAgo())
-		caseCommit(t, up, "from the future", caseDated(time.Now().Add(time.Hour)))
-		_, _, got := caseRun(t, d, func() { caseGit(t, d, "pull", "-q", "--no-rebase", "--no-edit") })
+		git(t, up, "clone", "-q", up, d)
+		commitAt(t, d, "local", hourAgo())
+		commitAt(t, up, "from the future", dated(time.Now().Add(time.Hour)))
+		_, _, got := run(t, d, func() { git(t, d, "pull", "-q", "--no-rebase", "--no-edit") })
 		if len(got) != 1 || !strings.HasPrefix(got[0].Subject, "Merge") {
-			t.Errorf("credited %q, want only the merge commit", caseSubjects(got))
+			t.Errorf("credited %q, want only the merge commit", subjects(got))
 		}
 	})
 }

@@ -2,7 +2,6 @@ package attrib_test
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,24 +9,11 @@ import (
 	"github.com/a-Fig/murmur/internal/attrib"
 )
 
-// backdate makes a commit whose committer date is when, so that rule 3 treats it as made before
-// a command that starts now. Commits made in a test are otherwise stamped within the slack.
-func backdate(t *testing.T, dir, subject string, when time.Time) string {
-	t.Helper()
-	// Git accepts a raw "<unix seconds> <offset>" date; it stores whole seconds, as Unix() does.
-	gitEnv(t, dir, []string{fmt.Sprintf("GIT_COMMITTER_DATE=@%d +0000", when.Unix())},
-		"commit", "-q", "--allow-empty", "-m", subject)
-	return git(t, dir, "rev-parse", "HEAD")
-}
-
-// clone copies src into a new directory and sets the identity in that clone's own config, since
-// git spawns git for rebase and merge and those children should not depend on global config.
+// clone copies src into a new directory.
 func clone(t *testing.T, src string) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "clone")
 	git(t, src, "clone", "-q", src, dst)
-	git(t, dst, "config", "user.name", "Attribution Test")
-	git(t, dst, "config", "user.email", "attrib@example.invalid")
 	return dst
 }
 
@@ -36,7 +22,7 @@ func TestPullRebaseCreditsOnlyRewrittenLocalCommits(t *testing.T) {
 	commit(t, up, "base")
 	d := clone(t, up)
 	commit(t, d, "local")
-	backdate(t, up, "teammate", time.Now().Add(-time.Hour))
+	commitAt(t, up, "teammate", hourAgo())
 	before := head(t, d)
 	git(t, d, "pull", "-q", "--rebase")
 	after := head(t, d)
@@ -70,7 +56,7 @@ func TestMergeOfFetchedBranchCreditsOnlyMergeCommit(t *testing.T) {
 	d := clone(t, up)
 	// The feature branch is created after the clone, so the clone does not already track it.
 	git(t, up, "checkout", "-q", "-b", "feature")
-	backdate(t, up, "feature work", time.Now().Add(-time.Hour))
+	commitAt(t, up, "feature work", hourAgo())
 	git(t, up, "checkout", "-q", "main")
 	// Diverge locally so that the merge is a real merge commit rather than a fast-forward.
 	commit(t, d, "local")
@@ -88,8 +74,8 @@ func TestCommitterSlackBoundary(t *testing.T) {
 	// Built by hand with no tips, so only rule 3 is under test. The slack is 2 s before start,
 	// which is 11:59:58.5, and the stored second is what counts: 11:59:57 is excluded and 11:59:59 is kept.
 	before := attrib.Ref{SHA: base, Branch: "main", Time: start}
-	backdate(t, dir, "too early", start.Add(-2600*time.Millisecond))
-	within := backdate(t, dir, "within slack", start.Add(-1*time.Second))
+	commitAt(t, dir, "too early", dated(start.Add(-2600*time.Millisecond)))
+	within := commitAt(t, dir, "within slack", dated(start.Add(-1*time.Second)))
 	wantCommits(t, dir, before, head(t, dir), attrib.Commit{SHA: within, Subject: "within slack", Branch: "main"})
 }
 
@@ -101,8 +87,8 @@ func TestCommitterSlackUpperBoundary(t *testing.T) {
 	// Both Refs built by hand, so only the dates are under test. The slack ends 2 s after end,
 	// at 12:00:12.5, and the stored second is what counts: 12:00:12 is kept and 12:00:13 is not.
 	before := attrib.Ref{SHA: base, Branch: "main", Time: start}
-	within := backdate(t, dir, "within slack", end.Add(1500*time.Millisecond))
-	backdate(t, dir, "too late", end.Add(2600*time.Millisecond))
+	within := commitAt(t, dir, "within slack", dated(end.Add(1500*time.Millisecond)))
+	commitAt(t, dir, "too late", dated(end.Add(2600*time.Millisecond)))
 	after := attrib.Ref{SHA: git(t, dir, "rev-parse", "HEAD"), Branch: "main", Time: end}
 	wantCommits(t, dir, before, after, attrib.Commit{SHA: within, Subject: "within slack", Branch: "main"})
 }
