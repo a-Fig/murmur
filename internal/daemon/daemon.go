@@ -459,6 +459,9 @@ type Daemon struct {
 	// savesHeld puts off saveLocked while a page of a log is applied, under mu throughout, so the
 	// page saves state.json once and not once for each tags event in it (see applyPageLocked).
 	savesHeld bool
+	// keptState is where the start kept a copy of a state.json that doesn't decode, before the
+	// identity could rewrite it (keepDamagedState), so loadState keeps no second one.
+	keptState string
 
 	mu         sync.Mutex
 	sessions   map[string]*session
@@ -1534,6 +1537,17 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
 		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
+	// A damaged state.json is kept before the identity can rewrite it (#1380).
+	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if kept != "" {
+		// Said here, as the identity may mend the file (dropOldNames takes out the field that was
+		// wrong), and loadState then reads it whole and says nothing.
+		d.log.Printf("state.json doesn't decode (%v); the file as it was is kept as %s", why, kept)
+	}
+	d.keptState = kept
 	device, signKey, boxKey, err := loadIdentity(dir, opt.Log, sealedLocally(ctx, gitx.Git{Dir: opt.GitDir}))
 	if err != nil {
 		return nil, err
@@ -1869,7 +1883,19 @@ func (d *Daemon) loadState() error {
 		return err
 	}
 	if err := json.Unmarshal(b, &d.st); err != nil {
-		d.log.Printf("state.json unreadable, starting fresh: %v", err)
+		if len(b) == 0 {
+			d.log.Printf("state.json is empty, starting fresh: %v", err)
+		} else {
+			// Kept before anything here saves over it, so a person can look at what was in it: by
+			// the start, before the identity could rewrite it (keepDamagedState), else here.
+			if kept := d.keptState; kept != "" {
+				d.log.Printf("state.json unreadable, starting fresh; its copy is the one kept above, %s: %v", kept, err)
+			} else if kept, kerr := keepBadState(d.statePath(), b, time.Now()); kerr != nil {
+				return badStateError(d.statePath(), err, kerr)
+			} else {
+				d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
+			}
+		}
 		d.st = state{}
 	}
 	if d.st.TeamPolicyV < teamPolicyVersion {
@@ -1992,7 +2018,7 @@ func writeJSON(path string, v any) error {
 	// Windows a temporary file left by a crash from before .git\murmur was protected would carry
 	// an open one onto daemon.json (see proc.Protect).
 	os.Remove(tmp)
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
