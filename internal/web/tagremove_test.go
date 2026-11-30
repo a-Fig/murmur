@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness runs the page's own tagsLine: the tag menu puts a tag on and the first request is
 // still in flight when the person clicks the chip's ×. The stand-in fetch holds each request until
@@ -70,37 +64,10 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
 // another, so the × clicked just after an add can't reach the daemon first and leave the tag on
 // (#1378). A tag the menu doesn't handle (model:, hidden) goes through it as well.
 func TestRemovingATagWithItsXWaitsForAnAddBeforeIt(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	src := filepath.Join(dir, "page.js")
-	write(src, pageFunctions(t, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
-		"hasTag", "isGroupTag", "tagQueues", "groupJoins", "groupMisses", "queueTagChange", "tagSessions", "TAG_SOURCES", "tagsLine", "changeTags"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, tagRemoveHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+	wantLines(t, runPage(t, tagRemoveHarness, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
+		"hasTag", "isGroupTag", "tagQueues", "groupJoins", "groupMisses", "queueTagChange", "tagSessions", "TAG_SOURCES", "tagsLine", "changeTags"), []string{
 		"× right after an add: sent add waiting-on-me on laptop/a, in flight 1 | chip waiting true",
 		"then: sent add waiting-on-me on laptop/a, in flight 1, done add waiting-on-me on laptop/a, sent remove waiting-on-me on laptop/a, done remove waiting-on-me on laptop/a | still wanted reviewing",
 		"model: tag: sent remove model:opus-5.5 on laptop/a",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("line %d:\n got %s\nwant %s", i, got[i], want[i])
-		}
-	}
+	})
 }

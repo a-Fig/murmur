@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness builds Recent's entries from a GitHub listing and the daemon's activity, with the
 // page's own code, and prints each line as text, newest first, with whom the Whose filter finds it
@@ -56,26 +50,7 @@ for (const e of ctx.recentEntries().sort((a, b) => b.t - a.t)) {
 // for a close one about as late; it keeps GitHub's login where no session is known, and shows an
 // issue a session filed in the listing's repository that GitHub hasn't listed yet on its own line.
 func TestRecentNamesTheSessionThatFiledAnIssue(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(src, pageFunctions(t, "RECENT_RUN", "ISSUE_NEAR", "ghRepo", "sessionOnBranch", "recentEntries", "activityLine", "actWho", "nameButton", "actBranch", "activityItem", "githubItem"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, recentIssueHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+	wantLines(t, runPage(t, recentIssueHarness, "RECENT_RUN", "ISSUE_NEAR", "ghRepo", "sessionOnBranch", "recentEntries", "activityLine", "actWho", "nameButton", "actBranch", "activityItem", "githubItem"), []string{
 		"Issue #43 was closed: issue 43 | ",
 		"quiet-otter filed issue #44: issue 44 | quiet-otter",
 		"brave-heron closed issue #43 | brave-heron",
@@ -89,13 +64,5 @@ func TestRecentNamesTheSessionThatFiledAnIssue(t *testing.T) {
 		"Issue #38 was closed: issue 38 | ",
 		"tyler filed issue #38: issue 38 | ",
 		"quiet-otter filed issue #37: issue 37 | quiet-otter",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("line %d:\n got %s\nwant %s", i, got[i], want[i])
-		}
-	}
+	})
 }
