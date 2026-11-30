@@ -191,37 +191,11 @@ information in the request; a network failure waits quietly for the next hour. A
   machine never stays below the latest stable one (Opus review: a hold on every release would have
   kept back a stable fix). The key is taken off once a newer version is in place, or found running.
   It isn't offered while an update waits for its restart, which would start that update instead.
-  - *Back to a release from before the hold* (#1197, Sol's pre-release review of v0.5.4). v0.5.3
-    and older don't know `murmur.updateSkip`, and take a prerelease whenever `murmur.channel` is
-    `prerelease`: gone back to, v0.5.3 installed the same nightly again, which went back again. So
-    on the nightly channel Back also makes the global `murmur.channel` `prerelease-held`, which
-    those releases read as stable and later ones as nightly, and the updater holds it again just
-    before it installs the release gone back to, in case it reads `prerelease` by then. Once the
-    hold is off, it writes `prerelease` again. While such a release runs, the machine waits for the
-    next stable release, not the next nightly.
-  - *A channel Back can't hold* (#1212, Sol's re-check). v0.5.3 reads `murmur.channel` in every
-    scope, so a repo's own `prerelease` (how `git config murmur.channel prerelease` writes it,
-    v0.5.3's way to nightlies), the system's or an include's still sends it to the nightly. Going
-    back from a prerelease of v0.5.4 or earlier may land on v0.5.3, so Back looks, in this clone
-    and every clone on the machine's record (`internal/clones`, one binary serving them all), for
-    a channel v0.5.3 would still read as `prerelease` with the global one held. If it finds one,
-    it writes nothing and names it, to be taken out. The updater looks again before it goes back
-    to a release from before v0.5.4, for an override made since, and the page then says why it
-    can't go back. From a later prerelease Back doesn't look: the stable release gone back to
-    knows the hold, wherever the channel is set. Back judges by the version running, not knowing
-    the release it will land on, so from a 0.5.4 prerelease after v0.5.4 is out it refuses all the
-    same; the updater, which knows, doesn't. It looks before it writes anything, since a hold
-    written during the look would leave the channel held with nothing held back.
-  - *At most once per install.* What the look can't see (a clone not on the record, a person on
-    v0.5.3 setting `prerelease` again) still sends v0.5.3 to the nightly. So the updater records
-    each install that goes back from the prerelease in the hold (`murmur.updateBack`, the version
-    and the executable's path), before the swap, so that a kill after it loses nothing; a swap that
-    fails takes the record out again. An install found running that prerelease again takes the
-    hold off and stays on it: whatever the older release read chose it (Opus's second review of
-    #1197). Each Back is then one trip at most per install, never a loop. A kill between the record
-    and the swap reads the same way: the nightly stays, and Back is offered again. The hold comes
-    off for the whole machine. Once v0.5.4 is the latest stable release, every release gone back
-    to knows the hold and none of this arises.
+  - *What v0.5.4 to v0.5.6 wrote* (#1197, #1212). To go back to v0.5.3, which knew no hold, those
+    releases also made the global `murmur.channel` `prerelease-held` and recorded each install that
+    went back (`murmur.updateBack`). The latest stable release knows the hold, so nothing writes
+    them now (#1413); a config that has them reads as before, and the updater takes both off with
+    the hold.
 - **What the checksum proves.** It catches corruption or a download inconsistent with the release,
   not who published it: a compromised GitHub account, or a release with a replaced checksum file,
   gets through. Release signing is #193.
