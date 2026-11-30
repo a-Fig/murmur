@@ -106,12 +106,20 @@ func sameFiles(t *testing.T, before, after map[string]fileState) {
 	}
 }
 
-// In a repo this user hasn't joined, the server reaches nothing and changes nothing. It doesn't so
-// much as connect to a daemon that is running there, or to the repo's remote, and leaves the clone,
-// its git directory and its work tree, as it found them, with no Murmur refs.
+// A user-scope server starts in every repo the user opens. In one that this user hasn't joined,
+// with the section or without, it lists no tools and no instructions, reaches nothing and changes
+// nothing. It doesn't so much as connect to a daemon that is running there, or start one, or reach
+// the repo's remote, and leaves the clone, its git directory and its work tree, as it found them,
+// with no Murmur refs.
 func TestPassiveOpensNoConnectionAndWritesNothing(t *testing.T) {
+	for name, marked := range map[string]bool{"no marker, not joined": false, "marker, not joined": true} {
+		t.Run(name, func(t *testing.T) { passiveOpensNoConnectionAndWritesNothing(t, marked) })
+	}
+}
+
+func passiveOpensNoConnectionAndWritesNothing(t *testing.T, marked bool) {
 	f := &fakeDaemon{}
-	p := repo(t, true, f)
+	p := repo(t, marked, f)
 	// A remote that leaves a mark wherever git reaches it: the ext transport runs a command in place
 	// of a connection ("% " is a space in its URL). Git for Windows' sh would get the marker as a
 	// Windows path, which it can't take as written, so this part runs elsewhere only.
@@ -128,13 +136,19 @@ func TestPassiveOpensNoConnectionAndWritesNothing(t *testing.T) {
 		}
 	}
 	before := filesUnder(t, p.Top) // the git directory is inside the work tree, as git init made it
-	cs, _ := open(t, p.Top, 25*time.Millisecond)
+	cs, changed := open(t, p.Top, 25*time.Millisecond)
 	settle()
 	if names := toolNamesOf(t, cs); len(names) != 0 {
 		t.Errorf("tools listed where Murmur is off: %q", names)
 	}
+	if got := cs.InitializeResult().Instructions; got != "" {
+		t.Errorf("instructions given where Murmur is off: %q", got)
+	}
 	if n := f.accepted.Load(); n != 0 {
 		t.Errorf("the server made %d connections to the daemon where Murmur is off", n)
+	}
+	if spawned(p) || changed.Load() != 0 {
+		t.Errorf("spawned=%v list changes=%d: it acted where Murmur is off", spawned(p), changed.Load())
 	}
 	sameFiles(t, before, filesUnder(t, p.Top))
 	out, err := exec.Command("git", "-C", p.Top, "for-each-ref", "refs/murmur").CombinedOutput()

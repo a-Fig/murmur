@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness runs the page's code for the desktop app (#23) with a stand-in window: murmurApp,
 // when given, records what the page tells it.
@@ -52,39 +46,18 @@ run(true);
 // The page tells the desktop app its title, unread count and theme when they change, and the
 // messages to the person as they arrive; in a browser, with no murmurApp, it tells nothing.
 func TestPageTellsTheDesktopApp(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	if err := os.WriteFile(src, []byte(pageFunctions(t, "inApp", "tellApp", "appNotes", "unreadIds", "unreadCount", "nameOf", "fromName", "me", "myName")), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	harness := filepath.Join(dir, "harness.js")
-	if err := os.WriteFile(harness, []byte(desktopAppHarness), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, b)
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	want := []string{
+	wantLines(t, runPage(t, desktopAppHarness, "inApp", "tellApp", "appNotes", "unreadIds", "unreadCount", "nameOf", "fromName", "me", "myName"), []string{
 		`[]`,
 		`[{"host":"127.0.0.1:9","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":true},` +
 			`{"host":"127.0.0.1:9","title":"(1) Murmur","unread":1,"notes":[{"title":"quiet-otter","body":"about m1"}],"seen":true,"dark":true},` +
 			`{"host":"127.0.0.1:9","title":"(5) Murmur","unread":5,"notes":[{"title":"Murmur","body":"4 new messages"}],"seen":true,"dark":true},` +
 			`{"host":"127.0.0.1:9","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":false}]`,
-	}
-	if len(lines) != 2 || lines[0] != want[0] || lines[1] != want[1] {
-		t.Fatalf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
-	}
+	})
 }
 
 // The harness calls the page's api with a stand-in fetch, in a browser tab and in the app's window,
 // and prints whether each call said it was hidden. The window says whether it is in front, as the
-// app does each time that changes; a page from before #638 has nothing to take it.
+// app does each time that changes (#638).
 const pageHiddenHarness = `
 const vm = require("vm");
 const fs = require("fs");
@@ -109,7 +82,7 @@ const src = fs.readFileSync(process.argv[2], "utf8");
       polls: 0,
     };
     vm.createContext(ctx);
-    vm.runInContext(src + "\nthis.call = api; this.tell = typeof appSaysFront === 'function' ? appSaysFront : () => {}; poll = () => this.polls++;", ctx);
+    vm.runInContext(src + "\nlet poll;\nthis.call = api; this.tell = appSaysFront; poll = () => this.polls++;", ctx);
     if (label === "app back in front") ctx.tell(false);
     if (front !== null) ctx.tell(front);
     await ctx.call("/api/state");
@@ -124,28 +97,7 @@ const src = fs.readFileSync(process.argv[2], "utf8");
 // open behind the editor doesn't keep the person active or hold off an update's restart. Back in
 // front, the page polls at once.
 func TestTheAppBehindAnotherWindowIsHidden(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	names := []string{"api", "inApp"}
-	if strings.Contains(pageSource(t), "\nfunction appSaysFront(") {
-		names = append(names, "pageHidden", "appSaysFront")
-	}
-	if err := os.WriteFile(src, []byte(pageFunctions(t, names...)+"\nlet poll;"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	harness := filepath.Join(dir, "harness.js")
-	if err := os.WriteFile(harness, []byte(pageHiddenHarness), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, b)
-	}
-	want := strings.Join([]string{
+	wantLines(t, runPage(t, pageHiddenHarness, "api", "inApp", "pageHidden", "appSaysFront"), []string{
 		"tab shown: seen",
 		"tab in the background: hidden",
 		"app not yet told: seen",
@@ -153,8 +105,5 @@ func TestTheAppBehindAnotherWindowIsHidden(t *testing.T) {
 		"app behind another window: hidden",
 		"app back in front: seen, polled",
 		"app minimized: hidden",
-	}, "\n")
-	if got := strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")); got != want {
-		t.Fatalf("got\n%s\nwant\n%s", got, want)
-	}
+	})
 }

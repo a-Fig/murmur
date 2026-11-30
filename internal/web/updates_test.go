@@ -54,7 +54,7 @@ func startUpdates(t *testing.T, u Updates) *harness {
 }
 
 // The update setting is read and changed only with the page's token, from a page on its own
-// loopback address, and only to one of its three choices (#1045).
+// loopback address (TestTokenRequired), and only to one of its three choices (#1045).
 func TestUpdatesEndpoint(t *testing.T) {
 	f := &fakeUpdates{setting: UpdateSetting{Choice: UpdatesOn, Effective: UpdatesOff, Why: "Off here: this repo's git config sets murmur.update.", CanGoBack: true}}
 	h := startUpdates(t, f)
@@ -63,30 +63,23 @@ func TestUpdatesEndpoint(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, f.setting)
 	}
 	for _, c := range []struct {
-		name, method, path, host, token, body string
-		code                                  int
+		name, method, path, body string
+		code                     int
 	}{
-		{"no token", http.MethodPut, "/api/updates", host, "", `{"choice":"off"}`, http.StatusUnauthorized},
-		{"wrong token", http.MethodPut, "/api/updates", host, "nope", `{"choice":"off"}`, http.StatusUnauthorized},
-		{"another site's name for loopback", http.MethodPut, "/api/updates", "evil.example:" + h.port, testToken, `{"choice":"off"}`, http.StatusMisdirectedRequest},
-		{"no token to go back", http.MethodPost, "/api/updates/back", host, "", "", http.StatusUnauthorized},
-		{"no token to read", http.MethodGet, "/api/updates", host, "", "", http.StatusUnauthorized},
-		{"unknown choice", http.MethodPut, "/api/updates", host, testToken, `{"choice":"always"}`, http.StatusBadRequest},
-		{"a choice in another case", http.MethodPut, "/api/updates", host, testToken, `{"choice":"Off"}`, http.StatusBadRequest},
-		{"no choice", http.MethodPut, "/api/updates", host, testToken, `{}`, http.StatusBadRequest},
-		{"another key", http.MethodPut, "/api/updates", host, testToken, `{"choice":"on","key":"core.hooksPath"}`, http.StatusBadRequest},
-		{"not JSON", http.MethodPut, "/api/updates", host, testToken, `choice=on`, http.StatusBadRequest},
-		{"no token to install", http.MethodPost, "/api/updates/install", host, "", `{"version":"0.4.0"}`, http.StatusUnauthorized},
-		{"another site's name, to install", http.MethodPost, "/api/updates/install", "evil.example:" + h.port, testToken, `{"version":"0.4.0"}`, http.StatusMisdirectedRequest},
-		{"install, no version", http.MethodPost, "/api/updates/install", host, testToken, `{}`, http.StatusBadRequest},
-		{"install, no body", http.MethodPost, "/api/updates/install", host, testToken, ``, http.StatusBadRequest},
-		{"install, a v", http.MethodPost, "/api/updates/install", host, testToken, `{"version":"v0.4.0"}`, http.StatusBadRequest},
-		{"install, a URL", http.MethodPost, "/api/updates/install", host, testToken, `{"version":"https://evil.example/mur"}`, http.StatusBadRequest},
-		{"install, a path", http.MethodPost, "/api/updates/install", host, testToken, `{"version":"0.4.0-../../x"}`, http.StatusBadRequest},
-		{"install, another key", http.MethodPost, "/api/updates/install", host, testToken, `{"version":"0.4.0","url":"https://evil.example"}`, http.StatusBadRequest},
-		{"install with GET", http.MethodGet, "/api/updates/install", host, testToken, ``, http.StatusMethodNotAllowed},
+		{"unknown choice", http.MethodPut, "/api/updates", `{"choice":"always"}`, http.StatusBadRequest},
+		{"a choice in another case", http.MethodPut, "/api/updates", `{"choice":"Off"}`, http.StatusBadRequest},
+		{"no choice", http.MethodPut, "/api/updates", `{}`, http.StatusBadRequest},
+		{"another key", http.MethodPut, "/api/updates", `{"choice":"on","key":"core.hooksPath"}`, http.StatusBadRequest},
+		{"not JSON", http.MethodPut, "/api/updates", `choice=on`, http.StatusBadRequest},
+		{"install, no version", http.MethodPost, "/api/updates/install", `{}`, http.StatusBadRequest},
+		{"install, no body", http.MethodPost, "/api/updates/install", ``, http.StatusBadRequest},
+		{"install, a v", http.MethodPost, "/api/updates/install", `{"version":"v0.4.0"}`, http.StatusBadRequest},
+		{"install, a URL", http.MethodPost, "/api/updates/install", `{"version":"https://evil.example/mur"}`, http.StatusBadRequest},
+		{"install, a path", http.MethodPost, "/api/updates/install", `{"version":"0.4.0-../../x"}`, http.StatusBadRequest},
+		{"install, another key", http.MethodPost, "/api/updates/install", `{"version":"0.4.0","url":"https://evil.example"}`, http.StatusBadRequest},
+		{"install with GET", http.MethodGet, "/api/updates/install", ``, http.StatusMethodNotAllowed},
 	} {
-		resp := h.do(c.method, c.path, c.host, c.token, c.body)
+		resp := h.do(c.method, c.path, host, testToken, c.body)
 		if resp.StatusCode != c.code {
 			b, _ := io.ReadAll(resp.Body)
 			t.Errorf("%s: %d %s, want %d", c.name, resp.StatusCode, b, c.code)

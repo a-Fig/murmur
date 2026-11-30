@@ -1,14 +1,6 @@
 package web
 
-import (
-	"context"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
-)
+import "testing"
 
 // The harness runs the page's markOpenRead with a stand-in fetch whose /api/read fails, and a
 // render that, as the page's does, asks markOpenRead again in a microtask. Timers are held, not
@@ -69,34 +61,10 @@ const src = fs.readFileSync(process.argv[2], "utf8");
 // and redraw again without pause. A conversation opened during the wait still marks where its
 // unread messages start ("New"), and is read once the wait is over.
 func TestAFailedReadWaitsBeforeAskingAgain(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(src, pageFunctions(t, "POLL_MS", "AuthError", "api", "pageHidden", "unreadIds", "markOpenRead"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, markReadHarness)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	b, err := exec.CommandContext(ctx, node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
-	want := strings.Join([]string{
+	wantLines(t, runPage(t, markReadHarness, "POLL_MS", "AuthError", "api", "pageHidden", "unreadIds", "markOpenRead"), []string{
 		"fails: 1 read, 2 render, timers 3000, unread m1 m2, new c/m1",
 		"fails again: 1 read, 2 render, timers 3000, unread m1 m2, new c/m1",
 		"another opened: 0 read, 1 render, timers 3000, unread m1 m2, new d/m2",
 		"then works: 1 read, 1 render, timers , unread m1, new d/m2",
-	}, "\n")
-	if got != want {
-		t.Errorf("the harness printed\n%s\nwant\n%s", got, want)
-	}
+	})
 }

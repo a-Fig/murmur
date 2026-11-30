@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,29 +194,14 @@ const maxRepoFile = 4 << 20
 // read until memory ran out, /dev/stdin would swallow init's own input, and a terminal or a pipe
 // would block it.
 func readRepoFile(path string) ([]byte, error) {
-	if fi, err := os.Stat(path); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() {
+	b, err := jsonedit.ReadRegular(path, maxRepoFile)
+	switch {
+	case errors.Is(err, jsonedit.ErrNotRegular):
 		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !fi.Mode().IsRegular() { // replaced between the two looks
-		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, maxRepoFile+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxRepoFile {
+	case errors.Is(err, jsonedit.ErrTooBig):
 		return nil, fmt.Errorf("%s is over %d MiB, more than any file an agent reads", path, maxRepoFile>>20)
 	}
-	return b, nil
+	return b, err
 }
 
 // markedAt reports whether either marker file in the commit rev has the marker. A rev that names

@@ -474,34 +474,14 @@ func spawned(p join.Place) bool {
 	return false
 }
 
-// A user-scope server starts in every repo the user opens. In one that this user hasn't joined,
-// with the section or without, it lists no tools and no instructions, and never reaches a daemon:
-// not to start one, and not to register with one that is already running.
-func TestPassiveWhereItIsNotInvited(t *testing.T) {
-	for name, marked := range map[string]bool{"no marker, not joined": false, "marker, not joined": true} {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeDaemon{}
-			p := repo(t, marked, f)
-			cs, changed := open(t, p.Top, 25*time.Millisecond)
-			settle()
-			if names := toolNamesOf(t, cs); len(names) != 0 {
-				t.Errorf("tools listed where Murmur is off: %q", names)
-			}
-			if got := cs.InitializeResult().Instructions; got != "" {
-				t.Errorf("instructions given where Murmur is off: %q", got)
-			}
-			if f.helloCount() != 0 || spawned(p) || changed.Load() != 0 {
-				t.Errorf("hellos=%d spawned=%v list changes=%d: it acted where Murmur is off", f.helloCount(), spawned(p), changed.Load())
-			}
-		})
+// Outside any repository the server lists no tools. In a repo the user hasn't joined it does
+// nothing at all: TestPassiveOpensNoConnectionAndWritesNothing.
+func TestPassiveOutsideARepository(t *testing.T) {
+	cs, _ := open(t, t.TempDir(), 25*time.Millisecond)
+	settle()
+	if names := toolNamesOf(t, cs); len(names) != 0 {
+		t.Errorf("tools listed outside a repo: %q", names)
 	}
-	t.Run("outside any repository", func(t *testing.T) {
-		cs, _ := open(t, t.TempDir(), 25*time.Millisecond)
-		settle()
-		if names := toolNamesOf(t, cs); len(names) != 0 {
-			t.Errorf("tools listed outside a repo: %q", names)
-		}
-	})
 }
 
 // The consent alone turns the server on, in a repo whose files don't mention Murmur too: join
