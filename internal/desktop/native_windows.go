@@ -200,6 +200,12 @@ func (n *winNative) inFront(bool) bool {
 	return windows.HWND(fg) == n.hwnd && iconic == 0
 }
 
+// minimized is whether the window is minimized. IsIconic answers whatever is in front.
+func (n *winNative) minimized() (bool, bool) {
+	iconic, _, _ := procIsIconic.Call(uintptr(n.hwnd))
+	return iconic != 0, true
+}
+
 func (n *winNative) data() notifyIconData {
 	d := notifyIconData{hWnd: n.hwnd, uID: 1}
 	d.cbSize = uint32(unsafe.Sizeof(d))

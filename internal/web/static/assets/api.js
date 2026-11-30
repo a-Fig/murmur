@@ -3,7 +3,7 @@
 import { TOKEN_KEY, VIEWS, ui } from "./state.js";
 import { poll, inApp } from "./sync.js";
 
-export { AuthError, takeToken, takeKey, appSaysFront, api, pageHidden };
+export { AuthError, takeToken, takeKey, appSaysFront, api };
 
 class AuthError extends Error {
   constructor(token) {

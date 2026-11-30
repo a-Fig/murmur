@@ -33,15 +33,18 @@ func (v *fakeView) Navigate(page string) {
 
 type fakeNative struct {
 	front  bool
+	min    bool // minimized
+	noMin  bool // the system can't say
 	badges []int
 	frames []bool
 	notes  chan [2]string
 }
 
-func (n *fakeNative) badge(c int)       { n.badges = append(n.badges, c) }
-func (n *fakeNative) frame(dark bool)   { n.frames = append(n.frames, dark) }
-func (n *fakeNative) inFront(bool) bool { return n.front }
-func (n *fakeNative) close()            {}
+func (n *fakeNative) badge(c int)             { n.badges = append(n.badges, c) }
+func (n *fakeNative) frame(dark bool)         { n.frames = append(n.frames, dark) }
+func (n *fakeNative) inFront(bool) bool       { return n.front }
+func (n *fakeNative) minimized() (bool, bool) { return n.min, !n.noMin }
+func (n *fakeNative) close()                  {}
 func (n *fakeNative) notify(t, b string) error {
 	n.notes <- [2]string{t, b}
 	return nil
@@ -129,5 +132,38 @@ func TestTheWindowTellsThePageWhetherItIsInFront(t *testing.T) {
 	}
 	if !slices.Equal(v.evals, want) {
 		t.Errorf("told the page %q, want %q", v.evals, want)
+	}
+}
+
+// The window tells its page whether it is minimized each time that changes, a new document again,
+// and nothing where the system can't say. Being behind other windows isn't minimized (#1405).
+func TestTheWindowTellsThePageWhetherItIsMinimized(t *testing.T) {
+	v := &fakeView{}
+	n := &fakeNative{front: true}
+	a := &app{w: v, native: n}
+	a.tellMinimized()
+	a.tellMinimized()
+	n.min = true
+	a.tellMinimized()
+	a.tellMinimized()
+	n.min, n.front = false, false // restored but behind the editor: visible, not in front
+	a.tellMinimized()
+	a.here("127.0.0.1:9")
+	a.tellMinimized()
+	want := []string{
+		"window.murmurMinimized && window.murmurMinimized(false)",
+		"window.murmurMinimized && window.murmurMinimized(true)",
+		"window.murmurMinimized && window.murmurMinimized(false)",
+		"window.murmurMinimized && window.murmurMinimized(false)",
+	}
+	if !slices.Equal(v.evals, want) {
+		t.Errorf("told the page %q, want %q", v.evals, want)
+	}
+
+	v2 := &fakeView{}
+	a = &app{w: v2, native: &fakeNative{min: true, noMin: true}}
+	a.tellMinimized()
+	if len(v2.evals) != 0 {
+		t.Errorf("a system that can't say told the page %q", v2.evals)
 	}
 }

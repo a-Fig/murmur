@@ -39,6 +39,7 @@ const NARROW = window.matchMedia("(max-width: 767px)"); // style.css's mobile wi
 const ui = {
   view: "messages",
   token: null,
+  minimized: false, // the desktop app says its window is minimized (appSaysMinimized)
   conn: "connecting", // connecting, ok, down, denied
   state: null,
   messages: [], // oldest first

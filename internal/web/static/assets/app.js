@@ -7,7 +7,7 @@
 import { tick, root } from "./dom.js";
 import { NARROW, ui } from "./state.js";
 import { appSaysFront } from "./api.js";
-import { poll, start } from "./sync.js";
+import { poll, start, appSaysMinimized } from "./sync.js";
 import { render, setView } from "./render.js";
 import { setDrawer, closeRepoMenu } from "./sidebar.js";
 import { closeTagMenu, closeProfile } from "./tags.js";
@@ -70,6 +70,7 @@ window.addEventListener("focus", () => {
   if (ui.token && ui.conn !== "denied") markOpenRead();
 });
 window.murmurFront = appSaysFront; // what the desktop app's window calls
+window.murmurMinimized = appSaysMinimized;
 window.addEventListener("blur", markOpenRead); // nobody is looking now, so what comes next is new
 
 NARROW.addEventListener("change", () => {

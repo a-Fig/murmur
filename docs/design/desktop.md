@@ -106,7 +106,21 @@ would for a hidden tab. A notification then takes up to about 45 seconds: the da
 quiet poll, then the hidden page's 15-second one. A window under another window counts as hidden too (#638): its page's
 document stays visible there, so the window checks each second whether it is in front, as it does for
 notifications, and tells the page when that changes; back in front, the page polls at once. Linux has
-no such check, so there an app under another window still counts as looked at. A first version left the hidden mark off instead, which did all three (Opus
+no such check, so there an app under another window still counts as looked at. Under another window is
+not minimized, though, and the page still shows it: it rebuilds as for any visible window.
+
+A minimized window is the other case, and a hidden page doesn't rebuild itself (#1405): each rebuild
+leaves a page's worth of old elements for a collection that a hidden window may not run for days, and
+a minimized renderer on Tyler's laptop went from ~220 MB to ~1.15 GB over 4 hours. The page skips
+rebuilds while `document.hidden` is true, but glaze calls `PutIsVisible(true)` once and never false
+(v0.0.83), so a minimized WebView2 window probably stays visible to its page (untested, 2026-11-29).
+So the window checks `IsIconic` (Windows) or `isMiniaturized` (macOS) each second, with the front
+check, and tells the page `murmurMinimized` when it changes, again for each new document. Linux can't
+say and sends nothing, and a page that hasn't been told rebuilds as it always did: so do older
+windows, browsers, and a newer window with an older page. Restored, the page forgets what it last
+built and polls, so the first poll rebuilds it even if its data is as it was, and one in flight
+rebuilds when it ends. The check is once a second, so a restored window may show the old page for up
+to about a second. A first version left the hidden mark off instead, which did all three (Opus
 review, 2026-11-15).
 
 A daemon can still go: a crash, `mur stop`. Every 10 seconds the window asks for its clone's page,

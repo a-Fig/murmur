@@ -119,6 +119,7 @@ type app struct {
 	unread int
 	dark   *bool // the frame's theme, once the page has said
 	front  *bool // what the page was last told of whether the window is in front; nil, not yet
+	min    *bool // the same for whether the window is minimized
 }
 
 // show brings the window forward, asked by a later `mur app`, and moves it to the repo at gitDir
@@ -229,6 +230,7 @@ func (a *app) here(host string) {
 	a.mu.Lock()
 	a.host = host
 	a.front = nil // a new document, which hasn't been told
+	a.min = nil
 	a.mu.Unlock()
 }
 
@@ -245,7 +247,10 @@ func (a *app) watchFront(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		a.w.Dispatch(a.tellFront)
+		a.w.Dispatch(func() {
+			a.tellFront()
+			a.tellMinimized()
+		})
 	}
 }
 
@@ -259,6 +264,25 @@ func (a *app) tellFront() {
 	a.mu.Unlock()
 	if !same {
 		a.w.Eval(fmt.Sprintf("window.murmurFront && window.murmurFront(%t)", front))
+	}
+}
+
+// tellMinimized tells the page whether the window is minimized, if that isn't what it was last told,
+// and says nothing where the system can't tell. A minimized WebView2 window's document may stay
+// visible to the page, which then goes on rebuilding itself for nobody (#1405); told, it leaves the
+// rebuilds until it is restored. Only minimized counts: a window behind others is still seen. A page
+// without murmurMinimized, an older one, ignores it. On the UI thread.
+func (a *app) tellMinimized() {
+	min, known := a.native.minimized()
+	if !known {
+		return
+	}
+	a.mu.Lock()
+	same := a.min != nil && *a.min == min
+	a.min = &min
+	a.mu.Unlock()
+	if !same {
+		a.w.Eval(fmt.Sprintf("window.murmurMinimized && window.murmurMinimized(%t)", min))
 	}
 }
 

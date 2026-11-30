@@ -222,6 +222,14 @@ from it is in [a person on the page](people.md).
   hidden pages shows none of either after a restart. The desktop app's
   page also says it is the app's, which keeps the daemon running, minimized too, without counting as
   someone looking ([desktop](desktop.md)).
+- **A hidden page polls but doesn't rebuild** (#1405). A poll rebuilds the page only when its signature
+  changed, and not while `document.hidden` is true or the desktop app has said its window is
+  minimized (`murmurMinimized`); a page nobody has told rebuilds as before. The first build is never
+  skipped, so a page that loads hidden has its content and errors. A skipped poll still sets the title
+  and the app's unread count and calls `markOpenRead`, which when nobody is looking only clears
+  `ui.reading`, as a render's queued one did. The signature the page last built stays, so the first
+  poll after it is shown or the window restored rebuilds. A window that is visible but not in front
+  rebuilds as ever.
 - **This device's health** (`GET /api/health`, 2026-11-10; where the page shows it is Tyler's call).
   Peers are judged stale against this daemon's last successful sync, so a device that has lost the
   remote shows every peer as it was, and nothing said so: #141's refused pushes, a 52-minute DNS

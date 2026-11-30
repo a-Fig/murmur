@@ -30,6 +30,9 @@ func (linuxNative) frame(bool) {} // the desktop's theme decides
 
 func (linuxNative) inFront(seen bool) bool { return seen }
 
+// minimized: no way to say, so the page rebuilds as it does when it isn't told.
+func (linuxNative) minimized() (bool, bool) { return false, false }
+
 func (linuxNative) notify(title, body string) error {
 	path, err := exec.LookPath("notify-send")
 	if err != nil {

@@ -8,31 +8,58 @@ import (
 	"testing"
 )
 
-// The harness runs the page's own showChange with stand-ins for what it calls, and prints what
-// each case did.
+// The harness runs the page's own showChange, and pageHidden as the page has it, with stand-ins for
+// what they call. Each case is a list of polls: "A" is a poll whose signature is A, with the page
+// hidden (h) or shown (s) and, for the desktop app, in front (f) or behind other windows (b), and
+// minimized (m) or not (n) as the app last said. "restore" is the app saying it was restored. It
+// prints what the polls did: R for a rebuild, T for the title and the app's unread count passed on,
+// M for markOpenRead, P for a poll started.
 const hiddenRebuildHarness = `
 const vm = require("vm");
 const fs = require("fs");
-const run = (hidden) => {
-  const ctx = { hidden, rebuilds: 0, titles: 0 };
+const run = (polls) => {
+  const ctx = { document: { hidden: false }, ui: { appFront: true, minimized: false, token: "t", conn: "ok" }, log: [] };
   vm.createContext(ctx);
   vm.runInContext(
-    "let last = 'old';\n" +
-      "const pageHidden = () => hidden, render = () => { rebuilds++; }, tellTitle = () => { titles++; };\n" +
+    "let last = '', built = false;\n" +
+      "const poll = () => log.push('P'), render = () => log.push('R'), tellTitle = () => log.push('T'), markOpenRead = () => log.push('M');\n" +
       fs.readFileSync(process.argv[2], "utf8") +
-      "\nshowChange('new');",
+      "\nthis.poll = (sig, hidden, front, min) => { document.hidden = hidden; ui.appFront = front; if (min !== undefined) ui.minimized = min; showChange(sig); };\n" +
+      "this.restore = () => appSaysMinimized(false);\n" +
+      "this.restart = () => { last = ''; built = false; };",
     ctx,
   );
-  return "rebuilds " + ctx.rebuilds + ", titles " + ctx.titles + ", last " + vm.runInContext("last", ctx);
+  for (const p of polls) {
+    if (p === "restart") ctx.restart();
+    else if (p === "restore") ctx.restore();
+    else ctx.poll(p[0], p[1] === "h", p[2] !== "b", p[3] === "m" ? true : p[3] === "n" ? false : undefined);
+  }
+  const out = ctx.log.join("");
+  ctx.log.length = 0;
+  return out;
 };
-console.log("shown: " + run(false));
-console.log("hidden: " + run(true));
+const cases = {
+  "shown, a change": [["A", "s"], ["B", "s"], ["B", "s"]],
+  "hidden after the first build": [["A", "s"], ["B", "h"], ["C", "h"]],
+  "shown again, data as it was while hidden": [["A", "s"], ["B", "h"], ["B", "s"], ["B", "s"]],
+  "loaded hidden": [["A", "h"], ["B", "h"], ["B", "s"]],
+  "visible window behind others": [["A", "s", "b"], ["B", "s", "b"], ["C", "s", "b"]],
+  "new token, hidden": [["A", "s"], ["B", "h"], "restart", ["C", "h"], ["D", "h"]],
+  "minimized, document still visible": [["A", "s", "f", "n"], ["B", "s", "f", "m"], ["C", "s", "f", "m"]],
+  "minimized and behind": [["A", "s", "f", "n"], ["B", "s", "b", "m"]],
+  "restored": [["A", "s", "f", "n"], ["B", "s", "f", "m"], "restore", ["B", "s", "f", "n"]],
+  "loaded minimized": [["A", "s", "f", "m"], ["B", "s", "f", "m"]],
+  "never told": [["A", "s"], ["B", "s"], ["C", "s"]],
+};
+for (const [name, polls] of Object.entries(cases)) console.log(name + ": " + run(polls));
 `
 
 // A page nobody is looking at doesn't rebuild itself on every poll (#1405): each rebuild leaves its
 // old elements for a collection that a hidden window may not run for days, which is how a window
 // left open grew to over 3 GB. The title and the unread count still go out, and the signature the
-// page last built stays, so the first poll after it is shown again rebuilds it.
+// page last built stays, so the first poll after it is shown again rebuilds it. Only the browser's
+// own word that the page is hidden counts: a window that is visible but isn't in front still shows
+// what it is given.
 func TestAHiddenPageDoesNotRebuildButStillTellsTheTitle(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -41,7 +68,9 @@ func TestAHiddenPageDoesNotRebuildButStillTellsTheTitle(t *testing.T) {
 	dir := t.TempDir()
 	src, harness := filepath.Join(dir, "page.js"), filepath.Join(dir, "harness.js")
 	for path, text := range map[string]string{
-		src:     pageFunctions(t, "showChange"),
+		// pageHidden is the page's own, which says a window behind others is hidden: showChange
+		// must not ask it.
+		src:     pageFunctions(t, "pageHidden", "showChange", "appSaysMinimized"),
 		harness: hiddenRebuildHarness,
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
@@ -58,8 +87,23 @@ func TestAHiddenPageDoesNotRebuildButStillTellsTheTitle(t *testing.T) {
 	}
 	got := string(b)
 	for _, want := range []string{
-		"shown: rebuilds 1, titles 0, last new",
-		"hidden: rebuilds 0, titles 1, last old",
+		"shown, a change: RR",
+		// The first build, then two polls that have only the title and markOpenRead to do, as a
+		// render's queued markOpenRead was.
+		"hidden after the first build: RTMTM",
+		"shown again, data as it was while hidden: RTMR",
+		"loaded hidden: RTMR",
+		"visible window behind others: RRR",
+		"new token, hidden: RTMRTM",
+		// Minimized with the document still visible: built once, then no rebuilds, in front or not.
+		"minimized, document still visible: RTMTM",
+		"minimized and behind: RTM",
+		// Restored: the page forgets what it built and polls, and that poll rebuilds even with the
+		// data as it was.
+		"restored: RTMPR",
+		"loaded minimized: RTM",
+		// Told nothing, it rebuilds as it always did.
+		"never told: RRR",
 	} {
 		if !strings.Contains(got, want+"\n") {
 			t.Errorf("want %q in the harness output:\n%s", want, got)

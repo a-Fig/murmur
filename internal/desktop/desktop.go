@@ -88,6 +88,10 @@ type native interface {
 	// inFront says whether the window is in front of the person, so a message needs no
 	// notification; seen is the page's guess, for a platform that can't tell. On the UI thread.
 	inFront(seen bool) bool
+	// minimized says whether the window is minimized, and whether the system can say. Not being in
+	// front isn't being minimized: a window beside the editor is in front of nobody and still seen.
+	// On the UI thread.
+	minimized() (minimized, known bool)
 	// notify shows a notification. Any goroutine.
 	notify(title, body string) error
 	close()

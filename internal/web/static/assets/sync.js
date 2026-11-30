@@ -8,14 +8,14 @@ import {
   named, learn, fromName, personNames, me, myName, personOnline, unreadCount,
 } from "./state.js";
 import { loadPreferences } from "./preferences.js";
-import { AuthError, takeToken, takeKey, api, pageHidden } from "./api.js";
+import { AuthError, takeToken, takeKey, api } from "./api.js";
 import { announce, render, tellTitle } from "./render.js";
 import { restartStuck, loadRepoCount } from "./sidebar.js";
 import {
   inGroup, isGroupTag, tagWanted, sessionByAddr, tagQueues, groupJoins, groupMisses, tagSessions,
   forgetJoins,
 } from "./tags.js";
-import { conversationOf, composers, composing, deviceMode, namesOf } from "./messages.js";
+import { conversationOf, composers, composing, deviceMode, namesOf, markOpenRead } from "./messages.js";
 import { fetched, attached, trimFetched, followFileSwitches, FILE_SWITCHES } from "./files.js";
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
@@ -23,7 +23,7 @@ import { loadUpdates } from "./updates.js";
 
 export {
   deliver, waitingSends, settingsSaving, settingsAt, queueSettings, saveSettings, loadSettings, deny, tokenEra,
-  stateAskedAt, poll, inApp, tellApp, start,
+  stateAskedAt, poll, inApp, tellApp, start, appSaysMinimized,
 };
 
 async function deliver(item) {
@@ -290,17 +290,42 @@ function shownState(state) {
   return { ...state, devices };
 }
 
-// A changed page is rebuilt when someone can see it. A hidden page has no one to show a rebuild to,
-// and each one leaves a page's worth of old elements for a collection a hidden window may not get
-// for days (#1405), so it only passes the title and the unread count on. `last` stays as it was, so
-// the poll made when the page is shown again finds a changed signature and rebuilds it then.
+// A poll rebuilds the page when its signature has changed, unless the page is hidden. A hidden page
+// has no one to show a rebuild to, and each one leaves a page's worth of old elements for a
+// collection that a hidden window may not run for days (#1405). Hidden means the browser says so
+// (document.hidden, a background tab) or the desktop app says its window is minimized, which
+// WebView2 may not pass on to the page (ui.minimized, appSaysMinimized): a window that is visible
+// but isn't in front, beside an editor or on another monitor, is still looked at and still
+// rebuilds, and so is any page nobody has told. The first
+// build is never skipped, so a page that loads hidden has its content and its errors; and a hidden
+// page still does what the rest of a render does when hidden: the title and the app's unread count,
+// and markOpenRead, which only clears ui.reading then. `last` stays the signature of what was built,
+// so the first poll after the page is shown finds a changed one and rebuilds, and a poll in flight
+// when that happens rebuilds when it ends.
+let built = false;
 function showChange(sig) {
-  if (pageHidden()) {
+  if (sig === last) return;
+  if (built && (document.hidden || ui.minimized)) {
     tellTitle();
+    markOpenRead();
     return;
   }
+  built = true;
   last = sig;
   render();
+}
+
+// The desktop app's window saying whether it is minimized, each time that changes. Restored, the
+// page forgets what it last built, so the poll that follows rebuilds it at once, as one in flight
+// does when it ends. The app checks once a second, so a restored window may show what it showed
+// when minimized for up to about that long.
+function appSaysMinimized(min) {
+  const restored = !min && ui.minimized;
+  ui.minimized = !!min;
+  if (restored) {
+    last = "";
+    if (ui.token && ui.conn !== "denied") poll();
+  }
 }
 
 async function poll() {
@@ -382,7 +407,7 @@ async function poll() {
   const typing = document.activeElement?.tagName === "INPUT" || composing || (inComposer && NARROW.matches);
   const selecting = document.getSelection()?.isCollapsed === false;
   const scrolling = Date.now() - scrolledAt < 1000;
-  if (sig !== last && !typing && !selecting && !scrolling) showChange(sig);
+  if (!typing && !selecting && !scrolling) showChange(sig);
   // The first state starts the PR lookups; ask again soon, so their answers show without a wait.
   const first = !polled;
   polled = true;
@@ -454,6 +479,7 @@ async function start() {
     arrivedAt = 0;
     heldIds = null;
     last = "";
+    built = false;
     polled = false;
     loaded = false;
     // A poll of the old daemon's may still be waiting on it. It will drop what it brings, so the

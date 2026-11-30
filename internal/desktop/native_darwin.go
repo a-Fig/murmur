@@ -78,6 +78,14 @@ func (n macNative) inFront(bool) bool {
 	return is("isVisible") && !is("isMiniaturized") && is("isOnActiveSpace")
 }
 
+// minimized is whether the window is in the Dock after Cmd-M or the yellow button. On the UI thread.
+func (n macNative) minimized() (bool, bool) {
+	if n.win == 0 {
+		return false, false
+	}
+	return objc.Send[bool](n.win, objc.RegisterName("isMiniaturized")), true
+}
+
 // notify passes the title and body as arguments, so nothing in them is read as AppleScript.
 func (macNative) notify(title, body string) error {
 	return exec.Command("/usr/bin/osascript",
