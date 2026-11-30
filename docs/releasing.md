@@ -54,7 +54,7 @@ channel first (#244).
 
 v0.2.3 and earlier have no updater: it arrived with #196 (2026-11-07), after v0.2.3 was tagged. A
 machine on one takes no release, stable or prerelease, until someone runs the installer again, and
-a daemon the old `mur` left running is then ended by hand (#394). Every published release that
+a daemon the old `mur` left running is ended by hand or exits 10 minutes after its last session. Every published release that
 updates itself also reads `murmur.channel` (#423).
 
 Builds of `main` between #196 and the channel (#246) update but don't read `murmur.channel`, and

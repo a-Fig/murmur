@@ -14,7 +14,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -46,9 +45,6 @@ func StateDir(gitDir string) string { return filepath.Join(gitDir, brand.StateDi
 type Client struct {
 	GitDir string
 	Spawn  bool // start a daemon when none answers
-	// EndOlder lets c end a daemon from before proof by its process, to start a current one in its
-	// place (see endOlder). For a command the user ran to set the clone up, not for a session.
-	EndOlder bool
 	// MaySpawn, if set, is asked each time a daemon would be started, and says no to stop it. A
 	// client that outlives the user's consent (the MCP server) needs it: it learns the consent is
 	// gone when the daemon it talked to goes away, which is the moment it would start another.
@@ -68,21 +64,13 @@ type Client struct {
 	// why the last connect didn't try one: the binary installed isn't this one. It is asked again
 	// at each connect, since it is cheap, and a moment mid-swap can't then hold for good.
 	kept, notOwn string
-	// legacy says that daemon is from before proof (proto.ProofProtocol): it can't prove itself,
-	// and is trusted only while it holds the clone's lock.
-	legacy bool
 }
 
+// current is the daemon c talks to.
 func (c *Client) current() proto.Info {
-	info, _ := c.target()
-	return info
-}
-
-// target is the daemon c talks to, and whether it is from before proof.
-func (c *Client) target() (proto.Info, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.info, c.legacy
+	return c.info
 }
 
 // ErrNoPage means the daemon is running but isn't serving the page for humans.
@@ -91,18 +79,13 @@ var ErrNoPage = errors.New("the daemon isn't serving the page")
 // PageURL is the address that opens the page in a browser. The page's token goes in the
 // fragment, which a browser never sends to a server, and the page keeps it for its own requests.
 // It is not the daemon's token: the address reaches the browser's history and extensions, and
-// the daemon's lets whoever holds it send as this device (#42). A daemon from before the page had
-// a token of its own takes the daemon's.
+// the daemon's lets whoever holds it send as this device (#42).
 func (c *Client) PageURL() (string, error) {
 	info := c.current()
-	if info.Web == "" {
+	if info.Web == "" || info.PageToken == "" {
 		return "", ErrNoPage
 	}
-	token := info.PageToken
-	if token == "" {
-		token = info.Token
-	}
-	return "http://" + info.Web + "/#token=" + token, nil
+	return "http://" + info.Web + "/#token=" + info.PageToken, nil
 }
 
 // PageKeyURL is an address that opens the page once, for another clone's page to send its tab to
@@ -134,7 +117,7 @@ func PageHost(gitDir string) string {
 // Running reports whether a daemon answers for gitDir, without starting one or sending it the
 // token: what answers at its port is asked only to prove itself.
 func Running(ctx context.Context, gitDir string) bool {
-	_, _, _, ok := (&Client{GitDir: gitDir}).running(ctx)
+	_, _, ok := (&Client{GitDir: gitDir}).running(ctx)
 	return ok
 }
 
@@ -144,13 +127,11 @@ func Connect(ctx context.Context, gitDir string, spawn bool) (*Client, error) {
 	return c, c.connect(ctx)
 }
 
-// Replace is Connect for `mur join`, which someone coming from 0.2 is told to run again: it starts
-// a daemon, and where one from before proof is in the way it ends that one by its process first
-// (see endOlder), which Connect leaves running. An older daemon kept (Kept) is an error here, since
-// it was asked to be replaced.
+// Replace is Connect with spawn, for `mur join`, which replaces a daemon of an older protocol. An
+// older daemon kept (Kept) is an error here, since it was asked to be replaced.
 func Replace(ctx context.Context, gitDir string) (*Client, error) {
-	c := &Client{GitDir: gitDir, Spawn: true, EndOlder: true}
-	if err := c.connect(ctx); err != nil {
+	c, err := Connect(ctx, gitDir, true)
+	if err != nil {
 		return c, err
 	}
 	if why := c.Kept(); why != "" {
@@ -320,13 +301,7 @@ var replaceWait = StopWait
 // the clone, so that the daemon started next finds the lock free. Another client may be doing the
 // same: if the daemon.json that appears isn't the old one's, the work is done.
 func (c *Client) replace(ctx context.Context) error {
-	old, legacy := c.target()
-	if legacy {
-		if c.EndOlder {
-			return endOlder(ctx, c.GitDir, old)
-		}
-		return olderDaemon(old) // a stop would hand its token to whatever answers (see errOlderDaemon)
-	}
+	old := c.current()
 	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	c.roundTrip(sctx, proto.Request{Op: proto.OpStop}) // by the old address and token, never a newer daemon's
 	cancel()
@@ -366,10 +341,7 @@ func letGo(ctx context.Context, gitDir string, old proto.Info, stayed string) (f
 
 // found reports whether daemon.json names a running daemon, and if so makes it the one c talks to.
 // What answers at its address must prove it has the token daemon.json names (proto.Proof), and the
-// clone's lock must be held. The proof is enough by itself; a daemon from before it (protocol 11 and
-// older) has only the lock to show, which #312 first told a daemon from an impostor by, and which
-// is enough to say that one is there (see errOlderDaemon), not to talk to it. A daemon takes the
-// lock before it writes daemon.json, and removes the file before it gives up its port and long
+// clone's lock must be held. A daemon takes the lock before it writes daemon.json, and removes the file before it gives up its port and long
 // before it lets the lock go, so a daemon.json beside a free lock is stale: its daemon died without
 // removing it (a panic, SIGKILL, the OOM killer, a power cut), and whatever answers at its port
 // isn't that daemon. On a machine with other users it can be one of their processes, which would be
@@ -389,44 +361,39 @@ func letGo(ctx context.Context, gitDir string, old proto.Info, stayed string) (f
 // When none is found, c forgets the daemon it had. That one is gone, and a long-running client (the
 // MCP server) would otherwise go on sending its requests to the address while a new daemon starts.
 func (c *Client) found(ctx context.Context) bool {
-	info, protocol, legacy, ok := c.running(ctx)
+	info, protocol, ok := c.running(ctx)
 	c.mu.Lock()
-	c.info, c.legacy, c.older, c.protocol = info, legacy, ok && protocol < proto.Protocol, protocol
+	c.info, c.older, c.protocol = info, ok && protocol < proto.Protocol, protocol
 	c.mu.Unlock()
 	return ok
 }
 
-// running is found's check: the daemon daemon.json names, its protocol number, and whether it is
-// from before proof, if it is running.
-func (c *Client) running(ctx context.Context) (info proto.Info, protocol int, legacy bool, ok bool) {
+// running is found's check: the daemon daemon.json names, and its protocol number, if it is running.
+func (c *Client) running(ctx context.Context) (info proto.Info, protocol int, ok bool) {
 	info, ok = c.load()
 	if !ok {
-		return proto.Info{}, 0, false, false
+		return proto.Info{}, 0, false
 	}
 	protocol, perr := ping(ctx, info)
-	legacy = errors.Is(perr, errLegacy)
 	// Something that answered and couldn't prove itself isn't the daemon, but the lock still says
 	// whether daemon.json is stale.
-	if perr != nil && !legacy && !errors.Is(perr, errNotDaemon) {
-		return proto.Info{}, 0, false, false
+	if perr != nil && !errors.Is(perr, errNotDaemon) {
+		return proto.Info{}, 0, false
 	}
 	dir := StateDir(c.GitDir)
 	l, err := proc.LockShared(filepath.Join(dir, "daemon.lock"))
 	if err == nil {
 		os.Remove(filepath.Join(dir, "daemon.json")) // stale, and no daemon can start to write one while this is held
 		l.Close()
-		return proto.Info{}, 0, false, false
+		return proto.Info{}, 0, false
 	}
-	if perr != nil && !legacy {
-		return proto.Info{}, 0, false, false
-	}
-	if !errors.Is(err, proc.ErrLocked) {
-		return proto.Info{}, 0, false, false
+	if perr != nil || !errors.Is(err, proc.ErrLocked) {
+		return proto.Info{}, 0, false
 	}
 	if again, ok := c.load(); !ok || again != info {
-		return proto.Info{}, 0, false, false
+		return proto.Info{}, 0, false
 	}
-	return info, protocol, legacy, true
+	return info, protocol, true
 }
 
 // load reads daemon.json.
@@ -444,8 +411,7 @@ func (c *Client) load() (proto.Info, bool) {
 
 // ping asks what answers at info's address to prove it is info's daemon, and returns its protocol
 // number. It sends no token, and reads at most maxProof of the answer: until it is proved, what
-// answers may be anyone's. errLegacy is a daemon from before proof, or something that answers as
-// one does; the caller decides what to make of that.
+// answers may be anyone's.
 func ping(ctx context.Context, info proto.Info) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -464,99 +430,6 @@ func ping(ctx context.Context, info proto.Info) (int, error) {
 
 // errNotDaemon is what answers at the daemon's address failing to prove it is the daemon.
 var errNotDaemon = errors.New("what answers at the daemon's address couldn't prove it is the daemon")
-
-// errLegacy is a refusal of the proof's ping for its missing token: what a daemon from before
-// proof answers, and what anything else can answer too.
-var errLegacy = errors.New("the daemon is from before proof")
-
-// errOlderDaemon is what a client says of a daemon from before proof (protocol 11 or older), which
-// it sends nothing at all: no request, no hello, and no stop, since every one of them carries the
-// token, and nothing can show that a connection is to that daemon.
-//
-// Its lock and daemon.json can't, even checked once the connection is made: they show that the
-// daemon lives, not that it listens. One from before 2026-11-09 (07a1ecba) closes its port as it
-// begins to stop, and keeps both while it drains its work and says goodbye, so another process can
-// take the port meanwhile (Sol's review of #389). Sent a request, it would have the session's
-// messages, and could answer with text the hook puts in the agent's context. Sent a stop, it would
-// have the token, which is also what proves a daemon (proto.Proof): it could then prove itself to
-// the next client, which would find the old daemon's lock and daemon.json beside it, until the old
-// daemon finished stopping (Sol's second review of #389).
-//
-// So a client can't ask one of these to stop, or ask it anything else. `mur stop` and `mur join`
-// end it by its process instead (endOlder), which sends it nothing. Every other client says how to
-// end it, by its process ID in daemon.json, or that it ends on its own once it has had no sessions
-// for a while; the daemon started after it is current.
-var errOlderDaemon = errors.New("the daemon running for this clone is from an older version of " + brand.Product +
-	" and can't prove it is the daemon, so it is sent nothing, not even a stop, which would hand over its token")
-
-// olderDaemon is errOlderDaemon for the daemon info names, with what to do about it.
-func olderDaemon(info proto.Info) error {
-	end := fmt.Sprintf("kill %d", info.PID)
-	if runtime.GOOS == "windows" {
-		end = fmt.Sprintf("taskkill /PID %d", info.PID)
-	}
-	return fmt.Errorf("%w. End it (process %d: `%s`), or wait until it exits on its own, 10 minutes after its last session; the next %s command that may start a daemon then starts a current one",
-		errOlderDaemon, info.PID, end, brand.Command)
-}
-
-// endProcess is proc.End, unless a test says otherwise.
-var endProcess = proc.End
-
-// endOlder ends a daemon from before proof by its process, and waits until it has let go of the
-// clone (#394). Someone who installs 0.3 over a running 0.2 has such a daemon in every clone, and
-// 0.2 never updates itself, so each of them would otherwise be ended by hand.
-//
-// Nothing is sent to the daemon, so nothing can be handed to what may have taken its port
-// (errOlderDaemon). What is ended is the process daemon.json names, and only once three things
-// say it is the daemon: running found the clone's lock held, which only a daemon holds, with that
-// daemon.json beside it; the process is alive; and the program it runs is this command
-// (isCommand). The last is against a process ID given to another process since: a daemon that
-// died leaves its daemon.json, and the next daemon holds the lock for a moment before it removes
-// the file.
-//
-// One thing gets past all three: in that moment, a process ID that went to another process of
-// this command (a session's server, another clone's daemon), while something at the dead daemon's
-// port answers as a daemon from before proof does. That takes a process on this machine that set
-// out to do it, and costs the user one of their own processes, which starts again.
-//
-// Where a check fails, the error is olderDaemon's, with why the daemon wasn't ended.
-func endOlder(ctx context.Context, gitDir string, info proto.Info) error {
-	if err := endProcess(info.PID, isCommand); err != nil {
-		return fmt.Errorf("%w (%s didn't end it itself: %w)", olderDaemon(info), brand.Command, err)
-	}
-	free, err := letGo(ctx, gitDir, info, "was ended and still holds the clone")
-	if err != nil || !free {
-		return err // not free: a daemon another client started has the clone already
-	}
-	// Ended without a word, it may not have removed its daemon.json, as one that crashed doesn't.
-	// As in running: no daemon can start to write a new one while the lock is held here.
-	dir := StateDir(gitDir)
-	if l, err := proc.LockShared(filepath.Join(dir, "daemon.lock")); err == nil {
-		if again, ok := (&Client{GitDir: gitDir}).load(); ok && again == info {
-			os.Remove(filepath.Join(dir, "daemon.json"))
-		}
-		l.Close()
-	}
-	return nil
-}
-
-// isCommand reports whether exe, the path of the program a process runs, is this command: mur, or
-// mur.exe, or either as it is renamed aside when a running one is replaced (mur.exe.old-1a2b3c4d
-// by install.ps1 before #959 or where it can't link, mur.exe.old-.mur-update-... by updaters before
-// #944), with the " (deleted)" Linux adds to a replaced file's path. The folder isn't compared: the
-// new mur may be installed somewhere else.
-func isCommand(exe string) bool {
-	base := filepath.Base(strings.TrimSuffix(exe, " (deleted)"))
-	if runtime.GOOS == "windows" {
-		base = strings.ToLower(base)
-	}
-	for _, name := range []string{brand.Command, brand.Command + ".exe"} {
-		if base == name || strings.HasPrefix(base, name+".old-") {
-			return true
-		}
-	}
-	return false
-}
 
 // errTooLong is a reply longer than a client reads.
 var errTooLong = errors.New("the daemon's reply is too long")
@@ -590,9 +463,6 @@ func prove(conn net.Conn, r *bufio.Reader, info proto.Info) (int, error) {
 	var resp proto.Response
 	if json.Unmarshal(line, &resp) != nil {
 		return 0, errNotDaemon
-	}
-	if resp.Proof == "" && !resp.OK && resp.Error == "bad token" {
-		return 0, errLegacy
 	}
 	if !hmac.Equal([]byte(resp.Proof), []byte(proto.Proof(info.Token, info.Addr, nonce))) {
 		return 0, errNotDaemon
@@ -693,7 +563,6 @@ func StartDaemon(exe, gitDir string, page *os.File, flags ...string) error {
 }
 
 // Stop asks the clone's daemon to exit and waits for it to go. It reports whether there was one.
-// A daemon from before proof can't be asked, and is ended by its process (see endOlder).
 func Stop(ctx context.Context, gitDir string) (bool, error) { return stop(ctx, gitDir, 0) }
 
 // StopWaiting is Stop for `mur stop`, which waits, up to startWait, for a daemon that holds the
@@ -716,9 +585,6 @@ func stop(ctx context.Context, gitDir string, wait time.Duration) (bool, error) 
 	}
 	if err != nil {
 		return false, err
-	}
-	if info, legacy := c.target(); legacy {
-		return true, endOlder(ctx, gitDir, info)
 	}
 	resp, err := c.Do(ctx, proto.Request{Op: proto.OpStop})
 	if err == nil && resp.Error != "" {
@@ -837,20 +703,15 @@ func open(ctx context.Context, addr string) (conn net.Conn, stop func() bool, er
 // roundTrip sends one request and reads the response. sent reports whether the request was
 // written, after which the daemon may have acted on it.
 func (c *Client) roundTrip(ctx context.Context, req proto.Request) (resp proto.Response, sent bool, err error) {
-	info, legacy := c.target()
-	return c.exchange(ctx, info, legacy, req)
+	return c.exchange(ctx, c.current(), req)
 }
 
 // exchange is roundTrip with the daemon info names. Each connection proves the daemon before the
 // request goes, on that connection, so a request never reaches whatever took the port of a daemon
-// that died since it was found (#371). One from before proof (legacy) can't prove itself, and is
-// sent nothing (see errOlderDaemon).
-func (c *Client) exchange(ctx context.Context, info proto.Info, legacy bool, req proto.Request) (resp proto.Response, sent bool, err error) {
+// that died since it was found (#371).
+func (c *Client) exchange(ctx context.Context, info proto.Info, req proto.Request) (resp proto.Response, sent bool, err error) {
 	if info.Addr == "" {
 		return proto.Response{}, false, ErrNoDaemon
-	}
-	if legacy {
-		return proto.Response{}, false, olderDaemon(info)
 	}
 	conn, stop, err := open(ctx, info.Addr)
 	if err != nil {
@@ -888,12 +749,8 @@ func (c *Client) exchange(ctx context.Context, info proto.Info, legacy bool, req
 	return resp, true, nil
 }
 
-// openSession opens a connection to the daemon info names, for a hello, proving it first. A daemon
-// from before proof is sent no hello (see errOlderDaemon).
-func (c *Client) openSession(ctx context.Context, info proto.Info, legacy bool) (net.Conn, *bufio.Reader, error) {
-	if legacy {
-		return nil, nil, olderDaemon(info)
-	}
+// openSession opens a connection to the daemon info names, for a hello, proving it first.
+func (c *Client) openSession(ctx context.Context, info proto.Info) (net.Conn, *bufio.Reader, error) {
 	conn, err := dial(ctx, info.Addr)
 	if err != nil {
 		return nil, nil, err
@@ -916,14 +773,14 @@ func (c *Client) Hello(ctx context.Context, h proto.Hello) (net.Conn, proto.Resp
 	}
 	// One read of the daemon for both its address and its token: a call on another goroutine can
 	// change it in between, and one daemon's token must never go to another's address.
-	info, legacy := c.target()
-	conn, r, err := c.openSession(ctx, info, legacy)
+	info := c.current()
+	conn, r, err := c.openSession(ctx, info)
 	if err != nil {
 		if cerr := c.connect(ctx); cerr != nil {
 			return nil, proto.Response{}, cerr
 		}
-		info, legacy = c.target()
-		if conn, r, err = c.openSession(ctx, info, legacy); err != nil {
+		info = c.current()
+		if conn, r, err = c.openSession(ctx, info); err != nil {
 			return nil, proto.Response{}, err
 		}
 	}

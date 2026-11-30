@@ -343,28 +343,6 @@ func TestPreToolUseGivesUpOnAHungDaemon(t *testing.T) {
 	}
 }
 
-// A daemon from before #21 can still be running when the hook is upgraded: it refuses the ends of
-// calls as an unknown op. The notices after a tool call still arrive.
-func TestNoticesFromADaemonThatDoesntBracket(t *testing.T) {
-	repo := newRepo(t)
-	fakeDaemon(t, filepath.Join(repo, ".git"), func(r proto.Request) string {
-		switch r.Op {
-		case proto.OpPing:
-			return `{"ok":true}`
-		case proto.OpNotices:
-			return `{"ok":true,"self":"fake-0001/aaaaaa","messages":[{"id":"m1","from":"other-0001/bbbbbb","subject":"the old daemon's notice"}]}`
-		}
-		return `{"ok":false,"error":"unknown op ` + r.Op + `"}`
-	})
-	if out, _ := run("PreToolUse", repo); out != "" {
-		t.Errorf("PreToolUse printed %q", out)
-	}
-	out, _ := run("PostToolUse", repo)
-	if !strings.Contains(out, "the old daemon's notice") {
-		t.Errorf("PostToolUse printed %q, want the notice", out)
-	}
-}
-
 // The transcript's path, which holds the session's title, goes to the daemon with the notices
 // request (#66): the daemon cannot find it from the session ID alone, as the hook's payload names it.
 func TestNoticesCarryTheTranscriptPath(t *testing.T) {

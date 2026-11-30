@@ -195,20 +195,17 @@ func buildCommit(ctx context.Context, g, own gitx.Git, tip string) (sha string, 
 	for _, s := range steps {
 		real, b, exists, err := t.read(s.name)
 		if err != nil {
-			if s.optional {
-				continue
-			}
 			return "", nil, nil, err
 		}
 		e := s.edit(b, exists)
-		if e.change && !e.remove && len(e.data) > maxRepoFile {
+		if e.change && len(e.data) > maxRepoFile {
 			// As writeOut refuses for a working tree: a file the edit took past what read reads would
 			// count as unmarked, and the next init would stop on it (Opus review of 29cf0f5d).
 			return "", nil, nil, fmt.Errorf("%s would be over %d MiB, more than %s reads", s.name, maxRepoFile>>20, brand.Command)
 		}
 		if e.change {
 			f := t.files[real]
-			f.data, f.exists, f.changed = e.data, !e.remove, true
+			f.data, f.exists, f.changed = e.data, true, true
 		}
 		if e.msg != "" {
 			changed = append(changed, s.name+": "+e.msg)
@@ -234,12 +231,6 @@ func buildCommit(ctx context.Context, g, own gitx.Git, tip string) (sha string, 
 	}
 	for _, name := range paths {
 		f := t.files[name]
-		if !f.exists {
-			if _, err := ig.Run(ctx, "", "update-index", "--force-remove", "--", name); err != nil {
-				return "", nil, nil, err
-			}
-			continue
-		}
 		blob, err := ig.Run(ctx, string(f.data), "hash-object", "-w", "--stdin")
 		if err != nil {
 			return "", nil, nil, err

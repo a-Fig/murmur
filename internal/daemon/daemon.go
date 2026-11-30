@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1977,15 +1976,6 @@ func (d *Daemon) loadState() error {
 	}
 	if d.st.GrantMark == nil {
 		d.st.GrantMark = map[string]time.Time{}
-	}
-	// V1's daemons also put notes about claims in inboxes, as from Murmur itself, which no address
-	// on the bus can be. This one writes none, and would show one as a teammate's message.
-	for sess, box := range d.st.Inbox {
-		if box = slices.DeleteFunc(box, func(m *inMsg) bool { return m.Event.From == brand.Name }); len(box) == 0 {
-			delete(d.st.Inbox, sess)
-		} else {
-			d.st.Inbox[sess] = box
-		}
 	}
 	return nil
 }
