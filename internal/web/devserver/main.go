@@ -46,6 +46,7 @@ func main() {
 	running := flag.String("running", "0.3.0", "the daemon's version; a prerelease, like 0.3.1-nightly.20261121, offers going back to stable")
 	repo := flag.String("repo", "", "the repo this page is a clone of, as owner/name (a-Fig/murmur) or a name alone, which a remote with no owner gives (#1126)")
 	repos := flag.String("repos", "", "comma-separated repos, each owner/name or a name alone, and @path after one to set its folder (two clones of one repo, #1280): each is served on a port of its own, and the page's picker switches between them (#348); the last starts stopped")
+	taken := flag.Bool("taken", false, "start with an account named maya, a name the registry gives to the person on maya-mbp (#268)")
 	offer := flag.String("offer", "", "semicolon-separated cross-repo account offers as name[:nick]@repo (for #1277 screenshots/testing)")
 	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off. With -repos, each repo has a policy of its own")
 	member := flag.Bool("member", false, "maya's device owns the mesh, so Repo settings shows that policy and can't change it")
@@ -75,6 +76,9 @@ func main() {
 		src.version.Latest, src.version.Auto, src.version.Ready = "0.3.1", true, true
 	default:
 		log.Fatalf("-update must be none, auto, manual, stuck, stuck-path or ready")
+	}
+	if *taken {
+		src.account = web.Account{Name: "maya", Addr: src.self + "/human", Taken: "maya-mbp-91c0"}
 	}
 	switch *updates {
 	case web.UpdatesOff, web.UpdatesOn, web.UpdatesNightly:
@@ -689,7 +693,7 @@ func (f *fixtures) SetAccount(ctx context.Context, name string, nick *string) (w
 	if nick != nil {
 		f.account.Nick = *nick
 	}
-	f.account.Name, f.account.Addr, f.account.Suggested, f.account.Offers = name, f.self+"/human", "", nil
+	f.account.Name, f.account.Addr, f.account.Suggested, f.account.Taken, f.account.Offers = name, f.self+"/human", "", "", nil
 	for i := range f.devices {
 		if f.devices[i].Self {
 			f.devices[i].Person = &web.Person{Name: name, Addr: f.account.Addr, LastActive: time.Now(), Tags: tags.Person()}
@@ -735,8 +739,11 @@ func parseOffers(spec string, devices []web.Device) []web.AccountOffer {
 // seconds later, as an agent does, going active first so the page can show it working.
 func (f *fixtures) Send(ctx context.Context, to, text string, files []web.Upload) (web.Sent, error) {
 	f.mu.Lock()
-	invisible := f.settings.Mode == web.ModeInvisible
+	takenBy, invisible := f.account.Taken, f.settings.Mode == web.ModeInvisible
 	f.mu.Unlock()
+	if takenBy != "" {
+		return web.Sent{}, fmt.Errorf("the person on %s has your name; choose another before you send", takenBy)
+	}
 	if invisible {
 		return web.Sent{}, errors.New("this device is invisible: go online in Settings to send")
 	}

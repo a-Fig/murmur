@@ -106,3 +106,24 @@ func TestAGonePersonsMessageKeepsItsName(t *testing.T) {
 		t.Errorf("another device's message as grace: %q", name)
 	}
 }
+
+// A clone that kept its state and lost its keys comes back under a new device ID, with its person's
+// name still claimed by the old one, where messages to the name go. The page is told whose it is, so
+// it asks for another.
+func TestANameClaimedByAnotherDeviceIsSaidTaken(t *testing.T) {
+	d, _ := namedDaemon(t)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.st.Person = "tyler"
+	if got := d.accountLocked().Taken; got != "" {
+		t.Errorf("with no claim, Taken = %q", got)
+	}
+	d.notePersonClaimLocked("tyler", d.personAddr())
+	if got := d.accountLocked().Taken; got != "" {
+		t.Errorf("with this device's own claim, Taken = %q", got)
+	}
+	d.st.PersonClaims["tyler"] = "old-device/" + bus.PersonSession
+	if got := d.accountLocked().Taken; got != "old-device" {
+		t.Errorf("with another device's claim, Taken = %q, want old-device", got)
+	}
+}

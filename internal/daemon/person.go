@@ -340,11 +340,25 @@ func (d *Daemon) accountLocked() web.Account {
 	if d.st.Person == "" {
 		return web.Account{Suggested: d.suggestedNameLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo}
 	}
-	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left}
+	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Taken: d.nameTakenByLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left}
 	for _, m := range d.st.Inbox[bus.PersonSession] {
 		a.Unread = append(a.Unread, d.pageIDOfLocked(m.Event)) // as the page knows the message
 	}
 	return a
+}
+
+// nameTakenByLocked is the device whose person holds this device's person's name in the names
+// registry, "" if this device does or nobody does. A name is set here only once its claim lands, so
+// this is a clone that kept its state and lost its keys: it came back under a new device ID, and the
+// claim, which never moves, still names the old one, where messages to the name go. The page asks
+// for another name. Caller holds mu.
+func (d *Daemon) nameTakenByLocked() string {
+	addr := d.st.PersonClaims[d.st.Person]
+	if d.st.Person == "" || addr == "" || addr == d.personAddr() {
+		return ""
+	}
+	dev, _ := bus.SplitAddr(addr)
+	return dev
 }
 
 // claimPersonName claims name for this device's person in the names registry, by the same leased
@@ -454,10 +468,14 @@ func (s pageSource) Send(ctx context.Context, to, text string, files []web.Uploa
 	}
 	d.awaitFirstSync(ctx) // as send does for a session: the names it resolves, and its push
 	d.mu.Lock()
-	named := d.st.Person != ""
+	named, takenBy := d.st.Person != "", d.nameTakenByLocked()
 	d.mu.Unlock()
 	if !named {
 		return web.Sent{}, errors.New("choose a name first")
+	}
+	if takenBy != "" {
+		// Their messages would carry a name that reaches someone else.
+		return web.Sent{}, fmt.Errorf("the person on %s has your name; choose another before you send", takenBy)
 	}
 	uploads := make([]sendFile, len(files))
 	for i, f := range files {

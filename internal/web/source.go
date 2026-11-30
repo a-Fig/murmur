@@ -151,6 +151,9 @@ type Version struct {
 type Account struct {
 	Name string `json:"name,omitempty"` // "" until they choose one
 	Addr string `json:"addr,omitempty"`
+	// Taken is the device whose person holds this name in the names registry, "" if this device
+	// does or nobody does (#268). They are asked to choose another.
+	Taken string `json:"taken,omitempty"`
 	// Suggested is the name to offer someone who has none, from their git user name. "" if that
 	// makes no name, or one already taken.
 	Suggested string `json:"suggested,omitempty"`
