@@ -37,8 +37,10 @@ own switches, which apply again if the mesh owner allows files.
 - **Receive files off:** a message from another device arrives as its text, its files neither
   fetched nor shown. Kept from agents, the page fetches and shows them and the sessions don't get
   them. A session that doesn't get them is told which, in its turn and
-  inbox: each file's name, type and size, and that receiving files is off in Murmur's settings (#860),
-  so it can tell its user or ask the sender another way. Its notice counts them. The files
+  inbox: each file's name, type and size, that receiving files is off in Murmur's settings (#860),
+  and to ask the sender again if its user turns it on, as files from a message already read aren't
+  fetched then (#1351). It can also ask the sender another way. With files off for the repo, it is
+  told only that the mesh owner turned them off. Its notice counts them. The files
   themselves stay kept from it: only what the event says of them, cleaned, is shown. A fetch under way ends
   when its switch goes off, and a
   message that was waiting for its files goes without them. The device's presence says whether its

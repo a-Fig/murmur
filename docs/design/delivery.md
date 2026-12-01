@@ -84,7 +84,9 @@ them.
 When Receive files is off for the agents, a message's files don't reach the session (`files.md`),
 and the turn says so after the quote, as Murmur's own lines: `Attached:` with each file's name,
 type and size, then that the session can't receive them because receiving files is off in
-Murmur's settings. The names are the sender's, so the turn makes each safe again as it prints it
+Murmur's settings, and to ask the sender again if its user turns it on. With files off for the repo,
+it says only that the mesh owner turned them off. The names are the sender's, so the turn makes each
+safe again as it prints it
 (`bus.FileName`: letters, digits and `. _ -`, at most 60), and the type is the extension's, where
 the machine knows it.
 A body past the limit is cut, as in `inbox`.

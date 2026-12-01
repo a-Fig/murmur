@@ -319,11 +319,12 @@ func files(m proto.MessageView) string {
 		for i, f := range m.FilesKept {
 			list[i] = keptFile(f)
 		}
-		these := "these files"
+		these, them := "these files", "them"
 		if len(list) == 1 {
-			these = "this file"
+			these, them = "this file", "it"
 		}
-		reason := "receiving files is off in " + brand.Product + "'s settings."
+		// A message already read isn't fetched for again when the switch goes on (#1351).
+		reason := "receiving files is off in " + brand.Product + "'s settings. If your user turns it on, ask the sender to send " + them + " again."
 		if m.RepoFilesOff {
 			reason = "the mesh owner has turned off file transfers for this repo."
 		}

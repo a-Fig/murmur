@@ -87,7 +87,7 @@ func TestReceiveFilesOffTakesTheTextAlone(t *testing.T) {
 	// sender's quoted text.
 	turn := view.Turn(m)
 	want := "> the failing page\n\nAttached: shot.png (image/png, 20 bytes)\n" +
-		"You can't receive this file: receiving files is off in Murmur's settings.\n\nReply with"
+		"You can't receive this file: receiving files is off in Murmur's settings. If your user turns it on, ask the sender to send it again.\n\nReply with"
 	if len(m.FilesKept) != 1 || !strings.Contains(turn, want) {
 		t.Errorf("bob's turn, FilesKept %+v, lacks %q:\n%s", m.FilesKept, want, turn)
 	}
