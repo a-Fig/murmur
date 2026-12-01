@@ -109,13 +109,10 @@ type Receipt struct {
 	Name   string `json:"name"` // what to call them: a session's name, a person's, or the address
 	Person bool   `json:"person,omitempty"`
 	// State is the furthest mark from the recipient's device: queued, handed, delivered or read
-	// (bus.Mark*). "" is none yet. ReceiptNone says none will come: the device's Murmur writes none.
+	// (bus.Mark*). "" is none yet.
 	State string    `json:"state,omitempty"`
 	At    time.Time `json:"at,omitzero"` // the recipient device's clock when it got there
 }
-
-// ReceiptNone is a Receipt's state for a recipient whose device writes no marks.
-const ReceiptNone = "none"
 
 // Version is this daemon's version, and what is known of a newer one (#240).
 type Version struct {
@@ -138,7 +135,7 @@ type Version struct {
 	CanInstall bool `json:"canInstall,omitempty"`
 	// Install is the command that installs Latest by hand, for this OS (#1217), when this daemon's
 	// updater has stopped and the installers write the binary running here. Stuck is that binary's
-	// path when they don't: it is updated where it lives, or removed for the installer's.
+	// path when they don't: it is updated where it lives.
 	Install string `json:"install,omitempty"`
 	Stuck   string `json:"stuck,omitempty"`
 	// Installing says a person asked for Latest to be installed and the daemon is at it.
@@ -154,14 +151,14 @@ type Version struct {
 type Account struct {
 	Name string `json:"name,omitempty"` // "" until they choose one
 	Addr string `json:"addr,omitempty"`
+	// Taken is the device whose person holds this name in the names registry, "" if this device
+	// does or nobody does (#268). They are asked to choose another.
+	Taken string `json:"taken,omitempty"`
 	// Suggested is the name to offer someone who has none, from their git user name. "" if that
 	// makes no name, or one already taken.
 	Suggested string `json:"suggested,omitempty"`
 	// Unread is the IDs of the messages sent to them that they haven't opened.
 	Unread []string `json:"unread,omitempty"`
-	// Taken is the device whose person claimed this name first, "" if nobody else did (#268): a
-	// name chosen before people's names were claimed. They are asked to choose another.
-	Taken string `json:"taken,omitempty"`
 	// Nick is the nickname this device's person gave it (#190), "" if none: not the name it is
 	// called by without one, which Device.Nick gives.
 	Nick string `json:"nick,omitempty"`
@@ -324,7 +321,8 @@ type Settings struct {
 	// device and its agents are seen but no message reaches them, or ModeInvisible, as if offline.
 	Mode string `json:"mode,omitempty"`
 	// SendFiles and ReceiveFiles say this device sends and takes the files a message carries, in
-	// this repo (#765, Tyler, 2026-11-16): both off until its person turns them on. With sending
+	// this repo (#765, Tyler, 2026-11-16): both off until its person turns them on, here or in All
+	// repos, whose choices a repo joined later takes too (#816, Tyler, 2026-11-28). With sending
 	// off, a send with files is refused; with receiving off, a message from another device arrives
 	// as its text, its files neither fetched nor shown. Each is for the person and their agents
 	// alike, unless AgentsSendOff or AgentsReceiveOff keeps it to the person.
@@ -336,6 +334,11 @@ type Settings struct {
 	// keeps the rest as they are, so a page that hasn't yet seen another's change can't undo it
 	// (Sol's review of #769). Only a save carries it.
 	FilesSet []string `json:"filesSet,omitempty"`
+	// Set names which of the device-wide wake and busy choices ("wake", "busy") a save sets, and the
+	// daemon keeps the other as it has it: a page that loaded its settings before the daemon took a
+	// change for all repos (#816) would otherwise put back the old one with any save, such as a
+	// session's own choice. nil sets both, for a client that doesn't name them; the page always does.
+	Set []string `json:"set,omitempty"`
 	// DefaultMinutes is what Wake.Minutes 0 stands for: 5, or the prompt-cache length if known.
 	// The source reports it; SetSettings ignores it.
 	DefaultMinutes int `json:"defaultMinutes"`

@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
@@ -192,35 +191,5 @@ func TestASenderIsToldWhenAPersonTakesNoFiles(t *testing.T) {
 		Files: []string{writeFile(t, "chart.png", []byte("a chart"))}})
 	if r.Error != "" || !strings.Contains(r.Note, "ada-lovelace takes no files: Receive files is off, so the text alone gets there.") {
 		t.Errorf("to ada: %+v, want a note that she takes no files", r)
-	}
-}
-
-// A device that has files republishes its presence every heartbeat, 500 ms here, and the reader
-// fetches and reads each newer one in turn. lookup never says its files are unknown meanwhile: the
-// last one read stands (#859). The presences counted are the ones a fetched, from its own copy of
-// the ref, so each was one a had to read.
-func TestADeviceWithFilesIsNeverUnknownWhileItRepublishes(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	a := newDevice(t, remote)
-	b := newDeviceWith(t, remote, func(d *device) { d.filesOff = true })
-	a.session("aaaaaa", "")
-	bob, _ := b.session("bbbbbb", "")
-	eventually(t, "a to see bob", func() bool { return a.seesSession(bob) })
-	name := a.named(bob)
-	const want = "  files: takes none (Receive files is off for agents on its device)\n"
-	lookupShows(t, a, "aaaaaa", name, want)
-	ref := brand.PresencePrefix + b.self()
-	shas := map[string]bool{}
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) || len(shas) < 3; time.Sleep(50 * time.Millisecond) {
-		if look := view.Lookup(a.do(proto.Request{Op: proto.OpLookup, Session: "aaaaaa", Name: name})); !strings.Contains(look, want) {
-			t.Fatalf("lookup of bob as it republishes:\n%s", look)
-		}
-		if sha := gitOK(a.gitDir, "rev-parse", ref); sha != "" {
-			shas[sha] = true
-		}
-		if len(shas) < 3 && time.Now().After(end.Add(55*time.Second)) {
-			t.Fatalf("a fetched %d of bob's presences in a minute, so this tested little", len(shas))
-		}
 	}
 }

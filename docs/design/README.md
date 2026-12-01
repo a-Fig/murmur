@@ -29,7 +29,9 @@ you change one. The rest is in the files it links to.
 - **The team key:** `refs/murmur/team`, shared, and the keys this device holds in `.git/murmur/`.
   [encryption](encryption.md)
 - **A session's inbox and everything else the daemon keeps:** `.git/murmur/state.json`, written
-  only by the daemon.
+  only by the daemon, and flushed to the disk before it replaces the last one. One that doesn't
+  parse at a start is kept beside it as `state.json.bad-<time>` (the newest 3, private as it is),
+  and the daemon starts fresh; nothing is loaded from the copy (#1380).
 - **The user's yes to joining:** `.git/murmur/joined.json`. [joining](joining.md)
 - **The page's settings:** `.git/murmur/settings.json`. [page](page.md)
 

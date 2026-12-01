@@ -67,23 +67,18 @@ func TestWaitGoneTimesOutOnADaemonThatStays(t *testing.T) {
 	}
 }
 
-// The page's address carries the page's token, not the daemon's (#42). A daemon from before the
-// page had one has only the daemon's, which its page takes.
+// The page's address carries the page's token, never the daemon's (#42).
 func TestPageURLTokens(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		info proto.Info
-		want string
-	}{
-		{"own token", proto.Info{Web: "127.0.0.1:5000", Token: "sessions", PageToken: "page"}, "http://127.0.0.1:5000/#token=page"},
-		{"older daemon", proto.Info{Web: "127.0.0.1:5000", Token: "sessions"}, "http://127.0.0.1:5000/#token=sessions"},
-	} {
-		got, err := (&Client{info: c.info}).PageURL()
-		if err != nil || got != c.want {
-			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
-		}
+	info := proto.Info{Web: "127.0.0.1:5000", Token: "sessions", PageToken: "page"}
+	if got, err := (&Client{info: info}).PageURL(); err != nil || got != "http://127.0.0.1:5000/#token=page" {
+		t.Errorf("%q, %v", got, err)
 	}
-	if _, err := (&Client{info: proto.Info{Token: "sessions"}}).PageURL(); !errors.Is(err, ErrNoPage) {
-		t.Errorf("no page: %v", err)
+	for name, info := range map[string]proto.Info{
+		"no page":       {Token: "sessions"},
+		"no page token": {Web: "127.0.0.1:5000", Token: "sessions"},
+	} {
+		if _, err := (&Client{info: info}).PageURL(); !errors.Is(err, ErrNoPage) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

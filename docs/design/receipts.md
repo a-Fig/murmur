@@ -8,9 +8,8 @@ is what the page shows. The states are defined in [delivery](delivery.md).
 - **The page shows a chat app's ticks, and no more** (Tyler, 2026-11-13: a first version, with a
   word and a count under every bubble, was too much next to what WhatsApp or iMessage show). Each of
   the person's messages has one tick under it: one for sent, two for delivered, and two in the
-  accent color for read, the only state that stands out. Queued and handed over show as sent, and so
-  does a recipient whose Murmur sends no receipts: the tick says what the person can act on, and the
-  bus keeps the rest. A message to several shows the lowest state among them, so it reads as read
+  accent color for read, the only state that stands out. Queued and handed over show as sent: the
+  tick says what the person can act on, and the bus keeps the rest. A message to several shows the lowest state among them, so it reads as read
   only once everyone has read it. The tick's tooltip says its state in a few words, then lists who
   has it and since when; nothing else shows them (Tyler, 2026-11-13). A message from before
   receipts, or past the newest 200, has no tick.
@@ -50,9 +49,8 @@ is what the page shows. The states are defined in [delivery](delivery.md).
   A mark from any other address is dropped. The cost: a session that joined a group after the send
   gets the message but no place in the tick. Marks only go forward, so one read late, or twice,
   changes nothing.
-- **An older recipient isn't waited for.** A device whose presence doesn't say it writes marks is
-  shown as sent. A recipient with no presence here (a person's daemon exits soon after their page
-  closes) isn't counted as older, since it may still write a mark.
+- **Every recipient is waited for.** Until #1408 (2026-11-29) a device whose presence didn't say it
+  writes marks (`receipts`, a daemon older than v0.4) wasn't; every daemon since writes them.
 - **An agent can ask to be told** (#276, built 2026-11-15). `send`'s `tell_me` is `read` or
   `delivered`; it is off unless asked, per message, and refused for a message to everyone, which
   would draw a mark from every session on the mesh. The message asks for receipts, and the sender's

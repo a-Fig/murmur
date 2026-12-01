@@ -53,6 +53,7 @@ const ui = {
   recentWho: "", // or only one session's, by name
   settings: null,
   settingsError: "",
+  allRepos: null, // the settings for all repos (#816), loaded when Settings opens; false: none are kept
   updates: null, // the machine's update setting (#1045), loaded when Settings opens
   updatesBusy: false, // a change to it is on its way
   installing: false, // an Update now is on its way to the daemon
@@ -65,7 +66,6 @@ const ui = {
   conversationAnchor: null, // a message in it
   chatListTop: 0,
   muting: new Set(),
-  tagging: new Set(), // the sessions whose tags are being changed, by their row key
   tagInput: null, // the row key of the session whose tag field is open
   tagFilter: null, // a tag: the session lists show only the sessions with it
   tagMenu: null, // { addrs, x, top or bottom, q, err }: the tag menu, open on those sessions

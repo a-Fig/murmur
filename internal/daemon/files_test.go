@@ -146,7 +146,7 @@ func TestFilesTravelWithAMessage(t *testing.T) {
 	if log := git(t, remote, "log", "--format=%B", "refs/murmur/mesh/"+a.self()); strings.Contains(log, "notes.txt") {
 		t.Error("the sender's log names a file in the clear")
 	}
-	if !strings.Contains(busText(t, remote, a), `"name":"notes.txt"`) {
+	if !strings.Contains(openedLog(t, remote, a), `"name":"notes.txt"`) {
 		t.Error("the event doesn't list the file")
 	}
 	// The receiver's checkout and refs are as they were, and so is the sender's copy for its page.

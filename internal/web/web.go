@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/a-Fig/murmur/internal/brand"
 )
@@ -43,9 +44,10 @@ const (
 	// daemon may have to fetch it first.
 	maxUpload   = 21 << 20
 	fileTimeout = 2 * time.Minute
-	// maxSubject is how much of a person's first line the subject takes (bus.OneLine's limit for
-	// a message's).
-	maxSubject   = 120
+	// MaxSubject is how much of a person's first line the subject takes: what fits on one line of
+	// a message in the app's default window (#876). The bus takes up to 120, which older senders
+	// still write. The agents' tools refuse a subject over it (mcpserver).
+	MaxSubject   = 72
 	maxNameLen   = 64
 	maxOverrides = 1000
 	maxCursor    = 256
@@ -71,6 +73,9 @@ type Server struct {
 	themePath       string
 
 	updates Updates // nil: the page shows no update setting
+
+	allRepos        string // the record of settings for all repos (allrepos.go); "": none
+	allReposChanged func() error
 }
 
 // New returns the page's handler. token is the page's own, not the one that opens the daemon to
@@ -115,6 +120,8 @@ func NewWithGitHub(src Source, token string, prs LookupPRs, events LookupGitHub)
 	s.mux.HandleFunc("GET /api/activity", s.getActivity)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.putSettings)
+	s.mux.HandleFunc("GET /api/settings/all", s.getAllRepos)
+	s.mux.HandleFunc("PUT /api/settings/all", s.putAllRepos)
 	s.mux.HandleFunc("PATCH /api/repo-policy", s.patchRepoPolicy)
 	s.mux.HandleFunc("GET /api/preferences", s.getPreferences)
 	s.mux.HandleFunc("POST /api/preferences", s.updatePreferences)
@@ -212,6 +219,13 @@ func Watched(ctx context.Context) bool {
 	return !hidden
 }
 
+// refreshesGitHub says whether a call may start a gh listing: one from a page someone can see, or
+// from the desktop app's, whose person is waiting for it even with its window hidden. A tab nobody
+// can see still polls, to be current when it is looked at, and gets what is cached (#1378).
+func refreshesGitHub(ctx context.Context) bool {
+	return Watched(ctx) || InApp(ctx)
+}
+
 // hostOK accepts only a Host naming the loopback address and port the request arrived on. A
 // page on another site that rebinds its own name to 127.0.0.1 still sends its own name here.
 func hostOK(r *http.Request) bool {
@@ -277,7 +291,7 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 			branches = append(branches, ss.Branch)
 		}
 	}
-	writeJSON(w, stateResponse{State: st, PRs: s.prs.get(branches)})
+	writeJSON(w, stateResponse{State: st, PRs: s.prs.answer(branches, refreshesGitHub(r.Context()))})
 }
 
 type messagesResponse struct {
@@ -384,6 +398,11 @@ func CheckSettings(set Settings) error {
 	}
 	if set.Busy != "" && !validBusy(set.Busy) {
 		return errors.New("busy: must be subject or whole")
+	}
+	for _, name := range set.Set {
+		if name != "wake" && name != "busy" {
+			return errors.New("set: names wake or busy")
+		}
 	}
 	if len(set.SessionBusy) > maxOverrides {
 		return errors.New("too many session overrides")
@@ -703,14 +722,25 @@ func SplitText(text string) (subject, body string) {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	first, rest, _ := strings.Cut(text, "\n")
 	first = strings.TrimSpace(first)
-	if runes := []rune(first); len(runes) > maxSubject {
-		cut := string(runes[:maxSubject-1])
-		if i := strings.LastIndexByte(cut, ' '); i > maxSubject/2 {
-			cut = cut[:i]
-		}
-		return strings.TrimSpace(cut) + "…", text
+	if subject = cutSubject(first); subject != first {
+		return subject, text
 	}
 	return first, strings.TrimSpace(rest)
+}
+
+// cutSubject is a line cut to MaxSubject runes at a word, with "…" at the end,
+// or the line itself if it fits. A last space in the first half is no place to cut: the cut then
+// keeps more of the text, mid-word.
+func cutSubject(line string) string {
+	runes := []rune(line)
+	if len(runes) <= MaxSubject {
+		return line
+	}
+	cut := string(runes[:MaxSubject-1])
+	if i := strings.LastIndexByte(cut, ' '); i >= 0 && utf8.RuneCountInString(cut[:i]) > MaxSubject/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimSpace(cut) + "…"
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {

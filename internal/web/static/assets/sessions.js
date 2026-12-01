@@ -1,7 +1,7 @@
 // The Sessions view: a session's state, hiding and quiet sessions, settled sessions, rows and cards.
 
 import { icon } from "./icons.js";
-import { h, when, ago, plural } from "./dom.js";
+import { h, when, orderedAt, ago, plural } from "./dom.js";
 import {
   NAME, ui, devices, namesLearned, nameOf, fromName, toName, findSession, HIDDEN, isPerson, findPerson,
   personOnline,
@@ -10,7 +10,7 @@ import { AuthError, api } from "./api.js";
 import { deny } from "./sync.js";
 import { render, go } from "./render.js";
 import { pickSession } from "./sidebar.js";
-import { shownSessions, tagChips, tagButton, openTagMenu } from "./tags.js";
+import { shownSessions, tagChips, tagButton, openTagMenu, queueTagChange } from "./tags.js";
 import { conversations } from "./messages.js";
 import { avatar } from "./faces.js";
 import { startChat } from "./picker.js";
@@ -102,7 +102,8 @@ function quietSessions(d) {
 async function setHidden(s, on) {
   ui.notice = "";
   try {
-    await api("/api/tags", { method: "POST", body: JSON.stringify({ addr: s.addr, add: on ? [HIDDEN] : [], remove: on ? [] : [HIDDEN] }) });
+    // In the session's queue, behind a change made just before (#1378).
+    await queueTagChange(s.addr, () => api("/api/tags", { method: "POST", body: JSON.stringify({ addr: s.addr, add: on ? [HIDDEN] : [], remove: on ? [] : [HIDDEN] }) }));
     hideWanted.set(s.addr, on);
   } catch (e) {
     if (e instanceof AuthError) return deny(e.token);
@@ -298,14 +299,19 @@ function findSettled() {
   const seen = new Map();
   const note = (name, addr, m) => {
     if (!name || running.has(name) || (addr && runningAddrs.has(addr)) || name.includes("/") || isPerson(name)) return;
-    const r = seen.get(name) || { name, device: "", last: 0, lastMsg: null, peers: new Set() };
+    const r = seen.get(name) || { name, device: "", last: 0, lastOwn: 0, lastMsg: null, peers: new Set() };
     if (addr && addr.includes("/")) {
       r.device = addr.split("/")[0];
       r.addr = addr;
     }
-    const t = when(m.at) || 0;
-    if (t > r.last) {
+    // The time it shows is never later than it arrived, so a fast clock isn't a "Stopped" still to come
+    // (#1378). Messages that came together share that time; the sender's own then says which is
+    // later, and a tie after that goes to the one the conversation shows last, as they are kept here.
+    const t = orderedAt(m) || 0;
+    const own = when(m.at) || 0;
+    if (t > r.last || (t && t === r.last && own >= r.lastOwn)) {
       r.last = t;
+      r.lastOwn = own;
       r.lastMsg = m;
     }
     seen.set(name, r);

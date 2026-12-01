@@ -78,8 +78,8 @@ const (
 //	    (#205)
 //	12: the daemon's proof (#371): a ping that carries a nonce is answered with Proof, before any
 //	    token is checked, and the connection then takes one more request. A client sends nothing
-//	    else to a listener until it has proved itself, so a daemon of 11 or less is replaced where
-//	    the client may, and otherwise trusted only while it holds the clone's lock.
+//	    else to a listener until it has proved itself, so a daemon of 11 or less (0.2) is taken for
+//	    no daemon at all. 0.3 ended one by its process; that went in #1414.
 //	13: MessageView's Explained: a person's message says in full that they see only what the
 //	    agent sends the first time a session has one from them, and ends as an agent's after (#345)
 //	14: OpRotate, and a bus encrypted for a team key (#156): a daemon of 13 or less writes in the
@@ -117,9 +117,6 @@ const Protocol = 30
 // MaxPrompt is how much of a prompt a hook sends as Request.Prompt: a turn Murmur hands over
 // begins with its sender and subject, well within it.
 const MaxPrompt = 4096
-
-// ProofProtocol is the first protocol whose daemon proves itself (Proof).
-const ProofProtocol = 12
 
 // FromProtocol is the first protocol whose daemon follows a Pi move (Hello.From, #1145). An older
 // one registers the moved server as a new session.
@@ -639,11 +636,15 @@ type MessageView struct {
 }
 
 // FileView is one file a message carries, as the session it is for is told of it: Path is where
-// it is saved on this machine, "" if it isn't (it couldn't be fetched, or was kept its time).
+// it is saved on this machine, or will be while Fetching, "" if it isn't (it couldn't be fetched,
+// or was kept its time).
 type FileView struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 	Path string `json:"path,omitempty"`
+	// Fetching says the file is on its way to Path: Receive files was turned on after the message
+	// came without it (#1316).
+	Fetching bool `json:"fetching,omitempty"`
 }
 
 // Size is a file's size as people read one: 812 bytes, 14 KB, 2.3 MB.

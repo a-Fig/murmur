@@ -13,12 +13,13 @@ import { conversationsPage, chatScroll, restoreChatScroll, markOpenRead } from "
 import { fitComposers } from "./composer.js";
 import { viewerDialog } from "./files.js";
 import { setupDialog, pickerDialog } from "./picker.js";
-import { settingsPage } from "./settings.js";
+import { settingsPage, loadAllRepos } from "./settings.js";
 import { profilePage } from "./profile.js";
 import { loadUpdates } from "./updates.js";
 import { refreshTip } from "./tips.js";
+import { refreshPeek } from "./themepeek.js";
 
-export { announce, render, go, setView, starRow };
+export { announce, render, go, goSettings, setView, starRow };
 
 let content; // the scrolling pane, kept across renders so its scroll position is too
 
@@ -240,6 +241,7 @@ function render() {
   document.title = (unreadCount() ? "(" + unreadCount() + ") " : "") + NAME; // tellApp says the same
   tellApp();
   refreshTip();
+  refreshPeek();
   queueMicrotask(markOpenRead);
 }
 
@@ -387,10 +389,20 @@ function go(view) {
   else setView(view);
 }
 
+// Opens Settings on the tab that holds what was clicked, whichever was open before: "device" for
+// the account and availability, "all" for About. Where there is no All repos tab, This device has
+// About, and shows instead.
+function goSettings(tab) {
+  ui.settingsTab = tab;
+  ui.repoModeChoice = null; // as choosing another tab does
+  go("settings");
+}
+
 function setView(view) {
   ui.view = viewOf(view);
   if (ui.view === "settings") {
     loadSettings();
+    loadAllRepos();
     loadUpdates();
   }
   render();

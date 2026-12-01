@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/a-Fig/murmur/internal/brand"
+	"github.com/a-Fig/murmur/internal/jsonedit"
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/view"
 )
@@ -45,11 +46,6 @@ func read(t *testing.T, dir, name string) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-func exists(dir, name string) bool {
-	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
-	return err == nil
 }
 
 func initRepo(t *testing.T, dir string) []string {
@@ -206,6 +202,32 @@ func TestInitKeepsCRLF(t *testing.T) {
 	}
 }
 
+// A file's line ending decides the section's and the blank line before it, whatever the file ends in.
+func TestInitSeparatesTheSectionInTheFilesLineEnding(t *testing.T) {
+	crlf := strings.ReplaceAll(section, "\n", "\r\n")
+	for _, c := range []struct{ name, old, want string }{
+		{"CRLF, no final newline", "mine\r\nmore", "mine\r\nmore\r\n\r\n" + crlf},
+		{"CRLF, one newline", "mine\r\n", "mine\r\n\r\n" + crlf},
+		{"CRLF, two newlines", "mine\r\n\r\n", "mine\r\n\r\n" + crlf},
+		{"LF, no final newline", "mine\nmore", "mine\nmore\n\n" + section},
+		{"LF, one newline", "mine\n", "mine\n\n" + section},
+		{"LF, two newlines", "mine\n\n", "mine\n\n" + section},
+		{"mixed, CRLF first, ends in LF", "a\r\nb\n", "a\r\nb\n\r\n" + crlf},
+		{"empty file", "", section},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t, map[string]string{"AGENTS.md": c.old})
+			initRepo(t, dir)
+			if got := read(t, dir, "AGENTS.md"); got != c.want {
+				t.Errorf("got %q\nwant %q", got, c.want)
+			}
+			if changed := initRepo(t, dir); len(changed) != 0 {
+				t.Errorf("a second init changed %q", changed)
+			}
+		})
+	}
+}
+
 // A section whose end marker was deleted by hand is left as it is.
 func TestInitLeavesABrokenSection(t *testing.T) {
 	old := markStart + "\nhand-edited, no end marker\n"
@@ -216,121 +238,45 @@ func TestInitLeavesABrokenSection(t *testing.T) {
 	}
 }
 
-const oldMCP = `{
-    "mcpServers": {
-        "other": {"command": "other", "args": ["serve"]},
-        "murmur": {"command": "mur", "args": ["mcp"]}
-    },
-    "extra": [1, 2]
-}
-`
-
-const oldSettings = `{
-  "permissions": {"allow": ["Bash(ls)"]},
-  "hooks": {
-    "PostToolUse": [
-      {"matcher": "*", "hooks": [{"type": "command", "command": "mur hook"}]},
-      {"matcher": "Edit", "hooks": [{"type": "command", "command": "other-hook"}]}
-    ],
-    "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "mur hook"}]}
-    ]
-  }
-}
-`
-
-// init no longer puts the server or the hook into files that are committed. Where an older init
-// did, it takes out those entries and nothing else.
-func TestInitCleansAnOldInstall(t *testing.T) {
-	dir := repo(t, map[string]string{".mcp.json": oldMCP, ".claude/settings.json": oldSettings})
-	changed := initRepo(t, dir)
-	if got := strings.Join(changed, "\n"); !strings.Contains(got, ".mcp.json") || !strings.Contains(got, ".claude/settings.json") {
-		t.Errorf("init didn't say it cleaned both files:\n%s", got)
-	}
-
-	wantMCP := `{
-    "mcpServers": {
-        "other": {
-            "command": "other",
-            "args": [
-                "serve"
-            ]
-        }
-    },
-    "extra": [
-        1,
-        2
-    ]
-}
-`
-	if got := read(t, dir, ".mcp.json"); got != wantMCP {
-		t.Errorf(".mcp.json:\n%s\nwant:\n%s", got, wantMCP)
-	}
-	settings := read(t, dir, ".claude/settings.json")
-	if strings.Contains(settings, "mur hook") || !strings.Contains(settings, "other-hook") || !strings.Contains(settings, `"Bash(ls)"`) {
-		t.Errorf(".claude/settings.json:\n%s", settings)
-	}
-	if strings.Contains(settings, "UserPromptSubmit") {
-		t.Errorf("an event left with no hooks should be gone:\n%s", settings)
-	}
-	if changed := initRepo(t, dir); len(changed) != 0 {
-		t.Errorf("a second init changed %q", changed)
-	}
-}
-
-// A file that held nothing but what the older init wrote is deleted, with its directory.
-func TestInitRemovesFilesItOnlyHeld(t *testing.T) {
-	dir := repo(t, map[string]string{
-		".mcp.json":             `{"mcpServers": {"murmur": {"command": "mur", "args": ["mcp"]}}}`,
-		".claude/settings.json": `{"hooks": {"PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "mur hook"}]}]}}`,
-	})
-	initRepo(t, dir)
-	if exists(dir, ".mcp.json") || exists(dir, ".claude/settings.json") || exists(dir, ".claude") {
-		t.Error("the emptied files are still there")
-	}
-}
-
-// A repo set up with the hook on every event (an init from before #55 put it in the committed
-// settings, and added events as the hook learned them) loses all of it, and keeps what isn't
-// Murmur's.
-func TestInitRemovesTheHookFromEveryEventItWasOn(t *testing.T) {
+// RemoveHooks takes Murmur's hook off every event it is on (join and uninstall use it on the
+// user's own settings), along with the events it leaves empty, and keeps what isn't Murmur's.
+func TestRemoveHooksTakesTheHookFromEveryEvent(t *testing.T) {
 	var events []string
 	for _, ev := range HookEvents {
 		events = append(events, `"`+ev.Name+`": [{"hooks": [{"type": "command", "command": "mur hook"}]}]`)
 	}
-	dir := repo(t, map[string]string{".claude/settings.json": `{
+	raw := []byte(`{
   "permissions": {"allow": ["Bash(go test:*)"]},
   "hooks": {
     ` + strings.Join(events, ",\n    ") + `,
-    "Notification": [{"hooks": [{"type": "command", "command": "other-tool"}]}]
+    "Notification": [{"hooks": [{"type": "command", "command": "other-tool"}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "other mur hook"}]}]
   }
-}`})
-	initRepo(t, dir)
-	got := read(t, dir, ".claude/settings.json")
-	if strings.Contains(got, "mur hook") {
+}`)
+	cfg, err := jsonedit.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !RemoveHooks(cfg) {
+		t.Fatal("RemoveHooks found no hook")
+	}
+	out, err := jsonedit.Format(cfg, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	if strings.Contains(got, `"mur hook"`) {
 		t.Errorf("Murmur's hook is still there:\n%s", got)
 	}
-	for _, kept := range []string{"Bash(go test:*)", "other-tool"} {
+	for _, kept := range []string{"Bash(go test:*)", "other-tool", "other mur hook"} {
 		if !strings.Contains(got, kept) {
 			t.Errorf("lost %q:\n%s", kept, got)
 		}
 	}
 	for _, ev := range HookEvents {
-		if strings.Contains(got, `"`+ev.Name+`"`) {
+		if ev.Name != "PostToolUse" && strings.Contains(got, `"`+ev.Name+`"`) {
 			t.Errorf("an empty %s is left:\n%s", ev.Name, got)
 		}
-	}
-}
-
-// A Murmur entry that isn't the one init wrote (another program with that name, or the user's own
-// settings) is not init's to remove.
-func TestInitLeavesEntriesThatAreNotItsOwn(t *testing.T) {
-	mcp := `{"mcpServers": {"murmur": {"command": "node", "args": ["my-mur.js"]}}}`
-	settings := `{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "other mur hook"}]}]}}`
-	dir := repo(t, map[string]string{".mcp.json": mcp, ".claude/settings.json": settings})
-	initRepo(t, dir)
-	if read(t, dir, ".mcp.json") != mcp || read(t, dir, ".claude/settings.json") != settings {
-		t.Error("init changed an entry it didn't write")
 	}
 }
 

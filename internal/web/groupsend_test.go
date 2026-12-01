@@ -1,62 +1,6 @@
 package web
 
-import (
-	"io/fs"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
-
-// pageSource returns the page's scripts, every module under assets, as one text. No two modules
-// declare the same top-level name, so a declaration is found in whichever one holds it.
-func pageSource(t *testing.T) string {
-	t.Helper()
-	files, err := fs.Glob(static, "static/assets/*.js")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no page scripts: %v", err)
-	}
-	var all []string
-	for _, f := range files {
-		b, err := static.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all = append(all, strings.ReplaceAll(string(b), "\r\n", "\n"))
-	}
-	return strings.Join(all, "\n")
-}
-
-// pageFunctions returns the source of these top-level declarations in the page's scripts: each
-// starts a line ("function x(", "async function x(", "class x ", "const x =") and a function or
-// class ends at the first line that is only "}".
-func pageFunctions(t *testing.T, names ...string) string {
-	t.Helper()
-	src := pageSource(t)
-	var out []string
-	for _, n := range names {
-		found := false
-		for _, lead := range []string{"function " + n + "(", "async function " + n + "(", "class " + n + " ", "const " + n + " ="} {
-			i := strings.Index(src, "\n"+lead)
-			if i < 0 {
-				continue
-			}
-			rest := src[i+1:]
-			end := strings.Index(rest, "\n")
-			if !strings.HasPrefix(lead, "const ") || strings.HasSuffix(rest[:end], "{") {
-				end = strings.Index(rest, "\n}\n") + 2
-			}
-			out = append(out, rest[:end])
-			found = true
-			break
-		}
-		if !found {
-			t.Fatalf("the page has no top-level %s", n)
-		}
-	}
-	return strings.Join(out, "\n")
-}
+import "testing"
 
 // The harness runs the page's own tag and send code with a stand-in fetch: /api/tags fails for
 // the sessions in failing, with the daemon's error, and /api/send records what it was asked.
@@ -174,28 +118,9 @@ async function run(name, sessions, failing, then) {
 // forgotten once the member is in the group, by anyone's hand, or stops running: out of the group
 // later, it is out for another reason, and the page doesn't give the old one (#538).
 func TestGroupSendSaysWhoWasntAdded(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(src, pageFunctions(t, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
+	wantLines(t, runPage(t, groupSendHarness, "AuthError", "api", "pageHidden", "inApp", "HIDDEN", "OWN_MEANING", "sortsBy", "tagWanted", "TAG_WAIT_MS", "tagsOf",
 		"hasTag", "inGroup", "isGroupTag", "sessionByAddr", "tagQueues", "groupJoins", "groupMisses", "queueTagChange", "tagSessions", "forgetJoins",
-		"deliver", "namesOf"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, groupSendHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+		"deliver", "namesOf"), []string{
 		"all join: sent |  | group:x has 1 other member(s) right now. | /api/tags laptop/a, /api/tags laptop/b, /api/send group:x, /api/send group:x hello2, announce Sent., announce Sent.",
 		"one fails: sent |  | warn Couldn't add a to group:x, so they didn't get this: a session has at most 12 tags | /api/tags laptop/a, /api/tags laptop/b, /api/send group:x, announce Sent, but not to a.",
 		"one fails, added by hand: sent |  | group:x has 1 other member(s) right now. | /api/tags laptop/a, /api/send group:x hello2, announce Sent.",
@@ -210,13 +135,5 @@ func TestGroupSendSaysWhoWasntAdded(t *testing.T) {
 		"all fail, tried again: sent |  | group:x has 1 other member(s) right now. | /api/tags laptop/a, /api/tags laptop/b, /api/send group:x, announce Sent.",
 		"one fails, two at once: sent |  | warn Couldn't add a to group:x, so they didn't get this: a session has at most 12 tags | /api/tags laptop/a, /api/tags laptop/b, /api/send group:x, /api/send group:x hello2, announce Sent, but not to a., announce Sent, but not to a.",
 		"all fail, started again: sent |  | group:x has 1 other member(s) right now. | /api/tags laptop/a, /api/tags laptop/b, /api/send group:x, announce Sent.",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("the harness printed\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("line %d:\n got %s\nwant %s", i, got[i], want[i])
-		}
-	}
+	})
 }

@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -459,6 +458,9 @@ type Daemon struct {
 	// savesHeld puts off saveLocked while a page of a log is applied, under mu throughout, so the
 	// page saves state.json once and not once for each tags event in it (see applyPageLocked).
 	savesHeld bool
+	// keptState is where the start kept a copy of a state.json that doesn't decode, before the
+	// identity could rewrite it (keepDamagedState), so loadState keeps no second one.
+	keptState string
 
 	mu         sync.Mutex
 	sessions   map[string]*session
@@ -919,7 +921,7 @@ type peer struct {
 
 // readFiles is what a device's presence said of files (#859).
 type readFiles struct {
-	files, off, personOff bool // bus.Presence's Files, FilesOff and PersonFilesOff
+	off, personOff bool // bus.Presence's FilesOff and PersonFilesOff
 }
 
 // fetchFail is a ref whose fetch failed: at which listed SHA, and when. It is fetched again on
@@ -969,6 +971,10 @@ type inMsg struct {
 	// Released is when do-not-disturb came off the session, for a message queued through it:
 	// how old it is, for whether it may still go in as a turn, counts from then (see pushable).
 	Released time.Time `json:"released,omitzero"`
+	// FilesDone says the message's files aren't fetched for it again (fetchKeptLocked): it was
+	// queued with Receive files letting them in, or a fetch of them has ended. Saved, so that a
+	// fetch that failed, or files deleted to stay under FilesHeld, isn't repeated at every start.
+	FilesDone bool `json:"filesDone,omitempty"`
 }
 
 // state is what survives a restart, in state.json.
@@ -1098,8 +1104,7 @@ type state struct {
 	// yet, whose key was its Claude session's (noteNamedInT3Locked, #643). Such a session has an ID
 	// made from its Claude session, as the command line's is, so the registry's address for a name
 	// can't say which of the two the name was given to: this does (shareNameLocked, Sol's reviews).
-	// A daemon from before #643 kept no such record, and none of its names is in it. It only grows,
-	// as Used does.
+	// It only grows, as Used does.
 	NamedInT3 map[string]bool `json:"namedInT3,omitempty"`
 	// Later is, by session ID, the name keys the session shares with another MCP server of its
 	// client process that had them first (uniqueKeyLocked, #38). Kept as long as ThreadLeft is,
@@ -1114,11 +1119,6 @@ type state struct {
 	// NamesRecheck says a presence showed a name never seen here, and the registry is to be read
 	// again from its start, to see whether it lost that name (see notePresenceNameLocked).
 	NamesRecheck bool `json:"namesRecheck,omitempty"`
-	// NamesPeople says the registry was read from its start by a daemon that keeps people's claims
-	// (#268). One from before read their claims and passed over them, so reading on from its
-	// NamesGood would leave them unread for good: without this, the next read starts from the
-	// beginning. NamesGood stays as it was, as it also shows whether the registry was rewritten.
-	NamesPeople bool `json:"namesPeople,omitempty"`
 	// NamePool is the names the registry has set aside for this device that no session has taken
 	// yet, oldest first. NameBinds is each name a session took from the pool whose assignment to it
 	// isn't in the registry yet, with the session's ID. Reserved is each name the registry has set
@@ -1295,6 +1295,11 @@ func Run(ctx context.Context, opt Options) error {
 		if err := clones.Add(d.opt.Clones, clones.Clone{GitDir: d.opt.GitDir, Name: d.repoName, Slug: d.repoSlug}); err != nil {
 			d.log.Printf("this clone isn't on the record of this machine's clones, so other clones' pages can't switch to it: %v", err)
 		}
+		// The settings for all repos are taken before the page is served: one taken only once the
+		// first sync ends (allReposLoop) would overwrite a choice made on this repo's own tab before.
+		if err := d.takeAllRepos(); err != nil {
+			d.log.Printf("taking the settings for all repos: %v", err)
+		}
 	}
 	if pageLn != nil {
 		d.servePage(ctx, pageLn) // first, so a page key asked for at once finds the page
@@ -1421,6 +1426,13 @@ func Run(ctx context.Context, opt Options) error {
 			defer d.bg.Done()
 			d.threadLoop(ctx)
 		}()
+		if opt.Clones != "" {
+			d.bg.Add(1)
+			go func() {
+				defer d.bg.Done()
+				d.allReposLoop(ctx)
+			}()
+		}
 		if opt.Idle > 0 {
 			go d.idleLoop(ctx)
 		}
@@ -1518,6 +1530,17 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
 		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
+	// A damaged state.json is kept before the identity can rewrite it (#1380).
+	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if kept != "" {
+		// Said here, as the identity may mend the file (dropOldNames takes out the field that was
+		// wrong), and loadState then reads it whole and says nothing.
+		d.log.Printf("state.json doesn't decode (%v); the file as it was is kept as %s", why, kept)
+	}
+	d.keptState = kept
 	device, signKey, boxKey, err := loadIdentity(dir, opt.Log, sealedLocally(ctx, gitx.Git{Dir: opt.GitDir}))
 	if err != nil {
 		return nil, err
@@ -1544,6 +1567,9 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.repoFiles = &fileSwitch{}
 	d.refreshRepoFilesLocked()
 	d.loadSettings()
+	// With the switches read: refreshRepoFilesLocked, before them, refused every message. A daemon
+	// from before #1316 left one that came while Receive files was off without its files for good.
+	d.fetchKeptLocked()
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
 	wall := now.Round(0)
@@ -1850,7 +1876,19 @@ func (d *Daemon) loadState() error {
 		return err
 	}
 	if err := json.Unmarshal(b, &d.st); err != nil {
-		d.log.Printf("state.json unreadable, starting fresh: %v", err)
+		if len(b) == 0 {
+			d.log.Printf("state.json is empty, starting fresh: %v", err)
+		} else {
+			// Kept before anything here saves over it, so a person can look at what was in it: by
+			// the start, before the identity could rewrite it (keepDamagedState), else here.
+			if kept := d.keptState; kept != "" {
+				d.log.Printf("state.json unreadable, starting fresh; its copy is the one kept above, %s: %v", kept, err)
+			} else if kept, kerr := keepBadState(d.statePath(), b, time.Now()); kerr != nil {
+				return badStateError(d.statePath(), err, kerr)
+			} else {
+				d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
+			}
+		}
 		d.st = state{}
 	}
 	if d.st.TeamPolicyV < teamPolicyVersion {
@@ -1939,15 +1977,6 @@ func (d *Daemon) loadState() error {
 	if d.st.GrantMark == nil {
 		d.st.GrantMark = map[string]time.Time{}
 	}
-	// V1's daemons also put notes about claims in inboxes, as from Murmur itself, which no address
-	// on the bus can be. This one writes none, and would show one as a teammate's message.
-	for sess, box := range d.st.Inbox {
-		if box = slices.DeleteFunc(box, func(m *inMsg) bool { return m.Event.From == brand.Name }); len(box) == 0 {
-			delete(d.st.Inbox, sess)
-		} else {
-			d.st.Inbox[sess] = box
-		}
-	}
 	return nil
 }
 
@@ -1973,7 +2002,7 @@ func writeJSON(path string, v any) error {
 	// Windows a temporary file left by a crash from before .git\murmur was protected would carry
 	// an open one onto daemon.json (see proc.Protect).
 	os.Remove(tmp)
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

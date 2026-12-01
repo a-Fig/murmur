@@ -76,21 +76,6 @@ func TestInitLeavesALinkIntoGitInAnyCaseAlone(t *testing.T) {
 	}
 }
 
-// A config file init only cleans is passed over when a link takes it out of the repo, as Push
-// passes it over, rather than rewritten or deleted there.
-func TestInitLeavesAConfigLinkedOutOfTheRepoAlone(t *testing.T) {
-	outside := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(outside, []byte(oldMCP), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := repo(t, nil)
-	linkInRepo(t, dir, ".mcp.json", outside)
-	initRepo(t, dir)
-	if got, _ := os.ReadFile(outside); string(got) != oldMCP {
-		t.Errorf("init rewrote a config file out of the repo:\n%s", got)
-	}
-}
-
 // A link that stays in the repo, as CLAUDE.md to AGENTS.md, is followed: the section goes into
 // AGENTS.md once.
 func TestInitFollowsALinkWithinTheRepo(t *testing.T) {

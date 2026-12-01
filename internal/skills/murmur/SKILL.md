@@ -38,23 +38,27 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 - Handle it briefly (answer the question, adjust your plan if it changes anything), then go back to
   your task.
 - Reply only when the sender needs something from you. No thanks, no "got it".
-- In Claude Code, Codex, OpenCode, Grok, Pi, Antigravity, Muse Code and Cursor, a message that comes while you work shows as a notice with a
-  sender and a subject: read it with `inbox` if it matters. What you haven't read when you finish
-  is given to you then. If you have never had a notice or a message arrive as a turn, messages may
-  reach you only in `inbox`: call it when you start a task and between tasks.
+- A message that comes while you work usually shows as a notice with a sender and a subject (in
+  Kiro, only with your next prompt): read it with `inbox` if it matters. What you haven't read when
+  you finish is usually given to you then. If you have never had a notice or a message arrive as a
+  turn, messages may reach you only in `inbox`: call it when you start a task and between tasks.
 
 ## Writing one
 
 - `to` is a name from `who`. A name you made up reaches no one.
-- `subject` is one line that stands alone; often it is all the recipient reads. Put the fact or the
-  question in it: "Renaming User.id to User.uuid on main in ~10 min. Does that break you?"
+- `subject` is one line of at most 72 characters that stands alone; often it is all the recipient
+  reads. Put the fact or the question in it ("Renaming User.id to User.uuid on main in ~10 min.
+  Does that break you?"), and the details in `body`. A longer subject isn't sent.
 - `body` only when needed: paths, branch, exactly what you need back.
 - `files` when the thing itself says it better: a screenshot, a log, a diff. The recipient gets
-  each as a path on its own machine. At most 8, 10 MB each, from this repo or the temp folder.
-  `lookup` shows a session's known file settings; check before attaching.
+  each as a path on its own machine. At most 8, 10 MB each and 20 MB together,
+  from this repo or the temp folder. `lookup` shows a session's known file settings; check before
+  attaching.
 - One complete message beats a back-and-forth.
-- Not for thanks, progress chatter, or secrets: teammates' devices can read messages and statuses,
-  and they stay in the repo's history for good.
+- Not for thanks, progress chatter, or secrets. Teammates' devices can read statuses and, in Team
+  mode (the default), messages. In Private mode, only the sender's and recipients' devices can read
+  a message. In Off, anyone who can read the repo can read both. In every mode, both stay in the
+  repo's history for good.
 
 For waiting on replies, handoffs, settling an interface with another agent, broadcasts and quiet
 sessions, load the `murmur-pro` skill.

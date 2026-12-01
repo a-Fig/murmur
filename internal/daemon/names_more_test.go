@@ -147,8 +147,10 @@ func noNameTwice(t *testing.T, reg registry) {
 
 // Three devices all pick the same name at once, and their sources keep offering it after they
 // lose: exactly one gets it, the others get names of their own, and the registry assigns no name
-// twice. A loser that didn't take in what it fetched before trying again would take it a second
-// time, on top of the winner's commit.
+// twice. The leased push of one lands, the others are refused, read what they missed and pick
+// again. A loser that didn't take in what it fetched before trying again would take it a second
+// time, on top of the winner's commit; one that rewrote the registry on a refusal would give it a
+// second root.
 func TestThreeDevicesRaceForOneName(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -156,7 +158,7 @@ func TestThreeDevicesRaceForOneName(t *testing.T) {
 	g := newGate(3)
 	var devs []*device
 	for i := range 3 {
-		src := &countedReader{r: offering(seededNames(uint64(100+i)), x, x, x), gate: g}
+		src := &gatedReader{r: offering(seededNames(uint64(100+i)), x, x, x), gate: g}
 		devs = append(devs, newDeviceWith(t, remote, func(d *device) { d.names = src }))
 	}
 	var addrs, got []string
@@ -185,6 +187,9 @@ func TestThreeDevicesRaceForOneName(t *testing.T) {
 	if strings.Join(assigned, ",") != strings.Join(want, ",") {
 		t.Fatalf("the registry assigns %q, want %q", assigned, want)
 	}
+	if reg.roots != 1 {
+		t.Fatalf("the registry has %d roots; a refused push should not rewrite it", reg.roots)
+	}
 	eventually(t, "every device to show every name", func() bool {
 		for _, d := range devs {
 			for i, addr := range addrs {
@@ -199,7 +204,8 @@ func TestThreeDevicesRaceForOneName(t *testing.T) {
 
 // A session keeps its name however it comes back: its MCP server reconnecting inside the grace,
 // the session stopped and started again, under another ID with the same client session, and
-// across a daemon restart. None of it takes a second name from the registry.
+// across a daemon restart, which needs no registry to remember it: the daemon starts again where
+// it can't reach the remote. None of it takes a second name from the registry.
 func TestNameFollowsTheKeyThroughEveryReturn(t *testing.T) {
 	// Not parallel: the reconnect inside the 2-second grace has to come before the grace ends,
 	// and other tests' load could make it late.
@@ -240,13 +246,16 @@ func TestNameFollowsTheKeyThroughEveryReturn(t *testing.T) {
 		t.Fatalf("back under another ID as %q, was %q", got, name)
 	}
 
-	// The daemon restarts; the name is there from the hello on, not pending.
+	// The daemon restarts and can't reach the remote; the name is there from the hello on, not
+	// pending.
 	conn.Close()
+	a.offline(remote, true)
 	a.restart()
 	a.session("aaaaab", key)
 	if r := a.do(proto.Request{Op: proto.OpWho, Session: "aaaaab"}); r.Name != name || r.NamePending {
 		t.Fatalf("after a daemon restart who answers %q, pending %v; was %q", r.Name, r.NamePending, name)
 	}
+	a.offline(remote, false)
 	eventually(t, "b to show the name at the new address", func() bool { return b.nameOf(other) == name })
 	if reg := readRegistry(t, remote); len(reg.assigned()) != 1 {
 		t.Fatalf("the registry has %d assignments for one key:\n%s", len(reg.assigned()), reg.text)
@@ -433,8 +442,9 @@ func TestRepairSurvivesACommitBeforeIt(t *testing.T) {
 	}
 }
 
-// What isn't a Murmur registry at the tip, a blob or an unrelated commit, frees no name, including
-// one seen only in another device's presence: the next write is a root commit holding every name,
+// A name seen in another device's presence is in use, whether or not the registry shows it: a
+// session here doesn't take it. What isn't a Murmur registry at the tip, a blob or an unrelated
+// commit, frees no name, including that one: the next write is a root commit holding every name,
 // and a daemon that joins once that presence is gone learns them from it.
 func TestGarbageRegistryTip(t *testing.T) {
 	t.Parallel()
@@ -458,10 +468,15 @@ func TestGarbageRegistryTip(t *testing.T) {
 			pushMessage(t, remote, "refs/murmur/presence/peer-0001", "peer-0001: 1 sessions\n\n"+
 				`{"v":1,"device":"peer-0001","host":"peer","at":"`+at+`","sessions":[`+
 				`{"id":"x","name":"`+p.name+`","agent":"test","started":"`+at+`"}]}`+"\n")
-			a := newDeviceWith(t, remote, func(d *device) { d.names, d.stale = seededNames(51), time.Minute })
-			eventually(t, "the peer's name on a", func() bool { return a.nameOf("peer-0001/x") == p.name })
+			a := newDeviceWith(t, remote, func(d *device) {
+				d.names, d.stale = offering(seededNames(51), p), time.Minute // would pick the peer's first
+			})
 			alice, _ := a.session("aaaaaa", "claude-alice")
 			n1 := a.named(alice)
+			if n1 == p.name {
+				t.Fatalf("a took %s, which is in a peer's presence", n1)
+			}
+			eventually(t, "the peer's name on a", func() bool { return a.nameOf("peer-0001/x") == p.name })
 
 			garbage[kind](t, remote)
 			eventually(t, "a root snapshot of every name", func() bool { return tipIsSnapshot(t, remote, n1, p.name) })
@@ -600,9 +615,9 @@ func TestNameOnlyInPresenceIsWrittenBack(t *testing.T) {
 	}
 }
 
-// Without the remote a session works, its name pending, and it gets one soon after the remote is
-// back, with no hello to prompt it: not only when a retry delay that grew while the remote was out
-// of reach runs out.
+// Without the remote a session works, addressed as device/session, its name pending, and it gets
+// one soon after the remote is back, with no hello to prompt it: not only when a retry delay that
+// grew while the remote was out of reach runs out. The name is then in the registry.
 func TestPendingNameLandsSoonAfterTheRemoteIsBack(t *testing.T) {
 	// Not parallel: it times how soon the name lands, which other tests' load would stretch.
 	remote := newRemote(t)
@@ -612,8 +627,9 @@ func TestPendingNameLandsSoonAfterTheRemoteIsBack(t *testing.T) {
 	a.offline(remote, true)
 	alice, _ := a.session("aaaaaa", "claude-alice")
 	r := a.do(proto.Request{Op: proto.OpWho, Session: "aaaaaa"})
-	if r.Name != "" || !r.NamePending || r.Self != alice || !strings.Contains(view.Who(r), "name pending") {
-		t.Fatalf("who while offline: name %q, pending %v, self %q:\n%s", r.Name, r.NamePending, r.Self, view.Who(r))
+	if text := view.Who(r); r.Name != "" || !r.NamePending || r.Self != alice || !strings.Contains(text, "name pending") ||
+		!strings.Contains(text, alice) {
+		t.Fatalf("who while offline: name %q, pending %v, self %q:\n%s", r.Name, r.NamePending, r.Self, text)
 	}
 	if r := a.do(proto.Request{Op: proto.OpStatus, Session: "aaaaaa", Doing: "nameless"}); r.Error != "" {
 		t.Fatalf("status while offline: %s", r.Error)
@@ -629,12 +645,20 @@ func TestPendingNameLandsSoonAfterTheRemoteIsBack(t *testing.T) {
 	if took := time.Since(back); took > 6*time.Second {
 		t.Fatalf("the name landed %s after the remote was back", took.Round(100*time.Millisecond))
 	}
+	if text := view.Who(a.do(proto.Request{Op: proto.OpWho, Session: "aaaaaa"})); strings.Contains(text, "pending") ||
+		!strings.Contains(text, "You are "+name+" ("+alice+")") {
+		t.Fatalf("who once named:\n%s", text)
+	}
 	eventually(t, "b to show alice's name", func() bool { return b.nameOf(alice) == name })
+	eventually(t, "the registry", func() bool { return readRegistry(t, remote).holdsNames(name) })
 }
 
-// send by name reaches the named session and no other, on another device, on this one, and after
-// the session came back under another ID. Every other form of address still works, an unknown name
-// is an error that names it, and on the bus a message is only ever addressed.
+// send takes a name, and reaches the named session and no other, on another device, on this one,
+// and after the session came back under another ID. The message is addressed to the session's
+// device/session on the bus, so a daemon that doesn't know names queues it all the same; and the
+// recipient sees who sent it by name, and replies by name. Every other form of address still
+// works, a name nobody has is an error that says so, and on the bus a message is only ever
+// addressed.
 func TestSendByNameAcrossDevices(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -646,10 +670,13 @@ func TestSendByNameAcrossDevices(t *testing.T) {
 	bob, _ := b.session("bbbbbb", "claude-bob")
 	cleo, cleoConn := c.session("cccccc", "claude-cleo")
 	carl, _ := c.session("cccccd", "claude-carl")
-	_, annaN, bobN, cleoN, carlN := a.named(alice), a.named(anna), b.named(bob), c.named(cleo), c.named(carl)
+	aliceN, annaN, bobN, cleoN, carlN := a.named(alice), a.named(anna), b.named(bob), c.named(cleo), c.named(carl)
 	a.nameIs(bob, bobN)
 	a.nameIs(cleo, cleoN)
 	a.nameIs(carl, carlN)
+	// c names alice's agent in its notice, which is in a's encrypted presence: c reads it once it
+	// holds the team key, and a name alone, which the registry gives in the clear, comes sooner.
+	eventually(t, "c to read alice's presence", func() bool { return c.seesSession(alice) })
 
 	send := func(to, subject string) proto.Response {
 		t.Helper()
@@ -659,14 +686,32 @@ func TestSendByNameAcrossDevices(t *testing.T) {
 		}
 		return r
 	}
-	if r := send(cleoN, "to cleo"); r.Messages[0].To != cleo {
-		t.Fatalf("sent to %s, want %s", r.Messages[0].To, cleo)
+	r := a.do(proto.Request{Op: proto.OpSend, Session: "aaaaa1", To: cleoN, Subject: "to cleo", Body: "the body"})
+	if r.Error != "" || r.Note != "" || len(r.Messages) != 1 || r.Messages[0].To != cleo || r.Messages[0].ToName != cleoN {
+		t.Fatalf("send to %s: %+v", cleoN, r)
+	}
+	if text := view.Sent(r); !strings.Contains(text, cleoN+" ("+cleo+")") {
+		t.Fatalf("sent view: %q", text)
 	}
 	if r := send(annaN, "to anna"); r.Messages[0].To != anna {
 		t.Fatalf("sent to %s, want %s", r.Messages[0].To, anna)
 	}
-	if got := inboxOf(c, "cccccc"); len(got) != 1 || got[0] != "to cleo" {
-		t.Fatalf("cleo's inbox: %q", got)
+
+	var notices []proto.MessageView
+	eventually(t, "cleo's notice", func() bool {
+		notices = c.do(proto.Request{Op: proto.OpNotices, ClaudeSession: "claude-cleo"}).Messages
+		return len(notices) > 0
+	})
+	if n := notices[0]; n.From != alice || n.FromName != aliceN || n.To != cleo || n.Subject != "to cleo" {
+		t.Fatalf("notice: %+v", n)
+	}
+	if text := view.Notices(notices, 0); !strings.Contains(text, "[Murmur] "+aliceN+" ("+alice+", test)") {
+		t.Fatalf("notice text: %q", text)
+	}
+	inbox := c.do(proto.Request{Op: proto.OpInbox, Session: "cccccc"})
+	if text := view.Inbox(inbox); len(inbox.Messages) != 1 || inbox.Messages[0].Subject != "to cleo" || inbox.Messages[0].Body != "the body" ||
+		!strings.Contains(text, "message from "+aliceN+" ("+alice+")") || !strings.Contains(text, "(Reply to "+aliceN+".)") {
+		t.Fatalf("cleo's inbox:\n%s", text)
 	}
 	if got := inboxOf(a, "aaaaa2"); len(got) != 1 || got[0] != "to anna" {
 		t.Fatalf("anna's inbox: %q", got)
@@ -680,20 +725,47 @@ func TestSendByNameAcrossDevices(t *testing.T) {
 		}
 	}
 
+	// The reply goes back by name, and who marks the caller.
+	c.nameIs(alice, aliceN)
+	if r := c.do(proto.Request{Op: proto.OpSend, Session: "cccccc", To: aliceN, Subject: "reply"}); r.Error != "" || r.Messages[0].To != alice {
+		t.Fatalf("reply: %+v", r)
+	}
+	if got := inboxOf(a, "aaaaa1"); len(got) != 1 || got[0] != "reply" {
+		t.Fatalf("alice's inbox: %q", got)
+	}
+	who := view.Who(c.do(proto.Request{Op: proto.OpWho, Session: "cccccc"}))
+	for _, line := range strings.Split(who, "\n") {
+		if strings.HasPrefix(line, "  ") && strings.Contains(line, cleo) != strings.Contains(line, "(you)") {
+			t.Fatalf("who marks (you) on the wrong line %q:\n%s", line, who)
+		}
+	}
+	if !strings.Contains(who, "You are "+cleoN+" ("+cleo+").") || !strings.Contains(who, aliceN+"  "+alice) {
+		t.Fatalf("who:\n%s", who)
+	}
+
 	unknown := nthName(t, 777, 1)
 	if r := a.do(proto.Request{Op: proto.OpSend, Session: "aaaaa1", To: unknown, Subject: "x"}); !strings.Contains(r.Error, unknown) ||
 		!strings.Contains(r.Error, "no session is named") {
 		t.Fatalf("send to an unknown name: %+v", r)
 	}
+	for _, bad := range []string{"quiet", "Quiet Otter", "quiet-otter-extra"} {
+		if r := a.do(proto.Request{Op: proto.OpSend, Session: "aaaaa1", To: bad, Subject: "x"}); r.Error == "" && !strings.Contains(r.Note, "presence") {
+			t.Fatalf("send to %q: %+v", bad, r)
+		}
+	}
 
 	send(bob, "address")
 	send(c.self(), "device")
 	send("*", "everyone")
+	send(c.self()+"/cli", "cli")
 	if got := inboxWant(b, "bbbbbb", 2); strings.Join(sorted(got), ",") != "address,everyone" {
 		t.Fatalf("bob's inbox: %q", got)
 	}
 	if got := inboxWant(c, "cccccd", 2); strings.Join(sorted(got), ",") != "device,everyone" {
 		t.Fatalf("carl's inbox: %q", got)
+	}
+	if got := inboxWant(c, "", 3); strings.Join(sorted(got), ",") != "cli,device,everyone" {
+		t.Fatalf("c's CLI inbox: %q", got)
 	}
 
 	// Cleo stops and comes back under another ID; her name follows her there, and so does what she
@@ -713,14 +785,19 @@ func TestSendByNameAcrossDevices(t *testing.T) {
 	}
 
 	// On the bus, every message is addressed: To is never a name.
-	for _, line := range strings.Split(busText(t, remote, a), "\n") {
+	messages := 0
+	for _, line := range strings.Split(openedLog(t, remote, a), "\n") {
 		var e bus.Event
 		if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &e) != nil || e.Type != bus.Message {
 			continue
 		}
+		messages++
 		if names.Valid(e.To) || !bus.ValidTo(e.To) {
 			t.Fatalf("a message on the bus is to %q", e.To)
 		}
+	}
+	if messages == 0 {
+		t.Fatal("no message on a's log on the bus, so the check above proved nothing")
 	}
 }
 
@@ -802,10 +879,8 @@ func TestNameMovesToTheLiveSessionInTheGrace(t *testing.T) {
 	}
 }
 
-// A registry rewound while its daemon was stopped is repaired when it starts, even when that is the
-// first start since the daemon kept people's claims (#268), which reads the registry again from its
-// start: that read mustn't hide the damage.
-func TestAnUpgradedDaemonStillRepairsARewoundRegistry(t *testing.T) {
+// A registry rewound while its daemon was stopped is repaired when it starts.
+func TestARegistryRewoundWhileStoppedIsRepaired(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
 	a := newDeviceWith(t, remote, func(d *device) { d.names, d.grace = seededNames(53), 300*time.Millisecond })
@@ -820,7 +895,6 @@ func TestAnUpgradedDaemonStillRepairsARewoundRegistry(t *testing.T) {
 		t.Fatalf("the registry has %d commits, want 3", len(shas))
 	}
 	git(t, work, "push", "-q", "--force", remote, shas[0]+":refs/murmur/names")
-	setState(t, a, "namesPeople", false) // as a daemon from before left it
 	a.start()
 	eventually(t, "a root snapshot of every name", func() bool { return tipIsSnapshot(t, remote, taken...) })
 }

@@ -2,14 +2,14 @@
 // and editing a message that failed.
 
 import { icon } from "./icons.js";
-import { h, when, plural, root } from "./dom.js";
+import { h, when, plural, root, committing } from "./dom.js";
 import {
   NAME, NARROW, ui, fromName, findSession, sessionCount, me, myName, primaryOffer, isPerson,
   findPerson, personOnline,
 } from "./state.js";
 import { AuthError, api } from "./api.js";
 import { deliver, queueSettings, saveSettings, deny, poll } from "./sync.js";
-import { render, go } from "./render.js";
+import { render, goSettings } from "./render.js";
 import { sessionState, statusDot } from "./sessions.js";
 import { groupMembers } from "./tags.js";
 import {
@@ -59,7 +59,7 @@ function composerFor(key, send, onchange) {
   };
   el.onkeydown = (e) => {
     // On a phone Enter is a new line, and the button sends.
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !NARROW.matches) {
+    if (e.key === "Enter" && !e.shiftKey && !committing(e) && !NARROW.matches) {
       e.preventDefault();
       send();
     }
@@ -117,7 +117,7 @@ function modeNote() {
   if (mode === "online") return null;
   return h(
     "button",
-    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => go("settings") },
+    { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => goSettings("device") },
     icon(mode === "invisible" ? "eyeOff" : "bellOff"),
     h("span", null, mode === "invisible" ? "Invisible: your agents here are off " + NAME : "Do not disturb: others' messages to your agents here wait"),
   );

@@ -13,10 +13,15 @@ attaches, pastes or drops files, and sees the ones a message carries ([below](#o
 Tyler, 2026-11-16 (#765): files have to be turned on, each way, in Settings, and can then be
 kept from the agents, so a person can send and see files on the page while their agents don't.
 Each device has, for each repo, a main switch each way, **Send files** and **Receive files**
-(`sendFiles`, `receiveFiles`), off until the person turns it on, for anyone who used files on a
-nightly too. Once one is on, a second under it, **Agents too**, says whether it is the agents'
-as well; it is, unless turned off (`agentsSendOff`, `agentsReceiveOff`). All are kept in
-`settings.json` with the page's other settings.
+(`sendFiles`, `receiveFiles`), off until the person turns it on, there or for every repo in
+**All repos** (#816, [page](page.md)). A repo joined later takes the choices there, Agents too
+included, so its files can be on from the start: the one exception to files starting off in a new
+repo (Tyler, 2026-11-28). Off at first goes for anyone who used files on a nightly too. Once one is on,
+a second under it, **Agents too**, says whether it is the agents' as well; it is, unless turned off
+(`agentsSendOff`, `agentsReceiveOff`).
+All are kept in `settings.json` with the page's other settings. If the daemon can't use that file,
+both main switches are off, and Agents too stays off until the person turns it on, even if it was
+on before.
 
 The mesh owner's **Allow files** policy defaults to On. Off stops file sends and downloads
 for the repo, including fetches already under way. Text still arrives. Older daemons may
@@ -41,7 +46,13 @@ own switches, which apply again if the mesh owner allows files.
   `send` says which recipients get the text alone. `who` doesn't show it, for the same reason as
   Send files (#859).
   What a session sends another on the same device is there already and fetched from nowhere, so it
-  is shown.
+  is shown. Turned on again, by a person or the mesh owner's policy, it fetches the files of the
+  messages still in an inbox that came without them (#1316), and so does a daemon starting with it
+  on. Until each is here, the session is told the path it will be saved at and that it is on its
+  way: it may not read the message again, as an inbox lets go of what it returns. New messages'
+  files are fetched before these. Each message's are fetched this way once, so a failed fetch, or
+  files deleted to stay under `FilesHeld`, isn't repeated at every start (`FilesDone`). A message
+  older than `FileKeep` is left alone, as its files are gone from the remote by then.
 - **`lookup` shows them, every time:** one `files:` line, so an agent can check its own name or
   another's before it tries (Tyler, 2026-11-17). For a session here it says whether it sends files
   and whether it takes them from other devices, from this device's switches, the person's own for a
@@ -49,11 +60,12 @@ own switches, which apply again if the mesh owner allows files.
   device sends them. It goes by the last presence read with its box open (`peerFilesLocked`),
   which stands while a newer one is fetched, waits to be read, doesn't open, or is refused as not
   the device's own. So a device that has files never flickers to unknown as it republishes, and a
-  switch turned shows a fetch late. A presence without `files` is `takes: unknown`, as is a device
-  with nothing read. Nothing says the device predates files: four reviews (Sol's, of #865) each
-  found a way an upgraded device, its new presence not yet read, would be taken for an old one,
-  and with daemons updating themselves within the hour ([updating](updating.md)) the claim was
-  worth little (Tyler, 2026-11-17).
+  switch turned shows a fetch late. A device with nothing read is `takes: unknown`. Nothing says
+  the device predates files: four reviews (Sol's, of #865) each found a way an upgraded device, its
+  new presence not yet read, would be taken for an old one, and with daemons updating themselves
+  within the hour ([updating](updating.md)) the claim was worth little (Tyler, 2026-11-17). Until
+  #1408 (2026-11-29) a presence without `files` was unknown too; now the flag isn't read, and a
+  daemon older than v0.5.0 would be shown as taking files.
 - **The path limit stays** as a second guard when sending is on ([What is checked](#what-is-checked)).
 
 ## How a file travels
@@ -301,9 +313,9 @@ Tyler's decision (2026-11-15): sent, not refused. A daemon from before files ign
 `files` and gives its sessions the text, with no sign there was more. Refusing would hold back the
 text for a gap the updater closes within an hour ([updating](updating.md)). A device's presence
 says whether its daemon takes files (`files`, beside `groups` and `receipts`). Until 2026-11-17 a
-sender was told which recipients' devices didn't; since #859 such a recipient is unknown, in
-`lookup` and in `send`'s note alike, as a presence without `files` may be an upgraded device's
-that hasn't been read yet (see `lookup` above).
+sender was told which recipients' devices didn't; from #859 such a recipient was unknown; since
+#1408 (2026-11-29) the flag isn't read at all, as every daemon since v0.5.0 writes it. It is still
+written, for v0.5.x readers.
 
 A client from before files talking to a newer daemon sends none. A newer client finds an older
 daemon by its protocol number (23) and replaces it, as for any request an older daemon can't serve.

@@ -34,11 +34,11 @@ func TestPushesNeverOverlap(t *testing.T) {
 		eventually(t, "the registry to have "+name, func() bool { return readRegistry(t, remote).holdsNames(name) })
 	}
 	// The log's ref can still be missing here: a session's start waits for its presence, so the
-	// registry can hold every name before the first start is pushed, and busText fails on a ref the
+	// registry can hold every name before the first start is pushed, and openedLog fails on a ref the
 	// remote doesn't have.
 	mesh := "refs/murmur/mesh/" + a.self()
 	eventually(t, "the sessions' starts on the bus", func() bool {
-		return git(t, remote, "for-each-ref", mesh) != "" && strings.Count(busText(t, remote, a), " started (") == 3
+		return git(t, remote, "for-each-ref", mesh) != "" && strings.Count(openedLog(t, remote, a), " started (") == 3
 	})
 	if b, err := os.ReadFile(filepath.Join(remote, "overlaps")); err == nil {
 		t.Fatalf("%d pushes arrived while another was being received", strings.Count(string(b), "overlap"))
@@ -76,7 +76,7 @@ func TestSessionStartPushesPresenceFirst(t *testing.T) {
 	addr, _ := a.session("aaaaaa", "claude-a")
 	name := a.named(addr)
 	eventually(t, "the session's start on its log", func() bool {
-		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(busText(t, remote, a), " started (")
+		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(openedLog(t, remote, a), " started (")
 	})
 	eventually(t, "the registry to have "+name+" for the session", func() bool {
 		for _, rec := range readRegistry(t, remote).records {
@@ -120,7 +120,7 @@ func TestARefusedPresenceDoesNotHoldBackTheStartOrTheName(t *testing.T) {
 	addr, _ := a.session("aaaaaa", "claude-a")
 	name := a.named(addr)
 	eventually(t, "the session's start on its log and "+name+" in the registry", func() bool {
-		if git(t, remote, "for-each-ref", mesh) == "" || !strings.Contains(busText(t, remote, a), " started (") {
+		if git(t, remote, "for-each-ref", mesh) == "" || !strings.Contains(openedLog(t, remote, a), " started (") {
 			return false
 		}
 		for _, rec := range readRegistry(t, remote).records {

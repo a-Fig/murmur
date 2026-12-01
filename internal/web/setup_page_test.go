@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness executes the real page helper and setup functions inside Node with a lightweight
 // virtual DOM Builder (h) and fake /api/account fetch, verifying what the person sees and sends
@@ -213,30 +207,10 @@ async function runCase(label, accountState, fn) {
 `
 
 func TestSetupOfferPageLogic(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	harness := filepath.Join(dir, "harness.js")
-	fnSrc := pageFunctions(
-		t,
+	got := runPage(t, setupPageHarness,
 		"accountOffers", "usableOffers", "primaryOffer", "offeredNick",
 		"takenOfferNotice", "askForName", "submitName", "setupDialog",
 		"acceptOffer", "saveAccount", "putAccount",
 	)
-	if err := os.WriteFile(src, []byte(fnSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(harness, []byte(setupPageHarness), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("setup harness failed: %v\n%s", err, out)
-	}
-	if strings.TrimSpace(string(out)) != "setupPageHarness: ok" {
-		t.Fatalf("unexpected output: %s", out)
-	}
+	wantLines(t, got, []string{"setupPageHarness: ok"})
 }

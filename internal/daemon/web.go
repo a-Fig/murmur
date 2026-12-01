@@ -155,12 +155,17 @@ func (d *Daemon) servePage(ctx context.Context, ln net.Listener) {
 	if d.opt.Updates != nil {
 		page.WithUpdates(d.opt.Updates)
 	}
+	if d.opt.Clones != "" {
+		page.WithAllRepos(d.allReposPath(), d.takeAllRepos)
+	}
 	d.page.Store(page)
 	// Any local user can connect, and a connection Go keeps open costs the daemon a file descriptor:
 	// one that sends a request and then sits idle would be kept for good, and enough of them would
 	// leave the daemon none for its sessions or git. A tab polls every 3 s, or 15 s when hidden, so
-	// two idle minutes close only a tab's connection that it no longer uses; a request's body is at
-	// most 64 KiB. No write timeout, which would also cut off a handler still at work.
+	// two idle minutes close only a tab's connection that it no longer uses. Over loopback even the
+	// largest request, a send with files of up to 21 MB, arrives in a fraction of the 30 s a request
+	// may take to be read, so that cuts off only a client that has stalled. No write timeout, which
+	// would also cut off a handler still at work.
 	srv := &http.Server{
 		Handler:           page,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -508,6 +513,10 @@ type pageSettings struct {
 	// Away is when the device last left online for another mode, kept so that going back
 	// releases what arrived since (mode.go), across restarts too.
 	Away time.Time `json:"away,omitzero"`
+	// AllID and AllSeq are the newest write of the settings for all repos taken in (allrepos.go).
+	// AllSeq is allUnknown when that isn't known.
+	AllID  string `json:"allID,omitempty"`
+	AllSeq int64  `json:"allSeq,omitempty"`
 }
 
 // defaultSettings are what stands with no settings.json, and what one from before a setting
@@ -532,11 +541,16 @@ func (p pageSettings) view() web.Settings {
 
 func (d *Daemon) settingsPath() string { return filepath.Join(d.dir, "settings.json") }
 
-// loadSettings reads settings.json, or takes the defaults if there is none or it holds something
-// the page wouldn't have saved. The file is left alone then: the next save replaces it.
-func (d *Daemon) loadSettings() {
+// loadSettings reads settings.json, or takes the defaults if there is none, it can't be read, or it
+// holds something the page wouldn't have saved. The file is left alone then: the next save replaces
+// it. But files are kept from the agents then, both ways, until the person turns Agents too on: the
+// file may have said so, and by default a main switch turned on would be the agents' as well
+// (Opus's review of 6c98d6f0).
+func (d *Daemon) loadSettings() { d.useSettings(os.ReadFile(d.settingsPath())) }
+
+// useSettings is loadSettings, given what reading the file gave.
+func (d *Daemon) useSettings(b []byte, err error) {
 	d.settings = defaultSettings()
-	b, err := os.ReadFile(d.settingsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
@@ -548,6 +562,9 @@ func (d *Daemon) loadSettings() {
 	}
 	if err != nil {
 		d.log.Printf("settings.json isn't usable, so the defaults stand: %v", err)
+		d.settings.AllSeq = allUnknown
+		d.settings.AgentsSendOff, d.settings.AgentsReceiveOff = true, true
+		d.applyFiles(d.settings)
 		return
 	}
 	d.settings = read
@@ -596,6 +613,14 @@ func (s pageSource) SetSettings(ctx context.Context, set web.Settings) (web.Sett
 	if err := web.CheckSettings(set); err != nil {
 		return web.Settings{}, err
 	}
+	d.setMu.Lock()
+	defer d.setMu.Unlock()
+	return d.setSettingsLocked(set, d.settings.AllID, d.settings.AllSeq)
+}
+
+// setSettingsLocked is SetSettings, noting allID and allSeq as the settings for all repos taken in.
+// Caller holds setMu.
+func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64) (web.Settings, error) {
 	next := pageSettings{Wake: set.Wake, SessionWake: maps.Clone(set.SessionWake),
 		Busy: cmp.Or(set.Busy, web.BusySubject), SessionBusy: maps.Clone(set.SessionBusy), Mode: set.Mode,
 		SendFiles: set.SendFiles, ReceiveFiles: set.ReceiveFiles, AgentsSendOff: set.AgentsSendOff, AgentsReceiveOff: set.AgentsReceiveOff}
@@ -608,8 +633,15 @@ func (s pageSource) SetSettings(ctx context.Context, set web.Settings) (web.Sett
 	if len(next.SessionBusy) == 0 {
 		next.SessionBusy = nil
 	}
-	d.setMu.Lock()
-	defer d.setMu.Unlock()
+	next.AllID, next.AllSeq = allID, allSeq
+	if set.Set != nil { // the wake and busy choices this save doesn't name stay as they are
+		if !slices.Contains(set.Set, "wake") {
+			next.Wake = d.settings.Wake
+		}
+		if !slices.Contains(set.Set, "busy") {
+			next.Busy = d.settings.Busy
+		}
+	}
 	if d.settingsMove.Load() {
 		d.moveSettings()
 	}
@@ -641,12 +673,18 @@ func (s pageSource) SetSettings(ctx context.Context, set web.Settings) (web.Sett
 	}
 	away := d.settings.Away
 	d.settings = next
+	// With mu held from the switch going on until what it kept is sent for. Else a message that came
+	// between could be queued as if its files had been fetched, or an inbox read could take one out
+	// before its files were sent for (Opus review).
+	d.mu.Lock()
 	agents, page := d.applyFiles(next)
 	if page && next.ReceiveFiles {
-		d.mu.Lock()
 		clear(d.fileMiss) // a fetch the switch's going off ended isn't one to wait out
-		d.mu.Unlock()
 	}
+	if agents && d.agentRecv.on.Load() {
+		d.fetchKeptLocked()
+	}
+	d.mu.Unlock()
 	if agents || page {
 		d.kickPresence() // teammates' senders, who and lookup say whether this device takes files
 	}

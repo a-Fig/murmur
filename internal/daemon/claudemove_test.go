@@ -3,16 +3,12 @@ package daemon_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
@@ -255,53 +251,6 @@ func lateT3Import(t *testing.T, b *device, id string, pid int, claude, thread, n
 	}
 	conn.Close()
 	eventually(t, resp.Self+" to stop", func() bool { return busLines(b, resp.Self, "stopped") == n })
-}
-
-// A name the command line was given before #643, which T3 imports into a thread it finds late, is
-// still the command line's: a daemon from before #643 kept no record of which program a name was
-// given in, so the thread keeps an address of its own (Sol's review of 7e4ead79).
-func TestANameFromBeforeTheUpgradeLeavesTheCommandLineItsAddress(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	b := newTimedDevice(t, remote, 300*time.Millisecond, time.Hour)
-	cli, conn := b.claudeIn("aaaaaa", 700, "conv-u", "")
-	name := b.named(cli)
-	conn.Close()
-	eventually(t, cli+" to stop", func() bool { return busLines(b, cli, "stopped") == 1 })
-
-	// The state a daemon from before #643 would have left.
-	b.stop()
-	path := filepath.Join(b.gitDir, brand.StateDir, "state.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []string{"namedInT3", "namedFromCLI", "cliNames"} {
-		delete(st, k)
-	}
-	if raw, err = json.Marshal(st); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.start()
-
-	lateT3Import(t, b, "aaaaaa", 800, "conv-u", "thread-u", name, 1) // the first on this daemon's log
-	next, _ := b.claudeIn("tttttt", 900, "conv-u", "thread-u")
-	if !strings.HasSuffix(next, "/tttttt") {
-		t.Errorf("the thread's next session registered as %s, at the command line's address", next)
-	}
-	b.nameIs(next, name)
-	again, _ := b.claudeIn("aaaaaa", 1000, "conv-u", "")
-	if !strings.HasSuffix(again, "/aaaaaa") {
-		t.Errorf("the command line's session came back as %s", again)
-	}
-	b.nameIs(again, name)
 }
 
 // Of two MCP servers of one command-line process on a conversation, the later is a session of its

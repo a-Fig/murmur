@@ -106,6 +106,14 @@ from it is in [a person on the page](people.md).
   conversations, tags, hide). Like the card it reads only presence, messages and Recent's feed.
 - **Themes** are palettes over the same design. Dim is the default (#939). The daemon includes
   its saved theme in the page's HTML so it can paint in that palette before JavaScript runs.
+  Settings shows a theme before you pick it (#1131): resting a mouse on a theme button, or focusing
+  it, opens a tiny drawing of the page in that theme (150 x 96 px, `themepeek.js`): shapes only,
+  no text, and the page's own theme never changes until a click. Its colors are the page's own
+  variables: the theme blocks in `style.css` also select `.peek` and `.peek-side`, so the drawing's
+  `data-theme` gives it that theme's palette with no second copy. The sidebar block is selected
+  separately because `[data-theme] [data-app-sidebar]` would also match from the page's own root.
+  The drawing sits outside `#root`, takes no pointer or focus, and is hidden from assistive tech. A
+  touch chooses on tap and shows no drawing.
 - **Page preferences** (#941). The theme lives in `murmur/app/theme` in the user's config directory.
   Every daemon reads it on page load, so the same palette follows the app and the browser across
   repos. Only mine and folded Tags live in `.git/murmur/page-preferences.json` because each repo
@@ -166,16 +174,52 @@ from it is in [a person on the page](people.md).
   file and automatic key rotation policy. Only the verified owner's clone can edit it. The owner badge comes from the
   same verified identity as the controls. **This device** groups You (name, nickname, colour), Messages to your sessions
   (availability, waking, what a working session is shown, and each session's own, folded until
-  opened), Files and Mutes. Appearance and About follow under "For every repo". Every setting is a
-  segmented control, on/off ones included (Tyler, 2026-11-17, #862).
+  opened), Files and Mutes. Every setting is a segmented control, on/off ones included (Tyler,
+  2026-11-17, #862).
   The page says "session", as the rest of it does (Tyler). Grouping by scope was turned down: device
-  and repo are nearly the same thing here, and people come with a question, not a scope. A page
-  that changes every repo at once is #816.
+  and repo are nearly the same thing here, and people come with a question, not a scope.
+- **All repos** (#816, Tyler, 2026-11-16: "changes on that page make everything comply") is a tab
+  beside This device. It holds the wake and busy defaults and the file switches, then Appearance and
+  About, which were always machine-wide. A change there is written to `all-repos.json` in the clones
+  directory (`internal/clones`), with a write count; every daemon looks every 5 s and copies what
+  was set since the last write it took into its own `settings.json`, as its page would. A clone
+  joined later takes everything there, the file switches included (Tyler, 2026-11-28), so files can
+  be on in it from the start. A repo's own tab can still change a setting afterwards, and
+  that holds until All repos changes the same setting again: an All repos change overwrites, it
+  doesn't stay as a default beneath each repo's. Picking a choice again on the tab brings repos that
+  differ back to it. A save from a repo's own page names the wake and busy choices it sets (`set`,
+  as `filesSet` does for the file switches), so a page that loaded before its daemon took a change
+  can't put the old value back (Opus review). A setting never set on the tab shows no choice.
+  A daemon that can't read its `settings.json`, or can't use what it holds, runs on the defaults and
+  leaves the file alone until the next save, by its page or from a later All repos change, replaces
+  it. It can't tell which writes the repo had taken, so it takes only those after it first reads the
+  record. All repos changes made while it was stopped are skipped until they are picked again.
+  **Agents too** is off for sending and receiving files, even if it was on before, until the person
+  turns it on, in the repo or on All repos. Turning a main switch on doesn't turn it on. A clone
+  with no `settings.json` takes every All repos change, with the usual defaults for the rest.
+  `mur uninstall` deletes the record with the last clone's file. The tab holds the person's own
+  settings, never a repo's policy: where the mesh owner has turned files off, they stay off
+  whatever the tab says, and its choices take effect once the owner allows files again. Its Files
+  section says so.
+  Availability, each session's own choices, the account and Mutes stay per repo: they are about one
+  mesh, or one repo's sessions. `web/allrepos.go` has the details. A daemon whose page has no clones
+  directory shows no tab, and Appearance and About stay under "For every repo".
+- **Each tab has a hover hint** (#1353, Tyler: the names are "hella confusing for new users"): the
+  page's own tip (`tips.js`), on hover and keyboard focus, opening below the tabs (`data-tip-side`), so it doesn't cover the line above, saying whose settings the tab holds and
+  which repos they cover. The same text is the tab's `aria-description`, which a screen reader reads
+  once, because the tip's `aria-describedby` replaces it while the tip shows. Without an All repos
+  tab, This device's hint adds that Appearance and About are for every repo. A touchscreen has no
+  hover, so the line at the top of each tab says the same.
 - **An open page keeps the daemon up.** The page polls every 3 s, 15 s in a hidden tab. A call with
   the token from a page someone can see counts as an open page for 2 minutes and stops the 10-minute
   idle countdown, so a daemon with nothing else to do exits about 12 minutes after its page is
   closed or hidden. A hidden page marks its calls, so a tab forgotten in the background doesn't keep
-  the daemon, and its polling of GitHub, up for good (Opus review, 2026-10-29). The desktop app's
+  the daemon up for good (Opus review, 2026-10-29), and doesn't start `gh` either: the daemon answers
+  a hidden call's PRs and GitHub events from what it holds and starts no listing, which a sessions-kept
+  daemon would otherwise run every minute or two on the person's allowance (#1378). Looking at the tab
+  again polls at once, and that poll starts the listings the next one shows; the cache holds the PRs of
+  whenever a visible page last asked, so they may be old for those few seconds, and a daemon with only
+  hidden pages shows none of either after a restart. The desktop app's
   page also says it is the app's, which keeps the daemon running, minimized too, without counting as
   someone looking ([desktop](desktop.md)).
 - **This device's health** (`GET /api/health`, 2026-11-10; where the page shows it is Tyler's call).
