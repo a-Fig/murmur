@@ -231,7 +231,7 @@ func unixPath(path string) bool {
 // not how it is spelled, so neither a case nor an alias gets around it.
 type sendRoots struct {
 	roots []sendRoot
-	git   os.FileInfo // the clone's git directory; nil if it couldn't be looked at
+	git   os.FileInfo // the clone's git directory; nil if it couldn't be opened, and roots is empty
 	// worktrees is the git directory's worktrees folder, which a linked worktree's .git points
 	// into; nil if there is none.
 	worktrees os.FileInfo
@@ -259,6 +259,8 @@ type fileSender struct {
 	route proto.Route
 }
 
+// openSendRoots has no folder to read from if the clone's git directory can't be opened (git is
+// nil): what is in that directory couldn't be told from the rest. worktreeAt adds none then either.
 func (d *Daemon) openSendRoots(sender fileSender) *sendRoots {
 	s := &sendRoots{vols: map[string]*os.Root{}}
 	gitDir, err := s.local(d.opt.GitDir)
@@ -274,7 +276,12 @@ func (d *Daemon) openSendRoots(sender fileSender) *sendRoots {
 			s.worktrees = info
 		}
 	} else {
-		d.log.Printf("looking at the git directory %s, for where a send may read files: it can't be opened", d.opt.GitDir)
+		why := "it can't be opened"
+		if err != nil {
+			why += ": " + err.Error() // local's; open doesn't say why
+		}
+		d.log.Printf("looking at the git directory %s, for where a send may read files: %s", d.opt.GitDir, why)
+		return s
 	}
 	d.mu.Lock()
 	for _, ss := range d.sessions {
@@ -689,6 +696,10 @@ func plainFile(info os.FileInfo) bool {
 
 var errNotFile = errors.New("not a file")
 
+// errNoGit is what the sender is told when the clone's git directory can't be opened. Git may still
+// be able to use it, as where local refuses its path, so this doesn't say to check that it is there.
+var errNoGit = errors.New("files can't be sent from this clone, as send can't open its git directory: send the text alone")
+
 // sendTemp is the folder a refusal tells an agent to copy a file into.
 func (d *Daemon) sendTemp() string {
 	return cmp.Or(d.opt.TempDir, os.TempDir())
@@ -722,6 +733,9 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 	}
 	s := d.openSendRoots(sender)
 	defer s.Close()
+	if s.git == nil {
+		return nil, errNoGit
+	}
 	for _, path := range paths {
 		f, err := s.openSend(path)
 		switch {

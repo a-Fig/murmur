@@ -204,7 +204,8 @@ Tyler left the numbers to us (2026-11-15); they are `MaxFiles`, `MaxFile` and `M
   on Windows and `TMPDIR` on macOS and Linux. The daemon opens `userdata` and `antigravity-tmp`
   as directories, requires a regular `statev2.sqlite` inside `userdata`, and refuses links in
   place of any of the three. The clone's git directory is always refused, as its config can hold
-  a remote's credentials.
+  a remote's credentials. If it can't be opened, an agent's send with files is refused. On Windows
+  that includes one on a network path or on a volume mounted as a folder.
   Each folder is opened as an `os.Root`, and every later look and the read go through that
   handle, so the folder checked is the one read from even if its path becomes a link after. The
   worktree a file is in is found above it (#772): the nearest folder with a `.git` that, looked at
