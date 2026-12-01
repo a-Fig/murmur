@@ -20,8 +20,7 @@ func List(ctx context.Context, addr string) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "api", "--hostname", "github.com", "--paginate", "repos/"+strings.TrimPrefix(addr, "github.com/")+"/collaborators", "--jq", ".[] | select(.permissions.push) | .login")
-	b, err := cmd.Output()
+	b, err := ghCommand(ctx, addr).Output()
 	if err != nil {
 		return nil, errors.New("gh couldn't list the collaborators (is it signed in, with access to the repo?)")
 	}
@@ -33,4 +32,11 @@ func List(ctx context.Context, addr string) ([]string, error) {
 		return nil, errors.New("gh listed no collaborators who can push")
 	}
 	return logins, nil
+}
+
+// ghCommand is the gh call that lists addr's collaborators, with its window hidden on Windows.
+func ghCommand(ctx context.Context, addr string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "gh", "api", "--hostname", "github.com", "--paginate", "repos/"+strings.TrimPrefix(addr, "github.com/")+"/collaborators", "--jq", ".[] | select(.permissions.push) | .login")
+	hideWindow(cmd)
+	return cmd
 }

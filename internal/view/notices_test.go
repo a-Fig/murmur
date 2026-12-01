@@ -45,10 +45,10 @@ func TestFilesKeptFromTheSessionAreListedAndCounted(t *testing.T) {
 		lines, notice string
 	}{
 		{[]proto.FileView{{Name: "shot.png", Size: 20}},
-			"Attached: shot.png (image/png, 20 bytes)\nYou can't receive this file: receiving files is off in Murmur's settings.\n",
+			"Attached: shot.png (image/png, 20 bytes)\nYou can't receive this file: receiving files is off in Murmur's settings. If your user turns it on, ask the sender to send it again.\n",
 			`"logs", with a file`},
 		{[]proto.FileView{{Name: "shot.png", Size: 48 << 10}, {Name: "trace.xyz1"}, {Name: "page.html", Size: 3 << 20}},
-			"Attached: shot.png (image/png, 48 KB), trace.xyz1, page.html (text/html, 3.0 MB)\nYou can't receive these files: receiving files is off in Murmur's settings.\n",
+			"Attached: shot.png (image/png, 48 KB), trace.xyz1, page.html (text/html, 3.0 MB)\nYou can't receive these files: receiving files is off in Murmur's settings. If your user turns it on, ask the sender to send them again.\n",
 			`"logs", with 3 files`},
 	} {
 		m := proto.MessageView{From: "d/a", FromName: "quiet-otter", FromAgent: "Claude Code", Subject: "logs", FilesKept: c.kept}
@@ -64,6 +64,15 @@ func TestFilesKeptFromTheSessionAreListedAndCounted(t *testing.T) {
 		}
 		if got := view.Notices([]proto.MessageView{m}, 1); !strings.Contains(got, c.notice) {
 			t.Errorf("%d kept, notice lacks %q:\n%s", len(c.kept), c.notice, got)
+		}
+	}
+	// The user's switch can't get them when the mesh owner keeps files from the repo.
+	m := proto.MessageView{From: "d/a", FromName: "quiet-otter", Subject: "logs", RepoFilesOff: true,
+		FilesKept: []proto.FileView{{Name: "shot.png", Size: 20}}}
+	want := "\nYou can't receive this file: the mesh owner has turned off file transfers for this repo.\n"
+	for what, got := range map[string]string{"turn": view.Turn(m), "inbox": view.Inbox(proto.Response{Messages: []proto.MessageView{m}})} {
+		if !strings.Contains(got, want) || strings.Contains(got, "again") {
+			t.Errorf("with files off for the repo, %s lacks %q, or says to ask again:\n%s", what, want, got)
 		}
 	}
 	if got := view.Turn(proto.MessageView{From: "d/a", Subject: "logs"}); strings.Contains(got, "files") {

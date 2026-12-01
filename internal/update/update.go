@@ -611,8 +611,8 @@ type release struct {
 // since an old candidate can outrank the newest releases; old nightlies are pruned, so that is
 // usually one request. A failed page, or more than ten, fails the check rather than choosing from
 // part of the list.
-func fetch(ctx context.Context, o Options, prerelease bool) (*release, error) {
-	if !prerelease {
+func fetch(ctx context.Context, o Options, prereleases bool) (*release, error) {
+	if !prereleases {
 		b, err := get(ctx, o, o.URL+"/latest", 1<<20)
 		if err != nil {
 			return nil, err
@@ -621,7 +621,10 @@ func fetch(ctx context.Context, o Options, prerelease bool) (*release, error) {
 		if err = json.Unmarshal(b, &r); err != nil {
 			return nil, err
 		}
-		if r.Draft || r.Prerelease {
+		// A tag that reads as a prerelease is refused too, as install refuses it after the
+		// download: edited without the flag, such a release would download again every
+		// checkGap and never install (#1374).
+		if r.Draft || r.Prerelease || prerelease(r.Tag) {
 			return nil, nil
 		}
 		return &r, nil
