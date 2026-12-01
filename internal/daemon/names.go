@@ -87,12 +87,28 @@ func (d *Daemon) noteNameLocked(name, addr string) bool {
 // a history read from its start shows that, and only one listed after this presence: a sync's fetch
 // brings a presence as it is then, which can be newer than the registry it listed. So the next
 // sync, which lists after this one, reads the registry again from its start (see processNames).
-// Caller holds mu.
+//
+// The address is taken as heldAddr allows: a presence is whatever its device wrote. Caller holds
+// mu.
 func (d *Daemon) notePresenceNameLocked(name, addr string) bool {
 	if _, ok := d.st.Used[name]; !ok {
 		d.st.NamesRecheck = true
 	}
-	return d.noteNameLocked(name, addr)
+	return d.noteNameLocked(name, heldAddr(d.st.Reserved, name, addr))
+}
+
+// heldAddr is addr, the address a presence or a registry record gives name, or "" where reserved
+// has name set aside for a device other than addr's: once a name is set aside, only that device can
+// give it an address. The name is still in use, and stays set aside. A name with an address already
+// keeps it, as noteNameLocked keeps the first, and a name nothing is known of takes the first
+// address read, as it always did, whoever wrote it (session-names.md).
+func heldAddr(reserved map[string]string, name, addr string) string {
+	if aside, ok := reserved[name]; ok && addr != "" {
+		if dev, _ := bus.SplitAddr(addr); dev != aside {
+			return ""
+		}
+	}
+	return addr
 }
 
 // lacksNamesLocked says whether a name in use here, a session's or a person's, is missing from
@@ -187,7 +203,7 @@ func (d *Daemon) nameOnOthersLocked(name, addr string) bool {
 // (see notePresenceNameLocked).
 func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.mu.Lock()
-	tip, good, checked, peopleRead := d.st.NamesTip, d.st.NamesGood, d.namesChecked, d.st.NamesPeople
+	tip, good, checked := d.st.NamesTip, d.st.NamesGood, d.namesChecked
 	recheck := d.st.NamesRecheck
 	d.mu.Unlock()
 	if checked && tip == sha && !recheck {
@@ -267,20 +283,15 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 				if !owned && read[name] == "" && usedBefore[name] == "" {
 					reserved[name] = dev
 				}
-			} else if rec.Session != "" {
-				// The assignment of a name set aside: only the device it was set aside for can give
-				// it to a session.
-				owner, ok := reserved[rec.Name]
-				if !ok {
-					owner, ok = reservedBefore[rec.Name]
-				}
-				if _, has := claims[rec.Name]; has && ok && owner != rec.Device {
-					claims[rec.Name] = ""
-				}
 			}
+			// Each address is checked before one is chosen for its name: an assignment, or a
+			// snapshot's entry, for another device than the one the name was set aside for, in this
+			// read or before it, gives it none, and a later record from that device still can. Every
+			// reservation this device makes is recorded under advMu, which the read holds, so none
+			// lands between reservedBefore and saving what was read.
 			for name, addr := range claims {
 				if cur, ok := read[name]; !ok || cur == "" {
-					read[name] = addr
+					read[name] = heldAddr(reserved, name, heldAddr(reservedBefore, name, addr))
 				}
 			}
 		}
@@ -300,11 +311,8 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			switch {
 			case !desc:
 				disturbed = true
-			case peopleRead && !recheck:
+			case !recheck:
 				from = good
-			default:
-				// Not damaged, but read by a daemon that passed over people's claims (see
-				// NamesPeople): read again from the start, for them.
 			}
 		}
 		// Murmur writes a snapshot only as the first commit of a new history, a repair's, which a
@@ -357,9 +365,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.st.NamesTip = sha
 	if isCommit {
 		d.st.NamesGood = sha
-		// Read in full here, or from what was: either way, by a daemon that keeps people's claims.
-		changed = changed || !d.st.NamesPeople
-		d.st.NamesPeople = true
 	}
 	if disturbed || recheck {
 		// Only a history read from its start shows whether the registry holds every name. A
@@ -372,9 +377,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	}
 	repair := d.st.NamesRepair
 	changed = changed || repair != wasRepair
-	// The claim of a name from before people were in the registry waits for this first read (see
-	// nextNames), and nothing else would wake the assigner for it.
-	claim := !checked && len(d.unclaimedPersonNamesLocked()) > 0
 	d.namesChecked = true
 	if changed {
 		d.saveLocked()
@@ -386,14 +388,14 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if repair && !wasRepair {
 		d.log.Printf("the names registry lost names; writing a snapshot of every name in use")
 	}
-	if repair || claim {
+	if repair {
 		d.kickNames()
 	}
 }
 
 // resolveNameLocked finds the session called name: in this device's sessions, then in its record
-// of who held each name last, then in other devices' presence, and last in the registry, which
-// also knows a session that has since stopped.
+// of who held each name last, then in the presence of the device the name is saved for, and last at
+// the saved address, which also keeps a message for a session that has since stopped.
 //
 // The record is for #37. The registry has the session a name was first given to, which may have
 // moved to another conversation since, and another session here may have taken the name after it.
@@ -420,40 +422,18 @@ func (d *Daemon) resolveNameLocked(name string) (addr string, ok bool) {
 		return bus.Addr(d.device, h), true
 	}
 	// A presence is whatever its device wrote, so a device can show a name that isn't its own
-	// (#604). While the device the registry has the name on is up, only its presence counts: if no
-	// session there shows the name, the session has stopped, and the registry's address keeps the
-	// message for it. Otherwise, of the presences that show the name, one still being written goes
-	// before a stale one, and the first by device ID stands, as it always did. That is for a clone
-	// that lost its keys and came back under a new device ID with its names, while the registry still
-	// has them on the old one, which is gone or going stale: since #617 a daemon starts such a clone
-	// with new names, but one from before it doesn't.
-	holder, best := d.nameDeviceLocked(name), 0
-	hp := d.peers[holder]
-	holderUp := holder != "" && (holder == d.device || hp != nil && !d.staleLocked(hp))
-	for _, dev := range sortedKeys(d.peers) {
-		if holderUp && dev != holder {
-			continue
-		}
-		p := d.peers[dev]
-		rank := 1
-		if !d.staleLocked(p) {
-			rank += 2
-		}
-		if dev == holder {
-			rank++
-		}
-		if rank <= best {
-			continue
-		}
+	// (#604). Only the presence of the device the name is saved for, or set aside for, counts,
+	// whether it is up or not; failing that the saved address keeps the message, and a name only set
+	// aside has none, so the send fails and says so. That device is the first this daemon read the
+	// name for (session-names.md). Every name a presence shows is saved as it is read
+	// (notePresenceNameLocked), so no other presence is looked at.
+	holder := d.nameDeviceLocked(name)
+	if p := d.peers[holder]; p != nil {
 		for _, s := range p.pres.Sessions {
 			if s.Name == name {
-				addr, best = bus.Addr(dev, s.ID), rank
-				break
+				return bus.Addr(holder, s.ID), true
 			}
 		}
-	}
-	if best > 0 {
-		return addr, true
 	}
 	addr = d.st.Used[name]
 	return addr, addr != ""
@@ -600,34 +580,11 @@ type nameWork struct {
 	wants   []wanted
 	reserve int
 	repair  bool
-	person  []string // this device's person's names, to claim for them (#268)
+	person  []string // this device's person's name, to claim for them (#268, claimPersonName)
 }
 
 func (w nameWork) empty() bool {
 	return len(w.binds) == 0 && len(w.wants) == 0 && w.reserve == 0 && !w.repair && len(w.person) == 0
-}
-
-// unclaimedPersonNamesLocked is this device's person's names that nobody has claimed in the
-// registry: their name, and the names they had before people were in the registry, which People
-// keeps for them here. #272 claims a name when it is chosen, and a renamed person keeps their old
-// one; a name left from a rename before #272 was never claimed, and once the registry is read only a
-// claim or a live presence holds a name (nameTakenLocked), so without a claim of its own another
-// person could choose it, and messages to it would reach them. Caller holds mu.
-func (d *Daemon) unclaimedPersonNamesLocked() []string {
-	if d.st.Person == "" {
-		return nil
-	}
-	var out []string
-	if d.st.PersonClaims[d.st.Person] == "" {
-		out = append(out, d.st.Person)
-	}
-	me := d.personAddr()
-	for _, name := range sortedKeys(d.st.People) {
-		if name != d.st.Person && d.st.People[name] == me && d.st.PersonClaims[name] == "" && bus.ValidPerson(name) {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 // nameForKeyLocked is the name for session s of key: the name the key has, else the oldest in
@@ -775,11 +732,6 @@ func (d *Daemon) nextNames() nameWork {
 		w.reserve = d.opt.NamePool - len(d.st.NamePool)
 	}
 	w.repair = d.st.NamesRepair
-	if d.namesChecked {
-		// Names from before people were in the registry. Only once the registry is read: until
-		// then, a claim made before this one isn't known to be there.
-		w.person = d.unclaimedPersonNamesLocked()
-	}
 	return w
 }
 
@@ -994,9 +946,7 @@ func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 	}
 	d.known[brand.NamesRef] = sha
 	if d.st.NamesTip == tip {
-		// Nothing newer was read meanwhile; this chain, on a tip that was read in full, is read. A
-		// tip not yet read by a daemon that keeps people's claims isn't (see NamesPeople), unless
-		// this chain is a new root, which holds every name itself.
+		// Nothing newer was read meanwhile; this chain, on a tip that was read in full, is read.
 		d.st.NamesTip = sha
 		// The repair is made only if every name in use now is in the root. One can be learned while
 		// the push is out, and a sync can then find the registry it read lacking it, with no newer
@@ -1004,9 +954,7 @@ func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 		if parent == "" && !d.lacksNamesLocked(held) {
 			d.st.NamesRepair = false
 		}
-		if d.st.NamesPeople || parent == "" {
-			d.st.NamesGood, d.st.NamesPeople = sha, true
-		}
+		d.st.NamesGood = sha
 	}
 	for _, b := range w.binds {
 		d.noteNameLocked(b.name, bus.Addr(d.device, b.id))

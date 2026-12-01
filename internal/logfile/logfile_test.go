@@ -264,3 +264,53 @@ func TestALogIsEmptiedWhenItsCopyFails(t *testing.T) {
 		t.Fatalf("the log is %q, then %q", note, rest)
 	}
 }
+
+// A password with a raw / makes git read the start of it as a port and print the whole URL; with a
+// raw ? or #, Murmur's own join message was what showed it. The part up to the last @ goes
+// (rawSlash), whether or not there is a user name. A real port, a path with an @, an IPv6 host and
+// a file URL stay as they are. Only the pattern was checked for #; git hides the login there.
+func TestRedactRawSlashInAPassword(t *testing.T) {
+	for in, want := range map[string]string{
+		"fatal: unable to access 'http://u.invalid:FAKEAAA/FAKEBBB@host.invalid/x.git': bad port": "fatal: unable to access 'http://host.invalid/x.git': bad port",
+		"https://u:FAKEAAA?FAKEBBB@host/x.git":                                                    "https://host/x.git",
+		"https://u:FAKEAAA#FAKEBBB@host/x.git":                                                    "https://host/x.git",
+		"https://:FAKEAAA/FAKEBBB@host/x.git":                                                     "https://host/x.git",
+		"HTTP://u:FAKEAAA/FAKEBBB@host/x.git":                                                     "HTTP://host/x.git",
+		"a http://u:FAKEAAA/FAKEBBB@h1/x and https://v:FAKECCC/FAKEDDD@h2/y end":                  "a http://h1/x and https://h2/y end",
+		"a http://u:FAKEAAA/FAKEBBB@h1/x and https://tok@h2/y and ssh://git@h3:org/r@v1 end":      "a http://h1/x and https://h2/y and ssh://h3:org/r@v1 end",
+		"https://h/path@v1":       "https://h/path@v1",
+		"https://host/@scope/pkg": "https://host/@scope/pkg",
+		"http://h:8080/a@b":       "http://h:8080/a@b",
+		"http://[::1]:8080/a@b":   "http://[::1]:8080/a@b",
+		"file:///C:/x@y":          "file:///C:/x@y",
+		"couldn't reach https://git.example.invalid/o/r.git and https://github.com/o/r/pull/new/b ok": "couldn't reach https://git.example.invalid/o/r.git and https://github.com/o/r/pull/new/b ok",
+	} {
+		got := Redact(in)
+		if got != want {
+			t.Errorf("Redact(%q)\n = %q\nwant %q", in, got, want)
+		}
+		if again := Redact(got); again != got {
+			t.Errorf("Redact twice on %q\n = %q, once %q", in, again, got)
+		}
+	}
+	// ssh://git@host:org/repo@v1 loses git@ as it always has, and the second pass changes nothing.
+	if once := Redact("ssh://git@host:org/repo@v1"); once != "ssh://host:org/repo@v1" || Redact(once) != once {
+		t.Errorf("Redact of an ssh address gives %q, then %q", once, Redact(once))
+	}
+}
+
+// Long error text with many URLs isn't cut short, and is cleaned quickly.
+func TestRedactKeepsLongTextWithManyURLs(t *testing.T) {
+	var in, want strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&in, "see https://h%d.example.invalid/a/b@c?x=%d and http://h:80/p@q. ", i, i)
+		fmt.Fprintf(&want, "see https://h%d.example.invalid/a/b@c?REDACTED and http://h:80/p@q. ", i)
+	}
+	start := time.Now()
+	if got := Redact(in.String()); got != want.String() {
+		t.Errorf("long text changed: %d bytes became %d, want %d", in.Len(), len(got), want.Len())
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("Redact took %v on %d bytes", d, in.Len())
+	}
+}

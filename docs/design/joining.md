@@ -23,9 +23,10 @@ T3 Code](clients.md#any-agent-in-t3-code-the-shell-commands)).
   to files that exist. An agent whose sandbox blocks its web fetch can't open them, so mur carries
   the pages too: `mur docs join` prints one as the installed version has it (#831).
   `docs/agents/pages.go` embeds the files themselves, so no copy can drift. The section still gives
-  the links (Tyler, 2026-11-16). With no network at all, installing and joining fail anyway. An older `init` put an `.mcp.json` entry and a hook in
-  `.claude/settings.json`; `init` now removes Murmur's own entries from those. Committing installs
-  nothing on a teammate's machine.
+  the links (Tyler, 2026-11-16). With no network at all, installing and joining fail anyway. Before #55 (2026-10-30), `init` put an
+  `.mcp.json` entry and a hook in `.claude/settings.json`, and later ones took them out again; that
+  cleanup went in #1414, as no release ever wrote them. Committing installs nothing on a
+  teammate's machine.
 - **`init` pushes its commit to the default branch** (Tyler, 2026-11-01, #119). Run in a T3
   worktree, the old "review and commit" landed the section on that worktree's branch at best, so
   teammates' agents on main never read it. Now `init` builds the commit on the remote's default
@@ -104,6 +105,27 @@ Everything it writes is outside the repo's tracked files:
   also writes no hook or allow rule when its server couldn't be registered, for any reason. Join and uninstall in
   a scratch home also refuse a home whose `mcp.json`, `hooks.json`, permissions file, record or
   skills are links to files outside the temporary folder (#995).
+- **Antigravity's and Muse's entries** (#1364, 2026-11-29). Join sets its own fields on a `murmur`
+  entry the user already has and keeps the rest, as for Cursor and Kiro: Antigravity's `command` and
+  `args`, Muse's `command`, `args`, `mode` and its own variables in `env` (a variable the user added
+  stays; a null `env` is filled in, as a missing one is). An entry that isn't an object, a null one
+  included, is refused, as Cursor's and Kiro's are. Muse's `required` is the one field join takes
+  out: beside the `mode` join sets, Muse 1.4.14 drops every MCP server (`muse.go`). A remote
+  `murmur` entry is refused, and nothing is written: Antigravity's `serverUrl`, `httpUrl` or `url`;
+  Muse's as Cursor's. Their uninstalls take the whole entry out, as before, without listing the
+  user's fields. OpenCode's join still replaces its entry whole: keeping a user's fields there,
+  on or off included, wasn't safe across its versions and files, and has an issue of its own
+  (#1412).
+- **Grok's hook file** (#1364). `hooks/murmur.json` is join's while it is exactly what join writes
+  for a command in one of the forms join writes, each with its own kind of absolute path (sh's quotes
+  round a Unix one; a bare one, or PowerShell's `&`, before a Windows one with backslashes, whichever
+  system reads it), whose file name is Murmur's binary (`mur`, `mur.exe`): the file has been the same
+  since Grok first got the hook (#225) but for that command, so a file from an older join, or from a
+  binary that has since moved, is updated. Any other file there (a longer timeout, a hook of the
+  user's own, a wrapper script, a bare `mur` from PATH, a link) is left as it is, with a note on how
+  to get join's back; Murmur's server is still registered. So is one for a binary someone renamed
+  (`mur-dev`), and another program called `mur` at an absolute path is taken for join's. Uninstall is
+  unchanged: it takes out a file that has ` hook grok` in it.
 - **The skills** carry the judgment the tool descriptions don't: when Murmur is worth a turn, and
   how to coordinate over several messages (#206). The third, `murmur-manager`, has a session run a
   team of agents as its user's GEM, general engineering manager (#548, #779); a model may load it

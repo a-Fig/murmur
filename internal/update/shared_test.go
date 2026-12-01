@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -301,5 +302,67 @@ func TestTheNextCheckIsAnHourFromTheAnswer(t *testing.T) {
 	noteAnswered(o, time.Now())
 	if !answered.Equal(old) {
 		t.Errorf("after a 55-minute-old answer and a fresh one, answered is %s, want the older", time.Since(answered))
+	}
+}
+
+// A stopped updater's lookups go by the machine's answers, even after Update now asked for a fresh
+// check, and share theirs. How many requests one makes of GitHub is for #1344: one on the stable
+// channel. On nightly it is one for each page of 100 releases, and one more when a nightly is held
+// back.
+func TestAStoppedUpdatersRequests(t *testing.T) {
+	global(t)
+	ctx := context.Background()
+	const held = "1.3.0-nightly.20261128"
+	for _, c := range []struct {
+		name, channel, skip string
+		old                 int // more releases than the newest one
+		tag, latest         string
+		asks                int32
+	}{
+		{"stable", "", "", 0, "v1.2.4", "1.2.4", 1},
+		{"nightly", "prerelease", "", 0, "v" + held, held, 1},
+		{"nightly, over 100 releases", "prerelease", "", 100, "v" + held, held, 2},
+		{"nightly, held back", "prerelease", held, 0, "v" + held, "1.2.4", 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var asks atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asks.Add(1)
+				if strings.HasSuffix(r.URL.Path, "/latest") {
+					w.Write([]byte(`{"tag_name":"v1.2.4","assets":[]}`))
+					return
+				}
+				var page []string
+				if r.URL.Query().Get("page") == "1" {
+					page = append(page, `{"tag_name":"`+c.tag+`","prerelease":true,"assets":[]}`)
+					for range min(c.old, 99) {
+						page = append(page, `{"tag_name":"v0.1.0","assets":[]}`)
+					}
+				} else {
+					page = append(page, `{"tag_name":"v0.1.0","assets":[]}`)
+				}
+				w.Write([]byte("[" + strings.Join(page, ",") + "]"))
+			}))
+			defer srv.Close()
+			gitDir := repo(t)
+			for key, value := range map[string]string{"murmur.channel": c.channel, skipKey: c.skip} {
+				if value == "" {
+					continue
+				}
+				if out, err := exec.Command("git", "--git-dir", gitDir, "config", key, value).CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+			}
+			o := Options{Version: "1.2.3", GitDir: gitDir, URL: srv.URL, Client: srv.Client(), Every: time.Hour, Shared: t.TempDir(), Getenv: noEnv}
+			for daemon := 1; daemon <= 2; daemon++ {
+				o.fresh = daemon == 2 // as after Update now
+				if s := lookStopped(ctx, o); s.Latest != c.latest || !s.Failed || !s.Stopped || s.Off {
+					t.Errorf("daemon %d reported %+v, want %s, failed and stopped", daemon, s, c.latest)
+				}
+				if got := asks.Load(); got != c.asks {
+					t.Errorf("%d requests after %d daemons looked, want %d", got, daemon, c.asks)
+				}
+			}
+		})
 	}
 }

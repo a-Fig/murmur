@@ -109,13 +109,10 @@ type Receipt struct {
 	Name   string `json:"name"` // what to call them: a session's name, a person's, or the address
 	Person bool   `json:"person,omitempty"`
 	// State is the furthest mark from the recipient's device: queued, handed, delivered or read
-	// (bus.Mark*). "" is none yet. ReceiptNone says none will come: the device's Murmur writes none.
+	// (bus.Mark*). "" is none yet.
 	State string    `json:"state,omitempty"`
 	At    time.Time `json:"at,omitzero"` // the recipient device's clock when it got there
 }
-
-// ReceiptNone is a Receipt's state for a recipient whose device writes no marks.
-const ReceiptNone = "none"
 
 // Version is this daemon's version, and what is known of a newer one (#240).
 type Version struct {
@@ -138,7 +135,7 @@ type Version struct {
 	CanInstall bool `json:"canInstall,omitempty"`
 	// Install is the command that installs Latest by hand, for this OS (#1217), when this daemon's
 	// updater has stopped and the installers write the binary running here. Stuck is that binary's
-	// path when they don't: it is updated where it lives, or removed for the installer's.
+	// path when they don't: it is updated where it lives.
 	Install string `json:"install,omitempty"`
 	Stuck   string `json:"stuck,omitempty"`
 	// Installing says a person asked for Latest to be installed and the daemon is at it.
@@ -154,14 +151,14 @@ type Version struct {
 type Account struct {
 	Name string `json:"name,omitempty"` // "" until they choose one
 	Addr string `json:"addr,omitempty"`
+	// Taken is the device whose person holds this name in the names registry, "" if this device
+	// does or nobody does (#268). They are asked to choose another.
+	Taken string `json:"taken,omitempty"`
 	// Suggested is the name to offer someone who has none, from their git user name. "" if that
 	// makes no name, or one already taken.
 	Suggested string `json:"suggested,omitempty"`
 	// Unread is the IDs of the messages sent to them that they haven't opened.
 	Unread []string `json:"unread,omitempty"`
-	// Taken is the device whose person claimed this name first, "" if nobody else did (#268): a
-	// name chosen before people's names were claimed. They are asked to choose another.
-	Taken string `json:"taken,omitempty"`
 	// Nick is the nickname this device's person gave it (#190), "" if none: not the name it is
 	// called by without one, which Device.Nick gives.
 	Nick string `json:"nick,omitempty"`

@@ -1,7 +1,7 @@
 // The Settings view: the account, the theme, and each session's wake-up and busy settings.
 
 import { icon } from "./icons.js";
-import { h, when, agoEl, plural, root } from "./dom.js";
+import { h, when, agoEl, plural, root, committing } from "./dom.js";
 import { ui, me, myName, accountOffers, primaryOffer, offeredNick, repoLabel } from "./state.js";
 import { THEMES, theme, setTheme } from "./preferences.js";
 import { AuthError, api } from "./api.js";
@@ -198,7 +198,7 @@ function accountSection() {
               ui.accountDraft = e.target.value;
             },
             onkeydown: (e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !committing(e)) {
                 e.preventDefault();
                 saveAccount(e.target.value.trim());
               }
@@ -304,7 +304,7 @@ function nickRow() {
           ui.nickDraft = e.target.value;
         },
         onkeydown: (e) => {
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && !committing(e)) {
             e.preventDefault();
             saveNick(e.target.value.trim());
           }

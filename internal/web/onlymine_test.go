@@ -1,12 +1,6 @@
 package web
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // The harness runs the page's own "only yours" filter and its toggle against a few conversations:
 // ann is the person here, and the others are sessions.
@@ -76,27 +70,9 @@ console.log("toggled off: " + ctx.onlyMine + " " + ctx.ui.conversation);
 // narrows all conversations, not a picked session's; with no account there is nothing to filter by.
 // A group chat the person left isn't theirs (#1267).
 func TestOnlyYoursConversations(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("no node")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "page.js")
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(src, pageFunctions(t, "me", "myName", "nameOf", "fromName", "toName", "conversationOf", "groupConversation", "dmKey",
-		"draftConversation", "myMessages", "hasLeft", "yourKeys", "onlyYours", "mineToggle"))
-	harness := filepath.Join(dir, "harness.js")
-	write(harness, onlyMineHarness)
-	b, err := exec.Command(node, harness, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("the harness: %v\n%s", err, b)
-	}
-	got := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n")), "\n")
-	want := []string{
+	got := runPage(t, onlyMineHarness, "me", "myName", "nameOf", "fromName", "toName", "conversationOf", "groupConversation", "dmKey",
+		"draftConversation", "myMessages", "hasLeft", "yourKeys", "onlyYours", "mineToggle")
+	wantLines(t, got, []string{
 		`off: dm:["ann","otter"] dm:["heron","otter"] tag:group:ui tag:group:db tag:group:quiet dm:["ann","wren"]`,
 		`on: dm:["ann","otter"] tag:group:ui dm:["ann","wren"]`,
 		`on, another's open: dm:["ann","otter"] tag:group:ui tag:group:db dm:["ann","wren"]`,
@@ -107,8 +83,5 @@ func TestOnlyYoursConversations(t *testing.T) {
 		`toggled on over another's: true null`,
 		`toggled on over ann's: true tag:group:ui`,
 		`toggled off: false tag:group:db`,
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
+	})
 }

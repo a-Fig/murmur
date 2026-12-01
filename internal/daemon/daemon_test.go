@@ -481,7 +481,7 @@ func TestMessagesNoticesInbox(t *testing.T) {
 	// send's note goes by: who lists a stale device's sessions too.
 	mesh := "refs/murmur/mesh/" + b.self()
 	eventually(t, "bob's start on b's log", func() bool {
-		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(busText(t, remote, b), bob+" started (")
+		return git(t, remote, "for-each-ref", mesh) != "" && strings.Contains(openedLog(t, remote, b), bob+" started (")
 	})
 	sees := func(d *device, addr string) bool {
 		for _, dv := range d.do(proto.Request{Op: proto.OpWho}).Devices {
@@ -660,9 +660,10 @@ func TestLogUnderToolsNameIsIgnored(t *testing.T) {
 	}
 }
 
-// Daemons still running V1 write claims, which this version doesn't have: on refs/murmur/claims,
-// which it leaves unfetched, and as events of kinds it doesn't know, which a reader passes over
-// to read on. Their presence lists their CLI, which who leaves out.
+// V1's claims (removed before 0.1) stand in here for what a newer version may write: refs outside
+// the mesh, which a daemon leaves unfetched, and events of kinds it doesn't know, which a reader
+// passes over to read on. A peer's presence that lists its CLI has it left out of who. No other
+// test pins these, so it stays though no V1 daemon runs.
 func TestV1ClaimsAreIgnored(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -700,49 +701,6 @@ func TestV1ClaimsAreIgnored(t *testing.T) {
 	}
 	if refs := git(t, filepath.Dir(a.gitDir), "for-each-ref", "refs/murmur/claims"); refs != "" {
 		t.Fatalf("the claims ref was fetched: %s", refs)
-	}
-}
-
-// A state.json written by V1 still loads. V1 also kept notes about claims in inboxes, as from
-// Murmur itself: those are dropped, and the rest of the inbox is kept.
-func TestV1StateLoads(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	a := newDevice(t, remote)
-	dev := a.self()
-	// A daemon answers before its first sync (#372), and the sync is what writes state.json here;
-	// who waits for it.
-	a.do(proto.Request{Op: proto.OpWho})
-	a.stop()
-	path := filepath.Join(a.gitDir, brand.StateDir, "state.json")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st map[string]any
-	if err := json.Unmarshal(b, &st); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now().UTC().Format(time.RFC3339Nano)
-	msg := func(id, from, to, subject string) map[string]any {
-		return map[string]any{"v": 1, "id": id, "type": "message", "from": from, "to": to, "subject": subject, "at": at}
-	}
-	st["inbox"] = map[string]any{proto.CLISession: []any{
-		map[string]any{"event": msg("0123456789abcdef", brand.Name, dev+"/"+proto.CLISession,
-			"Your claim 1123456789abcdef has ended: claims made from the CLI end when its daemon stops."),
-			"arrived": at, "noticed": false, "note": true},
-		map[string]any{"event": msg("2123456789abcdef", "old-0001/x", "*", "kept"), "arrived": at, "noticed": false},
-	}}
-	if b, err = json.Marshal(st); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	a.start()
-	if got := a.do(proto.Request{Op: proto.OpInbox}).Messages; len(got) != 1 || got[0].Subject != "kept" {
-		t.Fatalf("CLI's inbox: %+v", got)
 	}
 }
 

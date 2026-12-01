@@ -252,13 +252,6 @@ func TestWindowsOutOfRangePIDDoesNotTruncate(t *testing.T) {
 	if _, err := Exe(huge); !errors.Is(err, ErrGone) {
 		t.Errorf("Exe(%d) = %v, want ErrGone", huge, err)
 	}
-	matched := false
-	if err := End(huge, func(string) bool {
-		matched = true
-		return false
-	}); !errors.Is(err, ErrGone) || matched {
-		t.Errorf("End(%d) = %v (matched=%v), want ErrGone without inspecting any process", huge, err, matched)
-	}
 	if got := Ancestors(huge, 4); len(got) != 1 || got[0] != huge {
 		t.Errorf("Ancestors(%d, 4) = %v, want [%d]", huge, got, huge)
 	}

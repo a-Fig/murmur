@@ -52,7 +52,9 @@ information in the request; a network failure waits quietly for the next hour. A
   swap (#1197): updates turned off during the download install nothing (unless a person asked for
   that install, *Update now* below), and a prerelease isn't installed after a move to stable, nor
   one a return to stable has held back since the check picked it, Update now included (#1212). An
-  install the daemon can't write (a package manager's) is logged once and left alone.
+  install the daemon can't write (a package manager's, owned by another user) is logged once and
+  left alone, and looked up hourly (*Another binary in place* below). One on a read-only file
+  system isn't: the lock gives `EROFS`, not a permission error, so the updater tries each hour.
 - **Restart.** After installing, the daemon waits until no handoff is in flight and no page counts
   as open, or until the page asks for the restart (#240), and until no key to its page that another
   clone's page handed out is still good (#348), since the next daemon's page wouldn't know it. It
@@ -70,7 +72,26 @@ information in the request; a network failure waits quietly for the next hour. A
     yet, as while an installer writes it, is no daemon to restart onto. A daemon whose updater has
     stopped installing (a binary it can't replace) goes on watching, since there, after a sudo
     install to `/usr/local/bin` say, only an installer puts a new binary in place. Its report says
-    it stopped (`Status.Stopped`), as it no longer returns. The watch misses an update at another
+    it stopped (`Status.Stopped`), as it no longer returns. It also looks for a newer release as it
+    stops, if it hasn't found one, and then every hour, so About can say how to install it (#1344):
+    where the update lock can't be taken, the install fails before it looks, and About said "Up to
+    date". That lookup (`lookStopped`) never tries the install or the lock again, and a working
+    one doesn't clear `Failed` or `Stopped`. It goes by the machine's shared answers and is timed
+    as a working updater's hourly check is: from the age of the answer it took (`nextCheck`), not
+    from the lookup, so one that took an answer most of an hour old is followed by another soon
+    after, which then asks GitHub. So each endpoint, the latest release and the list of releases,
+    is asked about once an hour, as a working updater asks it, not each daemon's lookups: on stable
+    one request, on nightly one for each 100 releases, usually one, and one for the latest stable
+    release when a nightly is held back. Going by the shared answers, a request that failed can be
+    tried again after 5 minutes (`sharedFailLife`), as a working updater's can. It ignores changed
+    settings and other daemons' answers. With updates off it looks all the same, and with
+    `MURMUR_NO_UPDATE` it asks nothing. A lookup records what it finds in the clone's
+    `latest.json`, making `.git/murmur` if it isn't there, as lookups with updates off do: a daemon
+    still running after `mur join --leave` or `mur uninstall` stops within about a second, when it finds
+    `joined.json` gone. It covers a binary's folder the daemon can't write (a permission error) and
+    a file system with no hard links; a read-only file system gives neither, and its updater
+    neither stops nor looks.
+    The watch misses an update at another
     path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
     After those, each clone's daemon is restarted by hand. A development build doesn't watch.
     Daemons that start together check together, and one takes the update lock: the others
@@ -98,7 +119,8 @@ information in the request; a network failure waits quietly for the next hour. A
   when updates are off here or the last check failed, which it says apart. It learns the latest
   release from the updater, else from the `latest.json` a daemon in this clone recorded, and never
   asks GitHub itself; `mur version` hears of newer releases the same way, and prints the install
-  command. Settings shows no commands (Tyler, 2026-11-22).
+  command. Settings shows one command, the installer's, only when the updater can't install
+  (#1217, *Update now* below; before that none, Tyler, 2026-11-22).
 - **About's version row** (#1114, Tyler, 2026-11-23, from the v3 design of #1018) says where this
   stands: `mur <version>` with the daemon's protocol and when it last learned of a release ("Checked
   5 minutes ago") under it, and on the right a dot with "Up to date", or a warning dot with "X
@@ -169,37 +191,11 @@ information in the request; a network failure waits quietly for the next hour. A
   machine never stays below the latest stable one (Opus review: a hold on every release would have
   kept back a stable fix). The key is taken off once a newer version is in place, or found running.
   It isn't offered while an update waits for its restart, which would start that update instead.
-  - *Back to a release from before the hold* (#1197, Sol's pre-release review of v0.5.4). v0.5.3
-    and older don't know `murmur.updateSkip`, and take a prerelease whenever `murmur.channel` is
-    `prerelease`: gone back to, v0.5.3 installed the same nightly again, which went back again. So
-    on the nightly channel Back also makes the global `murmur.channel` `prerelease-held`, which
-    those releases read as stable and later ones as nightly, and the updater holds it again just
-    before it installs the release gone back to, in case it reads `prerelease` by then. Once the
-    hold is off, it writes `prerelease` again. While such a release runs, the machine waits for the
-    next stable release, not the next nightly.
-  - *A channel Back can't hold* (#1212, Sol's re-check). v0.5.3 reads `murmur.channel` in every
-    scope, so a repo's own `prerelease` (how `git config murmur.channel prerelease` writes it,
-    v0.5.3's way to nightlies), the system's or an include's still sends it to the nightly. Going
-    back from a prerelease of v0.5.4 or earlier may land on v0.5.3, so Back looks, in this clone
-    and every clone on the machine's record (`internal/clones`, one binary serving them all), for
-    a channel v0.5.3 would still read as `prerelease` with the global one held. If it finds one,
-    it writes nothing and names it, to be taken out. The updater looks again before it goes back
-    to a release from before v0.5.4, for an override made since, and the page then says why it
-    can't go back. From a later prerelease Back doesn't look: the stable release gone back to
-    knows the hold, wherever the channel is set. Back judges by the version running, not knowing
-    the release it will land on, so from a 0.5.4 prerelease after v0.5.4 is out it refuses all the
-    same; the updater, which knows, doesn't. It looks before it writes anything, since a hold
-    written during the look would leave the channel held with nothing held back.
-  - *At most once per install.* What the look can't see (a clone not on the record, a person on
-    v0.5.3 setting `prerelease` again) still sends v0.5.3 to the nightly. So the updater records
-    each install that goes back from the prerelease in the hold (`murmur.updateBack`, the version
-    and the executable's path), before the swap, so that a kill after it loses nothing; a swap that
-    fails takes the record out again. An install found running that prerelease again takes the
-    hold off and stays on it: whatever the older release read chose it (Opus's second review of
-    #1197). Each Back is then one trip at most per install, never a loop. A kill between the record
-    and the swap reads the same way: the nightly stays, and Back is offered again. The hold comes
-    off for the whole machine. Once v0.5.4 is the latest stable release, every release gone back
-    to knows the hold and none of this arises.
+  - *What v0.5.4 to v0.5.6 wrote* (#1197, #1212). To go back to v0.5.3, which knew no hold, those
+    releases also made the global `murmur.channel` `prerelease-held` and recorded each install that
+    went back (`murmur.updateBack`). The latest stable release knows the hold, so nothing writes
+    them now (#1413); a config that has them reads as before, and the updater takes both off with
+    the hold.
 - **What the checksum proves.** It catches corruption or a download inconsistent with the release,
   not who published it: a compromised GitHub account, or a release with a replaced checksum file,
   gets through. Release signing is #193.

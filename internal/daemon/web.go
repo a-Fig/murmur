@@ -162,8 +162,10 @@ func (d *Daemon) servePage(ctx context.Context, ln net.Listener) {
 	// Any local user can connect, and a connection Go keeps open costs the daemon a file descriptor:
 	// one that sends a request and then sits idle would be kept for good, and enough of them would
 	// leave the daemon none for its sessions or git. A tab polls every 3 s, or 15 s when hidden, so
-	// two idle minutes close only a tab's connection that it no longer uses; a request's body is at
-	// most 64 KiB. No write timeout, which would also cut off a handler still at work.
+	// two idle minutes close only a tab's connection that it no longer uses. Over loopback even the
+	// largest request, a send with files of up to 21 MB, arrives in a fraction of the 30 s a request
+	// may take to be read, so that cuts off only a client that has stalled. No write timeout, which
+	// would also cut off a handler still at work.
 	srv := &http.Server{
 		Handler:           page,
 		ReadHeaderTimeout: 10 * time.Second,

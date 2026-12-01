@@ -218,11 +218,18 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		// An error can carry text a git remote or GitHub chose; none of it may act on the terminal
-		// (#1332).
-		fmt.Fprintf(os.Stderr, "%s: %s\n", brand.Command, termtext.Clean(err.Error()))
+		fmt.Fprintf(os.Stderr, "%s: %s\n", brand.Command, errorText(err))
 		os.Exit(1)
 	}
+}
+
+// errorText is an error as main prints it. An error can carry text a git remote or GitHub chose;
+// none of it may act on the terminal (#1332). It can carry a remote's URL as well, and a daemon's
+// stderr is its log, so the user and password, the query and the fragment of a URL are taken out
+// (logfile.Redact), after the cleaning: a control sequence taken out first can't split a URL the
+// pattern would then miss.
+func errorText(err error) string {
+	return logfile.Redact(termtext.Clean(err.Error()))
 }
 
 // leadingDirs takes the -C DIR options that come before the command, as git does: `mur -C DIR stop`
@@ -518,7 +525,7 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	if len(refs.Made) > 0 {
 		var lines strings.Builder
 		for _, ref := range refs.Made {
-			fmt.Fprintf(&lines, "Made %s on %s.\n", ref, refs.Remote)
+			fmt.Fprintf(&lines, "Made %s on %s.\n", ref, logfile.Redact(refs.Remote))
 		}
 		made = lines.String()
 	}
@@ -526,7 +533,7 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	if errors.Is(err, setup.ErrNoBranch) {
 		// The repo is set up all the same, as --refs-only would leave it, so this is no failure:
 		// exit 0, as an agent following setup.md goes on to join. It says the section is missing.
-		fmt.Fprintf(out, "%s has no branch yet, so there is no commit to add the section to.\n%s", refs.Remote, made)
+		fmt.Fprintf(out, "%s has no branch yet, so there is no commit to add the section to.\n%s", logfile.Redact(refs.Remote), made)
 		fmt.Fprintf(out, "\nThe repo is set up: `%[1]s join` works here. Nothing in its files mentions %[2]s, so teammates'\n"+
 			"agents won't know to join unless someone tells them. For a repo that is to stay without files,\n"+
 			"`%[1]s init --refs-only` is the form to use; once it has a first commit, `%[1]s init` adds the section.\n",
@@ -548,9 +555,9 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	switch {
 	case p.SHA == "":
 		if made == "" {
-			fmt.Fprintf(out, "Already set up on %s's %s; nothing pushed.\n", p.Remote, p.Branch)
+			fmt.Fprintf(out, "Already set up on %s's %s; nothing pushed.\n", logfile.Redact(p.Remote), p.Branch)
 		} else {
-			fmt.Fprintf(out, "%s's %s already has the section.\n%s", p.Remote, p.Branch, made)
+			fmt.Fprintf(out, "%s's %s already has the section.\n%s", logfile.Redact(p.Remote), p.Branch, made)
 		}
 		if p.Checkout != "" {
 			fmt.Fprintf(out, "%s%s.\n", strings.ToUpper(p.Checkout[:1]), p.Checkout[1:])
@@ -558,14 +565,14 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 		reportPublic(ctx, *dir, out)
 		return nil
 	case p.Pending:
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, termtext.Clean(p.Refused))
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, logfile.Redact(termtext.Clean(p.Refused)))
 		fmt.Fprintf(out, "Its branch %s already has the section (%s) from an earlier init; nothing pushed.\n", p.Fallback, short)
 	case p.Fallback != "":
-		fmt.Fprintf(out, "%s refused the push to %s: %s\n", p.Remote, p.Branch, termtext.Clean(p.Refused))
-		fmt.Fprintf(out, "Pushed %s to a new branch on %s, %s, instead:\n", short, p.Remote, p.Fallback)
+		fmt.Fprintf(out, "%s refused the push to %s: %s\n", logfile.Redact(p.Remote), p.Branch, logfile.Redact(termtext.Clean(p.Refused)))
+		fmt.Fprintf(out, "Pushed %s to a new branch on %s, %s, instead:\n", short, logfile.Redact(p.Remote), p.Fallback)
 		list()
 	default:
-		fmt.Fprintf(out, "Pushed %s to %s's %s:\n", short, p.Remote, p.Branch)
+		fmt.Fprintf(out, "Pushed %s to %s's %s:\n", short, logfile.Redact(p.Remote), p.Branch)
 		list()
 	}
 	fmt.Fprint(out, made)
@@ -611,11 +618,11 @@ func initRefsOnly(ctx context.Context, dir string, out io.Writer) error {
 		return err
 	}
 	if len(s.Made) == 0 {
-		fmt.Fprintf(out, "Already set up: %s has %s; nothing changed.\n", s.Remote, strings.Join(s.Had, " and "))
+		fmt.Fprintf(out, "Already set up: %s has %s; nothing changed.\n", logfile.Redact(s.Remote), strings.Join(s.Had, " and "))
 		return nil
 	}
 	for _, ref := range s.Made {
-		fmt.Fprintf(out, "Made %s on %s.\n", ref, s.Remote)
+		fmt.Fprintf(out, "Made %s on %s.\n", ref, logfile.Redact(s.Remote))
 	}
 	if len(s.Had) > 0 {
 		fmt.Fprintf(out, "%s was there already and is left as it is.\n", strings.Join(s.Had, " and "))

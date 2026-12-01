@@ -196,7 +196,8 @@ func TestBack(t *testing.T) {
 	if err != nil || s.CanGoBack || s.Skip != nightly || s.Hold != "Going back to the latest stable release." {
 		t.Fatalf("going back: %+v, %v", s, err)
 	}
-	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "updateSkip = "+nightly) {
+	// The hold is all Back writes: the channel stays as `mur updates nightly` wrote it.
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "updateSkip = "+nightly) || !strings.Contains(string(b), "channel = prerelease\n") {
 		t.Fatalf("global config:\n%s", b)
 	}
 	if s := Read(ctx, noEnv, gitDir, "1.2.4"); s.Hold != "On stable until the next nightly after "+nightly+"." {

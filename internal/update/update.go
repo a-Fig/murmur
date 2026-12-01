@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/a-Fig/murmur/internal/brand"
-	"github.com/a-Fig/murmur/internal/gitx"
 	"github.com/a-Fig/murmur/internal/proc"
 )
 
@@ -87,8 +86,8 @@ type Status struct {
 	// Error is why a check Install asked for failed, in words to show to the person who asked.
 	Error string
 	// Stopped says this updater installs nothing more until the daemon restarts, as it can't
-	// replace its binary. Run goes on watching for one an installer puts in place, so its return
-	// doesn't say so.
+	// replace its binary. Run goes on watching for one an installer puts in place, and looking for
+	// newer releases, so its return doesn't say so.
 	Stopped bool
 }
 
@@ -105,7 +104,7 @@ func Off(ctx context.Context, getenv func(string) string, gitDir string) bool {
 // channel. It is a key of its own because daemons from before it read murmur.update as a bool, and
 // they ignore this one, so they keep taking stable releases until one of those brings the channel.
 //
-// While a return to stable holds, the value is heldNightly, which v0.5.3 and older read as stable.
+// heldNightly, which v0.5.4 to v0.5.6 wrote while a return to stable held, is the nightly channel too.
 func Prerelease(ctx context.Context, gitDir string) bool {
 	return nightly(last(configValues(ctx, gitDir, channelKey), "").value)
 }
@@ -184,7 +183,8 @@ func Run(ctx context.Context, o Options, restart func()) {
 	o.answered = &answered
 	// stopped is why this updater installs nothing more until the daemon restarts: the binary's
 	// directory isn't writable, say, after a sudo install to /usr/local/bin. It still watches, as
-	// there only an installer puts a new binary in place, and that is the one to restart onto.
+	// there only an installer puts a new binary in place, and that is the one to restart onto. And
+	// it looks every hour for a newer release, for the page to say how to install it (lookStopped).
 	var stopped error
 	waiting := false // the binary in place hasn't answered `version` yet
 	for {
@@ -234,6 +234,15 @@ func Run(ctx context.Context, o Options, restart func()) {
 		}
 		checked = time.Now()
 		answered = time.Time{}
+		if stopped != nil {
+			s := lookStopped(ctx, o)
+			if ctx.Err() != nil {
+				return
+			}
+			report(s)
+			timer.Reset(nextCheck(answered, o.Every))
+			continue
+		}
 		// At every check, not only as the daemon starts: a backup stays while a process still runs
 		// it, an MCP server for days, and went only at the next daemon start after that process
 		// ended, which an update's restart is the usual cause of (#1171).
@@ -304,11 +313,17 @@ func Run(ctx context.Context, o Options, restart func()) {
 			}
 			if errors.Is(err, os.ErrPermission) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
-				continue // no timer: it checks no more, and watches
-			}
-			if stopped != nil {
+			} else if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
-				continue
+			}
+			// Where the update lock can't be taken, install fails before it looks for a release
+			// (#1344). Its report went first, so the page stops offering Update now meanwhile.
+			if stopped != nil && latest == "" {
+				s := lookStopped(ctx, o)
+				if ctx.Err() != nil {
+					return
+				}
+				report(s)
 			}
 		}
 		timer.Reset(nextCheck(answered, o.Every))
@@ -422,17 +437,6 @@ func install(ctx context.Context, o Options, original os.FileInfo, want string) 
 	// channel. Stable releases still do, so the machine never stays below the latest of them.
 	skip := skipped(ctx, o.GitDir, o.Version)
 	clearSkip(ctx, o, o.Version)
-	if skip != "" && same(skip, o.Version) && wentBack(ctx, o.GitDir, skip, o.Executable) {
-		// This install went back from this prerelease once, and it runs again: the release gone
-		// back to took it again, so whatever that release reads chose it (#1197). v0.5.3 and older
-		// know no hold, and take it whenever any git config file says murmur.channel prerelease,
-		// a repo's own as `git config murmur.channel prerelease` writes it, or a person setting it
-		// again. Going back again would loop, a download and a restart each time, so the hold
-		// comes off and the prerelease stays.
-		o.Log.Printf("self-update: back on %s after going back from it, so it was chosen again: %s comes off", o.Version, skipKey)
-		takeHoldOff(ctx, o)
-		skip = ""
-	}
 	rel, back, err := target(ctx, o, skip)
 	if err != nil {
 		return false, latest, err
@@ -445,19 +449,6 @@ func install(ctx context.Context, o Options, original os.FileInfo, want string) 
 	}
 	recordRelease(o.GitDir, rel)
 	latest = strings.TrimPrefix(rel.Tag, "v")
-	// A release from before the hold would install this prerelease again wherever the channel
-	// still reads "prerelease" to it (#1212). Back refuses that; this is for an override made since,
-	// found before anything downloads, so a refused going back costs no download at each check.
-	if back && newer(holdAware, rel.Tag) {
-		// Held first, as it is again before the swap, so that an include of the global file that
-		// says prerelease shows (Opus review): held with the hold beside it is how Back leaves it.
-		if _, err = holdChannel(ctx, o.GitDir); err != nil {
-			return false, latest, err
-		}
-		if where, _ := unheld(ctx, o.GitDir, o.Version, true); where != "" {
-			return false, latest, fmt.Errorf("%s sets %s prerelease, which %s reads past the hold, so it would install %s again", where, channelKey, latest, o.Version)
-		}
-	}
 	if want != "" && !same(want, rel.Tag) {
 		return false, latest, fmt.Errorf("%w: %s is the release to install now, not %s", errNotAsked, latest, want)
 	}
@@ -520,25 +511,7 @@ func install(ctx context.Context, o Options, original os.FileInfo, want string) 
 	if hold := last(configValues(ctx, o.GitDir, skipKey), "").value; !back && validVersion(hold) && prerelease(rel.Tag) && !newer(rel.Tag, hold) {
 		return false, latest, fmt.Errorf("%w: %s is held back, since this machine went back to stable from %s", errNotAsked, latest, strings.TrimPrefix(hold, "v"))
 	}
-	record := skip + " " + o.Executable
-	if back {
-		if _, err = holdChannel(ctx, o.GitDir); err != nil {
-			return false, latest, err
-		}
-		// The record of going back goes in before the swap, so that a kill after it can't lose it
-		// and cost another trip (#1212); a swap that fails takes it out again. A kill between the
-		// two leaves a record of a going back that didn't happen: the next check, back on this
-		// prerelease, then takes the hold off rather than going back, and Back is offered again.
-		if _, err = (gitx.Git{Dir: o.GitDir}).Run(ctx, "", "config", "--global", "--add", backKey, record); err != nil {
-			return false, latest, err
-		}
-	}
 	if err = replace(o.Executable, data, o.OS, osFiles); err != nil {
-		if back {
-			if _, uerr := (gitx.Git{Dir: o.GitDir}).Run(context.WithoutCancel(ctx), "", "config", "--global", "--fixed-value", "--unset-all", backKey, record); uerr != nil {
-				o.Log.Printf("self-update: couldn't take the record of going back out of %s: %v", backKey, uerr)
-			}
-		}
 		return false, latest, err
 	}
 	clearSkip(ctx, o, latest)
@@ -570,16 +543,19 @@ func look(ctx context.Context, o Options) (latest string, err error) {
 	return strings.TrimPrefix(rel.Tag, "v"), nil
 }
 
-// wentBack says the install at exe has gone back to stable from skip before: backKey has it, as
-// the updater records it once the release gone back to is in place.
-func wentBack(ctx context.Context, gitDir, skip, exe string) bool {
-	for _, v := range configValues(ctx, gitDir, backKey) {
-		version, path, ok := strings.Cut(v.value, " ")
-		if ok && same(version, skip) && path == exe {
-			return true
-		}
+// lookStopped is a check by an updater that has stopped (Status.Stopped), and what it reports: it
+// looks for the release out, as look does, and doesn't try to install it or take the update lock.
+// A lookup that works doesn't mean the updater does, so the report still says it failed and
+// stopped. It asks GitHub no more than a working updater's hourly check: it goes by the machine's
+// shared answers even after Update now (never fresh), and not at all with MURMUR_NO_UPDATE. A
+// failed one waits for the next.
+func lookStopped(ctx context.Context, o Options) Status {
+	o.fresh = false
+	s := Status{Off: Off(ctx, o.Getenv, o.GitDir), Failed: true, Stopped: true}
+	if !envOff(o.Getenv) {
+		s.Latest, _ = look(ctx, o)
 	}
-	return false
+	return s
 }
 
 // clearSkip takes murmur.updateSkip off once version, the one running or just installed, has
@@ -594,11 +570,11 @@ func clearSkip(ctx context.Context, o Options, version string) {
 	takeHoldOff(ctx, o)
 }
 
-// takeHoldOff takes murmur.updateSkip off, with the record of going back from it (backKey), and
-// makes a held channel "prerelease" again.
+// takeHoldOff takes murmur.updateSkip off, with what v0.5.4 to v0.5.6 wrote beside it (backKey,
+// heldNightly), which those releases still read.
 func takeHoldOff(ctx context.Context, o Options) {
-	// The record first: a hold left without it is a hold Back wrote, while a record left without
-	// the hold would take the next Back for one already gone back from (Opus review).
+	// The record first: to those releases, a record left without the hold would take the next Back
+	// for one already gone back from (Opus review).
 	for _, key := range []string{backKey, skipKey} {
 		if last(configValues(ctx, o.GitDir, key), "global").value == "" {
 			continue // as at almost every check: git is asked only to read
@@ -608,10 +584,9 @@ func takeHoldOff(ctx context.Context, o Options) {
 			return
 		}
 	}
-	// With the hold off, the channel Back held reads "prerelease" again, as `mur updates nightly`
-	// writes it (#1197).
+	// A channel those releases held reads "prerelease" again, as `mur updates nightly` writes it.
 	if strings.EqualFold(last(configValues(ctx, o.GitDir, channelKey), "global").value, heldNightly) {
-		if _, err := (gitx.Git{Dir: o.GitDir}).Run(ctx, "", "config", "--global", "--replace-all", channelKey, "prerelease"); err != nil {
+		if err := setGlobal(ctx, o.GitDir, channelKey, "prerelease"); err != nil {
 			o.Log.Printf("self-update: couldn't set %s back to prerelease: %v", channelKey, err)
 		}
 	}

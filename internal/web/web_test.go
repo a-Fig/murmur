@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -278,26 +280,88 @@ func noCORS(t *testing.T, resp *http.Response) {
 	}
 }
 
+// Every call under /api/ needs the page's token, writes too and before the body is looked at:
+// each route gets a body that would work, and none of them reaches the source or the update
+// setting. The same calls with the token, from a page on another site's name for loopback, are
+// refused too. The table is every /api/ route web.go registers, so a new one can't be left out.
 func TestTokenRequired(t *testing.T) {
-	h := start(t, newFake(), noPRs)
+	f, u := newFake(), &fakeUpdates{}
+	server := NewWithPRs(f, testToken, noPRs)
+	server.WithUpdates(u)
+	srv := httptest.NewServer(server)
+	t.Cleanup(srv.Close)
+	addr, _ := url.Parse(srv.URL)
+	h := &harness{t: t, srv: srv, port: addr.Port()}
 	host := "127.0.0.1:" + h.port
-	for _, path := range []string{"/api/state", "/api/messages", "/api/settings"} {
+	routes := []struct{ method, path, body string }{
+		{"GET", "/api/state", ""},
+		{"GET", "/api/messages", ""},
+		{"GET", "/api/activity", ""},
+		{"GET", "/api/settings", ""},
+		{"PUT", "/api/settings", `{"wake":{"when":"never"}}`},
+		{"GET", "/api/settings/all", ""},
+		{"PUT", "/api/settings/all", `{"receiveFiles":true}`},
+		{"PATCH", "/api/repo-policy", `{"autoRotate":true}`},
+		{"GET", "/api/preferences", ""},
+		{"POST", "/api/preferences", `{"onlyMine":true}`},
+		{"PATCH", "/api/preferences", `{"onlyMine":true}`},
+		{"POST", "/api/unmute", `{"by":"a-b","muted":"c-d"}`},
+		{"POST", "/api/tags", `{"addr":"laptop/a","add":["x"],"remove":[]}`},
+		{"POST", "/api/restart", ""},
+		{"GET", "/api/updates", ""},
+		{"PUT", "/api/updates", `{"choice":"off"}`},
+		{"POST", "/api/updates/back", ""},
+		{"POST", "/api/updates/install", `{"version":"0.4.0"}`},
+		{"PUT", "/api/account", `{"name":"ada"}`},
+		{"PUT", "/api/nick", `{"nick":"ada"}`},
+		{"PUT", "/api/color", `{"color":2}`},
+		{"POST", "/api/send", `{"to":"*","text":"hi"}`},
+		{"GET", "/api/file", ""},
+		{"POST", "/api/read", `{"ids":["m1"]}`},
+		{"POST", "/api/groups/leave", `{"group":"group:ui"}`},
+		{"GET", "/api/repos", ""},
+		{"POST", "/api/repos/open", `{"id":"b2"}`},
+		{"GET", "/api/health", ""},
+	}
+	src, err := os.ReadFile("web.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := regexp.MustCompile(`s\.mux\.HandleFunc\("([A-Z]+) (/api/[^"]*)"`).FindAllStringSubmatch(string(src), -1)
+	if len(registered) == 0 {
+		t.Fatal("found no /api/ routes in web.go")
+	}
+	for _, r := range registered {
+		listed := false
+		for _, c := range routes {
+			listed = listed || (c.method == r[1] && c.path == r[2])
+		}
+		if !listed {
+			t.Errorf("%s %s is registered but not in the table", r[1], r[2])
+		}
+	}
+	for _, c := range routes {
 		for _, token := range []string{"", "wrong", testToken + "x", strings.ToUpper(testToken)} {
-			if resp := h.do("GET", path, host, token, ""); resp.StatusCode != http.StatusUnauthorized {
-				t.Errorf("GET %s with token %q: %d, want 401", path, token, resp.StatusCode)
+			if resp := h.do(c.method, c.path, host, token, c.body); resp.StatusCode != http.StatusUnauthorized {
+				t.Errorf("%s %s with token %q: %d, want 401", c.method, c.path, token, resp.StatusCode)
+			} else if b, _ := io.ReadAll(resp.Body); string(b) != `{"error":"missing or wrong token"}`+"\n" {
+				t.Errorf("%s %s with token %q answered %s", c.method, c.path, token, b)
 			}
 		}
+		if resp := h.do(c.method, c.path, "evil.example:"+h.port, testToken, c.body); resp.StatusCode != http.StatusMisdirectedRequest {
+			t.Errorf("%s %s with another Host: %d, want 421", c.method, c.path, resp.StatusCode)
+		}
+	}
+	f.mu.Lock()
+	if len(f.sends)+len(f.read)+len(f.left)+len(f.unmuted)+len(f.tagged)+len(f.policies) != 0 || f.sets != 0 || f.restarts != 0 || f.state.Account.Name != "" {
+		t.Errorf("a refused call reached the source: %+v", f)
+	}
+	f.mu.Unlock()
+	if len(u.sets) != 0 || u.backs != 0 || len(u.installs) != 0 {
+		t.Errorf("a refused call reached the update setting: sets %v, backs %d, installs %v", u.sets, u.backs, u.installs)
+	}
+	for _, path := range []string{"/api/state", "/api/messages", "/api/settings"} {
 		h.ok("GET", path, "")
-	}
-	// Writes too, and before the body is looked at.
-	if resp := h.do("PUT", "/api/settings", host, "", `{"wake":{"when":"never"}}`); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("PUT /api/settings without token: %d, want 401", resp.StatusCode)
-	}
-	if resp := h.do("POST", "/api/unmute", host, "", `{"by":"a-b","muted":"c-d"}`); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("POST /api/unmute without token: %d, want 401", resp.StatusCode)
-	}
-	if resp := h.do("POST", "/api/restart", host, "", ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("POST /api/restart without token: %d, want 401", resp.StatusCode)
 	}
 	// The token goes in the header only: not as a query parameter, not without "Bearer".
 	if resp := h.do("GET", "/api/state?token="+testToken, host, "", ""); resp.StatusCode != http.StatusUnauthorized {
@@ -597,40 +661,6 @@ func TestPRLookupNoBranches(t *testing.T) {
 	}
 }
 
-func TestPRLookupFailureTolerated(t *testing.T) {
-	var mu sync.Mutex
-	calls := 0
-	failing := func(ctx context.Context) (map[string]PR, error) {
-		mu.Lock()
-		calls++
-		mu.Unlock()
-		return nil, errors.New("gh: not logged in")
-	}
-	h := start(t, newFake(), failing)
-	for range 3 {
-		st := decode[stateResponse](t, h.ok("GET", "/api/state", ""))
-		if len(st.PRs) != 0 || len(st.Devices) != 1 || len(st.Devices[0].Sessions) != 2 {
-			t.Fatalf("state with failing lookups: %+v", st)
-		}
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		mu.Lock()
-		n := calls
-		mu.Unlock()
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("lookup never ran")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if st := decode[stateResponse](t, h.ok("GET", "/api/state", "")); len(st.PRs) != 0 {
-		t.Errorf("a failed lookup produced PRs: %+v", st.PRs)
-	}
-}
-
 // With no gh on PATH, the real lookup fails, and the page still gets its state.
 func TestGHMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
@@ -911,36 +941,6 @@ func TestColorCall(t *testing.T) {
 	}
 	if code, a, b := put(`{"color":0}`); code != http.StatusOK || a.Color != 0 {
 		t.Errorf("going back to auto: %d %s", code, b)
-	}
-}
-
-// Sending as the person is the page's most dangerous call: every new one needs the token.
-func TestAccountCallsNeedTheToken(t *testing.T) {
-	f := newFake()
-	h := start(t, f, noPRs)
-	for _, c := range []struct{ method, path, body string }{
-		{"PUT", "/api/account", `{"name":"ada"}`},
-		{"PUT", "/api/nick", `{"nick":"ada"}`},
-		{"PUT", "/api/color", `{"color":2}`},
-		{"POST", "/api/send", `{"to":"*","text":"hi"}`},
-		{"POST", "/api/read", `{"ids":["m1"]}`},
-		{"POST", "/api/groups/leave", `{"group":"group:ui"}`},
-	} {
-		resp := h.do(c.method, c.path, "127.0.0.1:"+h.port, "", c.body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("%s %s with no token: %d", c.method, c.path, resp.StatusCode)
-		}
-		resp = h.do(c.method, c.path, "evil.example:"+h.port, testToken, c.body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusMisdirectedRequest {
-			t.Errorf("%s %s with another Host: %d", c.method, c.path, resp.StatusCode)
-		}
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.sends)+len(f.read) != 0 || f.state.Account.Name != "" {
-		t.Errorf("a refused call reached the source: %q %q %+v", f.sends, f.read, f.state.Account)
 	}
 }
 

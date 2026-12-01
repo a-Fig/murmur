@@ -219,6 +219,13 @@ func Watched(ctx context.Context) bool {
 	return !hidden
 }
 
+// refreshesGitHub says whether a call may start a gh listing: one from a page someone can see, or
+// from the desktop app's, whose person is waiting for it even with its window hidden. A tab nobody
+// can see still polls, to be current when it is looked at, and gets what is cached (#1378).
+func refreshesGitHub(ctx context.Context) bool {
+	return Watched(ctx) || InApp(ctx)
+}
+
 // hostOK accepts only a Host naming the loopback address and port the request arrived on. A
 // page on another site that rebinds its own name to 127.0.0.1 still sends its own name here.
 func hostOK(r *http.Request) bool {
@@ -284,7 +291,7 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 			branches = append(branches, ss.Branch)
 		}
 	}
-	writeJSON(w, stateResponse{State: st, PRs: s.prs.get(branches)})
+	writeJSON(w, stateResponse{State: st, PRs: s.prs.answer(branches, refreshesGitHub(r.Context()))})
 }
 
 type messagesResponse struct {

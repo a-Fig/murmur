@@ -23,6 +23,10 @@ import (
 // command added to it would leave a mixed entry, and the allow rule for the name would approve that
 // server's tools (#1213). Join refuses it before it edits the file or writes any approval, and
 // uninstall leaves it.
+//
+// Antigravity and Muse get the same merge through mergeServerEntry, for their own shapes (#1364),
+// and refuse a remote entry as well. Their uninstalls take the whole entry out without listing the
+// user's fields that went with it. OpenCode's join still replaces its entry whole (#1412).
 
 // errRemoteServer is a `murmur` entry in mcp.json that is a remote server.
 var errRemoteServer = errors.New(`"mcpServers.` + brand.MCPServer + `" is a remote server (it has a url, or a type other than stdio), not a local one ` +
@@ -87,6 +91,87 @@ func mergeMCPServer(text, exe string, args []string) (out string, changed, added
 		changed = changed || did
 	}
 	return out, changed, false, nil
+}
+
+// entryField is one field join sets on Murmur's server entry, at path inside the entry.
+type entryField struct {
+	path []string
+	val  any
+}
+
+// entrySpec is how join writes Murmur's entry for one agent whose entry has a shape of its own
+// (Antigravity's, Muse's, #1364), for mergeServerEntry.
+type entrySpec struct {
+	path  []string         // where the entry is
+	whole *jsonedit.Object // a new entry
+	owned []entryField     // set on every join
+	// drop are the fields that can't stand beside one join sets, taken out: Muse's "required"
+	// beside "mode" loses every server.
+	drop      []string
+	remote    func(map[string]any) bool // a remote server, which join refuses
+	errRemote error
+}
+
+// mergeServerEntry is mergeMCPServer for an agent whose entry has another shape. A new entry is s's
+// whole; on one that is there, join sets the owned fields, takes out the
+// fields s drops, and keeps every other field. An owned field inside an object that is null (an
+// "env": null) is set as if the object were missing. An entry that isn't an object, a null one
+// included, is an error, as for Cursor and Kiro; a remote one is s's errRemote. Both are found
+// before anything changes.
+func mergeServerEntry(text string, s entrySpec) (out string, changed, added bool, err error) {
+	raw, found, err := jsonedit.GetIn(text, s.path)
+	if err != nil {
+		return "", false, false, err
+	}
+	if !found {
+		out, changed, err = jsonedit.SetIn(text, s.path, s.whole)
+		return out, changed, true, err
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(raw), &obj) != nil || obj == nil {
+		return "", false, false, fmt.Errorf("%q isn't an object", strings.Join(s.path, "."))
+	}
+	if s.remote(obj) {
+		return "", false, false, s.errRemote
+	}
+	out = text
+	set := func(at []string, v any) error {
+		var did bool
+		out, did, err = jsonedit.SetIn(out, at, v)
+		changed = changed || did
+		return err
+	}
+	for _, f := range s.owned {
+		at := append(slices.Clone(s.path), f.path...)
+		if len(f.path) > 1 {
+			if v, there := obj[f.path[0]]; there && v == nil {
+				if err := set(at[:len(s.path)+1], jsonedit.New()); err != nil {
+					return "", false, false, err
+				}
+				obj[f.path[0]] = map[string]any{}
+			}
+		}
+		if err := set(at, f.val); err != nil {
+			return "", false, false, err
+		}
+	}
+	for _, k := range s.drop {
+		var did bool
+		if out, did, err = jsonedit.DeleteIn(out, append(slices.Clone(s.path), k)); err != nil {
+			return "", false, false, err
+		}
+		changed = changed || did
+	}
+	return out, changed, false, nil
+}
+
+// remoteEntryError is Murmur's entry at path (dotted) being a remote server, which join leaves as it
+// is.
+type remoteEntryError struct{ path string }
+
+func (r remoteEntryError) Error() string {
+	return `"` + r.path + `" is a remote server, not a local one ` + brand.Command +
+		` can set up, so it was left alone; rename it or take it out of the file, then run ` + "`" + brand.Command + " join` again"
 }
 
 // setMCPServerFile writes Murmur's server into the file at path, making the file and its directory

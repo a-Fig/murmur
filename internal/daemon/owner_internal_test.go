@@ -142,19 +142,20 @@ func TestTransferWaitsForActiveDevicesToUnderstandIt(t *testing.T) {
 	d.st.TeamOwnerChecked = true
 	to := "peer-0001"
 	d.st.Pins[to] = &keyPin{Sign: bus.SignPublic(bus.NewSignKey()), Box: bus.BoxPublic(bus.NewBoxKey())}
-	d.peers[to] = &peer{pres: bus.Presence{Device: to, TeamAdmin: teamAdminTransfer}}
+	d.peers[to] = &peer{pres: bus.Presence{Device: to, TeamAdmin: teamAdminLevel}}
 	old := "peer-0002"
 	d.peers[old] = &peer{pres: bus.Presence{Device: old}}
 	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil {
 		t.Fatal("transferred ownership with an older device online")
 	}
-	d.peers[old].pres.TeamAdmin = teamAdminTransfer
+	d.peers[old].pres.TeamAdmin = teamAdminLevel
 	// The recipient also has to follow the automatic rotation setting: as owner, an older version
 	// would rotate with it off, and drop it when it signs the next policy (Sol's review of #1289).
-	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil || !strings.Contains(err.Error(), "automatic key rotation") {
+	d.peers[to].pres.TeamAdmin = 0
+	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil || !strings.Contains(err.Error(), "update Murmur on") {
 		t.Fatalf("transferred ownership to a device that ignores the rotation setting: %v", err)
 	}
-	d.peers[to].pres.TeamAdmin = teamAdminAutoRotate
+	d.peers[to].pres.TeamAdmin = teamAdminLevel
 	if _, err := d.ownerTransferLocked(to, time.Now()); err != nil {
 		t.Fatalf("transfer after the active device updates: %v", err)
 	}

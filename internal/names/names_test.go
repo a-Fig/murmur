@@ -73,28 +73,8 @@ func TestGenerateIsValid(t *testing.T) {
 	}
 }
 
-func TestGenerateDeterministic(t *testing.T) {
-	a, b := seeded(7), seeded(7)
-	for range 100 {
-		x, err := Generate(a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		y, err := Generate(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if x != y {
-			t.Fatalf("same reader state gave %q and %q", x, y)
-		}
-	}
-	x, _ := Generate(seeded(1))
-	y, _ := Generate(seeded(2))
-	if x == y {
-		t.Errorf("different seeds both gave %q", x)
-	}
-}
-
+// Generate is a function of the bytes it reads: the same bytes give the same name, and these give
+// the first words of each list, then the second.
 func TestGenerateMapsBytesToWords(t *testing.T) {
 	// Index 0 of each list, then index 1 of each list, as big-endian 32-bit draws.
 	r := bytes.NewReader([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1})

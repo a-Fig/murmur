@@ -35,8 +35,8 @@ const (
 
 var antigravityAllowPath = []string{"permissions", "allow"}
 
-// approvalNote is a tool approval rule join couldn't add. It is a note, not a problem: the server
-// and the hook still run, and Murmur's tools ask before each call.
+// approvalNote is a tool approval rule join couldn't add, or a file of the user's it left alone
+// (Grok's hook file, #1364). It is a note, not a problem: Murmur's server still runs.
 type approvalNote string
 
 func (n approvalNote) Error() string { return string(n) }
@@ -98,10 +98,7 @@ func (e Env) registerAntigravityAt(h agentHome) (did []string, fresh bool, err e
 		return nil, false, nil
 	}
 	path := filepath.Join(h.Dir, "config", "mcp_config.json")
-	entry := jsonedit.New()
-	entry.Set("command", e.Exe)
-	entry.Set("args", toAny(antigravityArgs))
-	changed, fresh, err := setJSONIn(path, []string{"mcpServers", brand.MCPServer}, entry)
+	changed, fresh, err := setAntigravityServer(path, e.Exe)
 	if err != nil {
 		return nil, false, err
 	}
@@ -155,6 +152,53 @@ func (e Env) hasAntigravity(h agentHome) bool {
 		return true
 	}
 	return isDir(filepath.Join(h.Dir, "antigravity")) || isDir(filepath.Join(h.Dir, antigravityCLI))
+}
+
+// isAntigravityRemote says an entry in Antigravity's mcp_config.json is a remote server. Antigravity
+// reads a remote server's address from serverUrl; older pages of its docs also name url and httpUrl
+// (antigravity.google/docs/mcp, read 2026-11-29).
+func isAntigravityRemote(entry map[string]any) bool {
+	for _, k := range []string{"serverUrl", "httpUrl"} {
+		if _, ok := entry[k]; ok {
+			return true
+		}
+	}
+	return isRemoteServer(entry)
+}
+
+// setAntigravityServer writes Murmur's server in the mcp_config.json at file, making the file and
+// its directory where they aren't there. An entry the user already has keeps every field but
+// command and args, as Cursor's does (#1364); a remote server named murmur is refused, and with it
+// the hook and the approval that would follow (#1213). added is true where the entry is new.
+func setAntigravityServer(file, exe string) (changed, added bool, err error) {
+	b, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return false, false, err
+	}
+	text := string(b)
+	if strings.TrimSpace(text) == "" {
+		text = "{}\n"
+	}
+	path := []string{"mcpServers", brand.MCPServer}
+	whole := jsonedit.New()
+	whole.Set("command", exe)
+	whole.Set("args", toAny(antigravityArgs))
+	out, changed, added, err := mergeServerEntry(text, entrySpec{path: path, whole: whole,
+		owned:  []entryField{{[]string{"command"}, exe}, {[]string{"args"}, toAny(antigravityArgs)}},
+		remote: isAntigravityRemote, errRemote: remoteEntryError{"mcpServers." + brand.MCPServer}})
+	if err != nil {
+		return false, false, fmt.Errorf("%s: %w", file, err)
+	}
+	if !changed {
+		return false, false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return false, false, err
+	}
+	if err := writeAtomic(file, []byte(out), 0o600); err != nil {
+		return false, false, fmt.Errorf("%s: %w", file, err)
+	}
+	return true, added, nil
 }
 
 // setJSONIn sets path in the JSON file at path to v, making the file, and its directory, if they

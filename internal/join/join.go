@@ -17,6 +17,7 @@ import (
 	"github.com/a-Fig/murmur/internal/client"
 	"github.com/a-Fig/murmur/internal/clones"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/logfile"
 	"github.com/a-Fig/murmur/internal/publicrepo"
 	"github.com/a-Fig/murmur/internal/t3"
 )
@@ -321,8 +322,7 @@ func Join(ctx context.Context, e Env, dir string) (Report, error) {
 		}
 	}
 	// A daemon left running by an older mur answers, but can't do what this one does (hand a message
-	// over as a turn, for one): it is replaced. One from before proof (0.2) can't be asked to stop,
-	// and Replace ends it by its process (#394).
+	// over as a turn, for one): it is replaced.
 	steps.start("starting this clone's daemon")
 	c, err := client.Connect(ctx, p.GitDir, false)
 	switch {
@@ -397,6 +397,7 @@ func setUp(ctx context.Context, gitDir string) error {
 	refs, err := (&bus.Repo{Git: g, Remote: remote}).ListRemote(ctx)
 	switch {
 	case ctx.Err() != nil:
+		remote = logfile.Redact(remote)
 		return fmt.Errorf("%s didn't answer within %d s, so join couldn't see whether this repo is set up for %s; run `%s join` again",
 			remote, int(setUpWait/time.Second), brand.Product, brand.Command)
 	case err != nil:
@@ -407,6 +408,7 @@ func setUp(ctx context.Context, gitDir string) error {
 		}
 		return unreachable(remote, stderr)
 	case len(refs) == 0:
+		remote = logfile.Redact(remote)
 		// A repo whose section was pushed without the refs (by an older init, or a --no-push one) lands
 		// here too, and join doesn't read the files to tell: the sentence covers it.
 		return fmt.Errorf("this repo isn't set up for %[1]s: %[4]s has no %[5]s* refs. `%[2]s init` sets it up, after the user agrees (%[3]s). "+
@@ -423,6 +425,7 @@ func setUp(ctx context.Context, gitDir string) error {
 // 'https://TOKEN@host'"), and an agent's transcript keeps what join prints. The remote can choose
 // some of the text too. `git fetch` shows the user the rest.
 func unreachable(remote, stderr string) error {
+	remote = logfile.Redact(remote) // a remote named by its URL has any login in it
 	switch {
 	case sshAuthFailed(stderr):
 		return fmt.Errorf("ssh didn't let join into %[1]s. If `git fetch %[1]s` works, your ssh key may have a passphrase: add it to ssh-agent (`ssh-add`), since join can't ask for it. Then run `%[2]s join` again",

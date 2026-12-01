@@ -214,7 +214,12 @@ from it is in [a person on the page](people.md).
   the token from a page someone can see counts as an open page for 2 minutes and stops the 10-minute
   idle countdown, so a daemon with nothing else to do exits about 12 minutes after its page is
   closed or hidden. A hidden page marks its calls, so a tab forgotten in the background doesn't keep
-  the daemon, and its polling of GitHub, up for good (Opus review, 2026-10-29). The desktop app's
+  the daemon up for good (Opus review, 2026-10-29), and doesn't start `gh` either: the daemon answers
+  a hidden call's PRs and GitHub events from what it holds and starts no listing, which a sessions-kept
+  daemon would otherwise run every minute or two on the person's allowance (#1378). Looking at the tab
+  again polls at once, and that poll starts the listings the next one shows; the cache holds the PRs of
+  whenever a visible page last asked, so they may be old for those few seconds, and a daemon with only
+  hidden pages shows none of either after a restart. The desktop app's
   page also says it is the app's, which keeps the daemon running, minimized too, without counting as
   someone looking ([desktop](desktop.md)).
 - **This device's health** (`GET /api/health`, 2026-11-10; where the page shows it is Tyler's call).

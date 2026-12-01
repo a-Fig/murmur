@@ -451,3 +451,24 @@ printf 0000
 		t.Errorf("bus traffic ran the clone's reference-transaction hook:\n%s", b)
 	}
 }
+
+// A remote named by its URL (`git config murmur.remote <url>`) can have a login in it. The error
+// for a clone without that remote hides it; the name RemoteFor returns is what git needs, as it was.
+func TestRemoteForHidesALoginInTheNameItReports(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", "--bare", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	const url = "https://FAKETOKEN-bus-1@git.example.invalid/o/r.git"
+	g := gitx.Git{Dir: dir}
+	if out, err := exec.Command("git", "--git-dir="+dir, "config", brand.ConfigRemote, url).CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v: %s", err, out)
+	}
+	name, err := bus.RemoteFor(context.Background(), g)
+	if err == nil || name != url {
+		t.Fatalf("RemoteFor = %q, %v; want the name as set, and an error", name, err)
+	}
+	if strings.Contains(err.Error(), "FAKETOKEN-bus-1") || !strings.Contains(err.Error(), "git.example.invalid/o/r.git") {
+		t.Errorf("the error is %q", err)
+	}
+}
