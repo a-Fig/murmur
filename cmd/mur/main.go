@@ -386,6 +386,13 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 			return err
 		}
 	}
+	// Every start of a daemon ends here: a command, an MCP server or a hook, `mur daemon` typed, a
+	// restart onto an update, which an older daemon does with its own environment. Whoever started
+	// this one may have run in a git hook or `rebase --exec` and passed git's repository variables
+	// on, and a daemon that kept them would answer for that one repository for as long as it runs
+	// (#1369). The clone is found above, from them if need be, as git would for a person typing the
+	// command, and settled by --git-dir from here on.
+	gitx.ClearRepoEnv()
 	// A daemon publishes this machine's presence to the team, which only a user who joined in this
 	// clone has agreed to. Whoever started this one (a stale client, a script) doesn't change that.
 	if !join.Joined(*gitDir) {

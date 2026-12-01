@@ -130,6 +130,26 @@ message to T3, so reading the file is running code as the user.
   answers, and a session just added to a group isn't yet counted in the note a send to that group
   gets.
 
+## What a daemon keeps of its starter's environment
+
+A daemon keeps the environment of whatever started it, which may have been a git hook or
+`git rebase --exec`, and git sets `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_PREFIX` and others for those.
+Kept for the days a daemon runs, they would send every git it runs without `--git-dir` (a session's
+branch, `worktreeTop`, who a commit is credited to) to that one repository (#1369). Every start
+ends in `mur daemon`, whether a command, an MCP server or a hook began it, directly or through
+Windows' breakaway or WMI, or an older daemon restarting onto an update with its own environment.
+So `runDaemonWith` takes git's repository variables out of its own environment (`gitx.ClearRepoEnv`)
+once it knows its clone, and what it runs doesn't have them. Cleaning the starter's would miss a
+daemon started by hand and an old daemon's restart.
+
+The clone is settled first. A starter passes `--git-dir`; a `mur daemon` typed with no `--git-dir`
+finds the clone as a person's commands do, so a `GIT_DIR` there still names it. The list is
+`git rev-parse --local-env-vars` and `GIT_NAMESPACE`, less `GIT_CONFIG_COUNT`, which with
+`GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, `GIT_SSH_COMMAND`, `GIT_ASKPASS` and the proxy and TLS
+settings stay: sign-in can depend on them. `GIT_CONFIG_PARAMETERS`, how `git -c` hands options to
+one command, goes. Commands a person runs aren't touched. The temp folder a daemon sends files from
+still comes from the starter's `TEMP`, `TMP` or `TMPDIR` (#1369's second part).
+
 ## Protocol numbers
 
 A manual upgrade replaces the binary and not the daemon already started from it, which would go on
