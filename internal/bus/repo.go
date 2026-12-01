@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1027,6 +1028,31 @@ func (r *Repo) Roots(ctx context.Context, sha, not string) ([]string, error) {
 		return nil, err
 	}
 	return strings.Fields(out), nil
+}
+
+var objectID = regexp.MustCompile(`\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b`)
+
+// MissingObject returns an object that err, git failing to read a history, names and that isn't
+// here: the history has a gap, and reading it again will fail the same way. It is "" for any other
+// failure, which may pass. What git says around the ID depends on its version and language, so each
+// ID is looked up.
+func (r *Repo) MissingObject(ctx context.Context, err error) string {
+	if err == nil || ctx.Err() != nil {
+		return ""
+	}
+	for _, id := range objectID.FindAllString(err.Error(), -1) {
+		// cat-file -e exits 1, and only 1, for an object that isn't here (or a git killed on
+		// Windows when ctx is cancelled).
+		_, cerr := r.Git.Run(ctx, "", "cat-file", "-e", id)
+		if ctx.Err() != nil {
+			return ""
+		}
+		var exit *exec.ExitError
+		if errors.As(cerr, &exit) && exit.ExitCode() == 1 {
+			return id
+		}
+	}
+	return ""
 }
 
 // ReadCommit returns one commit, or ErrTooLarge, without reading it, if it is over max bytes.

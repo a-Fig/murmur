@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/a-Fig/murmur/internal/brand"
@@ -248,5 +250,125 @@ func TestANameThisBuildCantReadIsNotLost(t *testing.T) {
 	readNames(t, d)
 	if !d.st.NamesRepair {
 		t.Error("the registry isn't to be repaired for a name it lost")
+	}
+}
+
+// A clone that went back to a version from before #1447 has lost its used ghosts' names, its pool
+// and its binds. When it comes forward, the names of its own sessions are in use again, whatever the
+// registry lost, and the registry is repaired with their addresses.
+func TestComingForwardKeepsItsSessionsNames(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, remote := namedDaemon(t)
+	fresh := freshNames(t, 91, 4)
+	lost, bound, others, moved := fresh[0], fresh[1], fresh[2], fresh[3]
+	tip := writeName(t, remote, "", bus.NameRecord{Name: bound, Device: d.device}) // lost isn't in it
+	tip = writeName(t, remote, tip, bus.NameRecord{Name: others, Device: staleOther})
+	writeName(t, remote, tip, bus.NameRecord{Name: moved, Device: d.device, Session: "aaaaa1"})
+
+	d.mu.Lock()
+	d.st.NameKeys = map[string]string{"k1": lost, "k2": bound}
+	d.st.NameHolders = map[string]string{lost: "cccccc", bound: "dddddd", others: "eeeeee", moved: "ffffff"}
+	d.st.Used, d.st.Reserved, d.st.NameBinds, d.st.NamePool = nil, nil, nil, nil
+	d.st.NamesLists, d.st.NamesGood = "", d.st.NamesTip
+	d.saveLocked()
+	if err := d.loadState(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{lost, bound} {
+		if addr, used := d.st.Used[name]; !used || addr != "" {
+			t.Errorf("before the read, %s: used %v, at %q; want it used, with no address", name, used, addr)
+		}
+	}
+	d.mu.Unlock()
+
+	readNames(t, d)
+	for name, want := range map[string]string{
+		lost:   bus.Addr(d.device, "cccccc"),
+		bound:  bus.Addr(d.device, "dddddd"),
+		others: "",                           // set aside for another device, whatever is saved here
+		moved:  bus.Addr(d.device, "aaaaa1"), // as in the registry, though another session took it since
+	} {
+		if got := d.st.Used[name]; got != want {
+			t.Errorf("%s is at %q, want %q", name, got, want)
+		}
+	}
+	if len(d.st.NameBinds) != 1 || d.st.NameBinds[bound] != "dddddd" {
+		t.Errorf("to be bound: %v; want only %s", d.st.NameBinds, bound)
+	}
+	if !d.st.NamesRepair {
+		t.Fatalf("the registry has lost %s, and isn't to be repaired", lost)
+	}
+	if err := d.pushNames(ctx, d.nextNames()); err != nil {
+		t.Fatal(err)
+	}
+	readNames(t, d)
+	if d.st.NamesRepair || len(d.st.NameBinds) != 0 {
+		t.Errorf("after the push: repair %v, to be bound %v; want neither", d.st.NamesRepair, d.st.NameBinds)
+	}
+
+	opt := d.opt
+	opt.GitDir = cloneOf(t, remote)
+	n, err := open(ctx, opt, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	readNames(t, n)
+	for name, id := range map[string]string{lost: "cccccc", bound: "dddddd"} {
+		if got := n.st.Used[name]; got != bus.Addr(d.device, id) {
+			t.Errorf("a new device has %s at %q, want %s", name, got, bus.Addr(d.device, id))
+		}
+	}
+}
+
+// A clone whose git has lost part of the old history can never read it again, so it goes on without
+// it, or it could never claim a name.
+func TestNewWordListsGoOnPastAGapInTheOldHistory(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, remote, _, _, _ := staleRig(t, 101)
+	runGit(t, remote, "update-ref", "-d", brand.NamesRef)
+	dropCommit(t, d, d.st.NamesGood+"~1")
+
+	// A failure that may pass isn't taken for a gap.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	d.advMu.Lock()
+	d.processNames(cancelled, "")
+	d.advMu.Unlock()
+	claimRefused(t, d, "after a read that was cut short")
+
+	d.advMu.Lock()
+	d.processNames(ctx, "")
+	d.advMu.Unlock()
+	if d.namesStaleLocked() {
+		t.Fatal("a gap in the old history keeps the registry from being read")
+	}
+	if err := d.pushNames(ctx, wantName("bbbbbb")); err != nil {
+		t.Fatalf("a name claimed after the read: %v", err)
+	}
+}
+
+// dropCommit takes a commit out of d's clone, and leaves what is built on it.
+func dropCommit(t *testing.T, d *Daemon, rev string) {
+	t.Helper()
+	ctx := context.Background()
+	out, err := d.repo.Git.Run(ctx, "", "rev-parse", "--verify", rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.TrimSpace(out)
+	gone := false
+	for _, dir := range []string{d.opt.GitDir, filepath.Join(d.opt.GitDir, "murmur")} {
+		path := filepath.Join(dir, "objects", sha[:2], sha[2:])
+		if os.Chmod(path, 0o600) == nil && os.Remove(path) == nil { // git makes it read-only
+			gone = true
+		}
+	}
+	if !gone {
+		t.Fatalf("no loose object for %s", sha)
+	}
+	if ok, err := d.repo.IsCommit(ctx, sha); err != nil || ok {
+		t.Fatalf("%s is still there: %v, %v", sha, ok, err)
 	}
 }

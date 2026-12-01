@@ -225,22 +225,26 @@ that the second word was a noun (`quiet-otter`). The face is mixed for the whole
 - **A daemon from before this doesn't know the new words.** It shows such a session without its
   name, can't send to it by name (its `device/session` address still works), and passes over its
   registry record. One that has never run a newer version can't give such a name out, as it can't
-  make one. Where updates are on, a daemon checks hourly, and restarts into the new version when it
-  is idle.
+  make one. Where updates are on, a daemon checks hourly, and [when it restarts](updating.md)
+  doesn't depend on its agents being idle.
   - *After it updates*, it would still be past those records, know none of their names, and could
     give one out again. So a daemon saves which lists it has read the registry by (`namesLists`).
     When they change, it claims no name, whatever the remote has, until it has read the registry
     again from its start. Where the registry's history no longer holds what the daemon read before
     (it was deleted, rewound or rewritten), the daemon first reads that old history again from the
-    clone. If git has cleaned that up too, names that were only there are lost, and the log says so.
-    Any later change to the lists is covered too.
+    clone. If git has lost any of that too, the daemon keeps what it could read and goes on, and the
+    log says that names may be lost. It goes on only past a gap it has confirmed
+    (`MissingObject`). Any other failure is tried again at the next sync. Any later change to the
+    lists is covered too.
   - *Going back to such a version.* Were ghosts' names saved with the others, the older daemon would
     find them missing from every full read, since it can't read them there. It would rewrite the
     registry without them, newer daemons would put them back, and so on without end (Opus reproduced
     this in review, 2026-12-01). So `state.json` keeps them in fields an older daemon doesn't know
-    and drops (`names_state.go`). The clone's set-aside ghosts' names are then never used. A ghost's
-    name that only its state had is lost to it, so it matters only if the registry has lost the name
-    too. Coming forward again, it reads the registry again, as after any change of lists. A later
+    and drops (`names_state.go`). Coming forward again, it reads the registry again, as after any
+    change of lists. Its own sessions' names are in use again whatever the registry has lost, from
+    the parts of its state an older daemon keeps, as are the addresses there (`noteOwnNamesLocked`,
+    `addressOwnNamesLocked`). The ghosts' names it had only set aside are never used. Any other that
+    only its state had, such as another device's that the registry has lost, is lost to it. A later
     build can't cause the same loop by adding words: a daemon doesn't count a name it can't read as
     missing (`lacksNamesLocked`).
   - *A registry that an older daemon rewrites* lacks those names. A daemon that knows them finds them

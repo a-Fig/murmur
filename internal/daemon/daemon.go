@@ -1975,6 +1975,9 @@ func (d *Daemon) loadState() error {
 	if d.st.PersonClaims == nil {
 		d.st.PersonClaims = map[string]string{}
 	}
+	if d.namesStaleLocked() {
+		d.noteOwnNamesLocked()
+	}
 	if d.st.People == nil {
 		d.st.People = map[string]string{}
 	}

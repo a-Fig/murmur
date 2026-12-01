@@ -11,8 +11,10 @@ import (
 // one among the names it has saved as used, every read of the registry would seem to have lost it.
 // It would rewrite the registry without the names it can't read, updated daemons would put them
 // back, and so on without end (Opus's review of #1447). A clone that goes back to such a version
-// drops these fields instead, and reads the registry again when it comes forward (NamesLists). What
-// the registry doesn't hold is lost to it then, and the names it had set aside are never used.
+// drops these fields instead, and reads the registry again when it comes forward (NamesLists). Its
+// own sessions' names come back from the fields that aren't split (noteOwnNamesLocked,
+// addressOwnNamesLocked). The names it still had set aside are never used, and any other name that
+// only its state had is lost to it.
 
 // plainState is state without its methods, so that encoding it doesn't come back to them.
 type plainState state
@@ -47,8 +49,8 @@ func (s state) MarshalJSON() ([]byte, error) {
 	}{plainState: plainState(s), ghostNames: g})
 }
 
-// UnmarshalJSON puts them back together. The pool's names that end in a noun come first. Those are
-// the older ones, unless the ghosts' names have run out.
+// UnmarshalJSON puts them back together. The pool's names that end in a noun come first. They are
+// mostly from before #1447, as few ghosts' names are nouns too.
 func (s *state) UnmarshalJSON(b []byte) error {
 	var g ghostNames
 	if err := json.Unmarshal(b, (*plainState)(s)); err != nil {

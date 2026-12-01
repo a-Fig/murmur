@@ -103,6 +103,45 @@ func (d *Daemon) notePresenceNameLocked(name, addr string) bool {
 // claims nothing. Caller holds mu.
 func (d *Daemon) namesStaleLocked() bool { return d.st.NamesLists != names.Lists() }
 
+// noteOwnNamesLocked records as used the names this device's sessions have, or had, that aren't
+// among the used names. An older daemon drops them from there (names_state.go), and the registry may
+// have lost them too. It is called as the state is loaded, before the registry is read again. They
+// have no address yet, so the first one that read finds is kept, and any name it doesn't find is
+// repaired. Caller holds mu, or is loading the state.
+func (d *Daemon) noteOwnNamesLocked() {
+	note := func(name string) {
+		if names.Valid(name) {
+			d.noteNameLocked(name, "")
+		}
+	}
+	for _, name := range d.st.NameKeys {
+		note(name)
+	}
+	for _, name := range d.st.SessionNames {
+		note(name)
+	}
+	for name := range d.st.NameHolders {
+		note(name)
+	}
+}
+
+// addressOwnNamesLocked gives each name a session here took last its address, once the registry has
+// been read again, if nothing read gave it one. A name still set aside for this device is bound to
+// the session again: an older daemon dropped the binding before it reached the registry. A name set
+// aside for another device is left alone. Caller holds mu.
+func (d *Daemon) addressOwnNamesLocked() {
+	for name, id := range d.st.NameHolders {
+		aside := d.st.Reserved[name]
+		if !names.Valid(name) || d.st.Used[name] != "" || aside != "" && aside != d.device {
+			continue
+		}
+		if aside != "" {
+			d.st.NameBinds[name] = id
+		}
+		d.noteNameLocked(name, bus.Addr(d.device, id))
+	}
+}
+
 // heldAddr is addr, the address a presence or a registry record gives name, or "" where reserved
 // has name set aside for a device other than addr's: once a name is set aside, only that device can
 // give it an address. The name is still in use, and stays set aside. A name with an address already
@@ -325,29 +364,29 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			fail(err)
 			return
 		}
-		switch {
-		case descends:
-		case !ok:
-			d.log.Printf("the names registry as last read isn't here any more, so names in it with words this version added may be lost")
-		default:
+		if ok && !descends {
 			roots, err := d.repo.Roots(ctx, good, "")
-			if err != nil {
-				fail(err)
-				return
+			if err == nil {
+				if len(roots) == 1 {
+					snapshotAt = roots[0]
+				}
+				err = d.repo.Log(ctx, "", good, d.maxSnapshot, func(page []bus.Commit) error {
+					noteRecords(page)
+					return nil
+				})
 			}
-			if len(roots) == 1 {
-				snapshotAt = roots[0]
-			}
-			err = d.repo.Log(ctx, "", good, d.maxSnapshot, func(page []bus.Commit) error {
-				noteRecords(page)
-				return nil
-			})
 			if err != nil {
-				fail(err)
-				return
+				if d.repo.MissingObject(ctx, err) == "" {
+					fail(err) // it may pass, so the next sync reads it again
+					return
+				}
+				ok = false // part of it has gone, for good
 			}
 			snapshotAt, skipped = "", 0
 			clear(held)
+		}
+		if !ok && !descends {
+			d.log.Printf("the names registry as last read isn't all here any more, so names in it with words this version added may be lost")
 		}
 	}
 	disturbed := false
@@ -416,6 +455,9 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			d.st.Reserved[name], changed = dev, true
 		}
 	}
+	if stale {
+		d.addressOwnNamesLocked()
+	}
 	d.st.NamesTip = sha
 	if isCommit {
 		d.st.NamesGood = sha
@@ -442,8 +484,8 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if repair && !wasRepair {
 		d.log.Printf("the names registry lost names; writing a snapshot of every name in use")
 	}
-	if repair {
-		d.kickNames()
+	if repair || stale {
+		d.kickNames() // after a read by new lists, for what waited for it
 	}
 }
 
