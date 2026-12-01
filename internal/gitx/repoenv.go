@@ -9,8 +9,9 @@ import (
 // repoEnv is the variables that point git at one repository, one index or one object store. Git
 // sets them for the hooks it runs and for `rebase --exec` and `bisect run`, and takes them out
 // itself before it runs a command in another repository. It is
-// `git rev-parse --local-env-vars` (git 2.53), less GIT_CONFIG_COUNT, plus GIT_NAMESPACE, which
-// that list lacks and which changes which refs a command reads and writes.
+// `git rev-parse --local-env-vars` (git 2.53), less GIT_CONFIG_COUNT, plus two that list lacks:
+// GIT_NAMESPACE, which changes which refs a command reads and writes, and GIT_QUARANTINE_PATH, which
+// git sets for pre-receive hooks and which makes git refuse every ref update, a fetch's included.
 //
 // What isn't here is on purpose. GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n are
 // settings a person sets for every git they run (a credential helper, say), and the first is on
@@ -31,6 +32,7 @@ var repoEnv = []string{
 	"GIT_NO_REPLACE_OBJECTS",
 	"GIT_OBJECT_DIRECTORY",
 	"GIT_PREFIX",
+	"GIT_QUARANTINE_PATH",
 	"GIT_REPLACE_REF_BASE",
 	"GIT_SHALLOW_FILE",
 	"GIT_WORK_TREE",

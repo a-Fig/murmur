@@ -144,7 +144,8 @@ daemon started by hand and an old daemon's restart.
 
 The clone is settled first. A starter passes `--git-dir`; a `mur daemon` typed with no `--git-dir`
 finds the clone as a person's commands do, so a `GIT_DIR` there still names it. The list is
-`git rev-parse --local-env-vars` and `GIT_NAMESPACE`, less `GIT_CONFIG_COUNT`, which with
+`git rev-parse --local-env-vars`, `GIT_NAMESPACE` and `GIT_QUARANTINE_PATH` (a `pre-receive` hook's,
+with which git refuses every ref update), less `GIT_CONFIG_COUNT`, which with
 `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, `GIT_SSH_COMMAND`, `GIT_ASKPASS` and the proxy and TLS
 settings stay: sign-in can depend on them. `GIT_CONFIG_PARAMETERS`, how `git -c` hands options to
 one command, goes. Commands a person runs aren't touched. The temp folder a daemon sends files from

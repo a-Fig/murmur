@@ -64,7 +64,8 @@ func (b *box) withGitShim(t *testing.T) string {
 		t.Fatal(err)
 	}
 	log := filepath.Join(b.root, "git.log")
-	b.extraEnv = append(b.extraEnv, shimLogEnv+"="+log, shimRealEnv+"="+real,
+	// Built with -race, each stand-in git would wait a second as it exits.
+	b.extraEnv = append(b.extraEnv, shimLogEnv+"="+log, shimRealEnv+"="+real, "GORACE=atexit_sleep_ms=0",
 		"PATH="+dir+string(os.PathListSeparator)+filepath.Dir(b.mur)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
 }
@@ -115,6 +116,7 @@ func TestADaemonStartedWithGitsRepositoryVariablesHasNoneOfThem(t *testing.T) {
 	b.extraEnv = append(b.extraEnv,
 		"GIT_DIR="+filepath.Join(b.clone, ".git"), "GIT_INDEX_FILE="+index,
 		"GIT_CONFIG_PARAMETERS='murmur.testmarker=hook'", "GIT_PREFIX=sub/", "GIT_NAMESPACE=elsewhere",
+		"GIT_QUARANTINE_PATH="+filepath.Join(b.root, "quarantine"),
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=murmur.kept", "GIT_CONFIG_VALUE_0=yes",
 		"GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=yes",
 		"T3CODE_THREAD_ID=thread-1369a", "T3CODE_CLI_PATH="+filepath.Join(b.root, "t3"))
@@ -127,7 +129,7 @@ func TestADaemonStartedWithGitsRepositoryVariablesHasNoneOfThem(t *testing.T) {
 		return pid != 0 && len(runs) > 0
 	})
 	for _, run := range runs {
-		for _, name := range []string{"GIT_DIR", "GIT_CONFIG_PARAMETERS", "GIT_PREFIX", "GIT_NAMESPACE"} {
+		for _, name := range []string{"GIT_DIR", "GIT_CONFIG_PARAMETERS", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_QUARANTINE_PATH"} {
 			if v, ok := run[name]; ok {
 				t.Errorf("the daemon's git has %s=%q", name, v)
 			}
