@@ -35,6 +35,7 @@ var (
 	ghosts     = parse(ghostText)
 
 	adjectiveSet = set(adjectives)
+	nounSet      = set(nouns)
 	// seconds is every word a name can end in: the ghosts, then the nouns that aren't also ghosts.
 	seconds   = withRest(ghosts, nouns)
 	secondSet = set(seconds)
@@ -153,6 +154,14 @@ func Valid(name string) bool {
 	}
 	_, ok = secondSet[second]
 	return ok
+}
+
+// EndsInNoun reports whether name is an adjective and a noun from the lists. Daemons from before
+// #1447 know only those names.
+func EndsInNoun(name string) bool {
+	_, noun, _ := strings.Cut(name, "-")
+	_, ok := nounSet[noun]
+	return ok && Valid(name)
 }
 
 // pick returns a uniform integer in [0, n). It draws 32 bits at a time and discards draws from the

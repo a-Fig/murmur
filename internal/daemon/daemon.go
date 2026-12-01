@@ -26,6 +26,7 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/clones"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/names"
 	"github.com/a-Fig/murmur/internal/proc"
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/publicrepo"
@@ -1119,9 +1120,10 @@ type state struct {
 	// NamesRecheck says a presence showed a name never seen here, and the registry is to be read
 	// again from its start, to see whether it lost that name (see notePresenceNameLocked).
 	NamesRecheck bool `json:"namesRecheck,omitempty"`
-	// NamesLists is the word lists the registry is read by (names.Lists, see checkListsLocked). A
-	// daemon from before #1447 drops it when it saves, so one that goes back to such a version and
-	// forward again reads the registry again too.
+	// NamesLists is the word lists all of the registry read so far was read by (names.Lists), so
+	// another build's means it is to be read again (namesStaleLocked). A daemon from before #1447
+	// drops it when it saves, so one that goes back to such a version and forward again reads the
+	// registry again too.
 	NamesLists string `json:"namesLists,omitempty"`
 	// NamePool is the names the registry has set aside for this device that no session has taken
 	// yet, oldest first. NameBinds is each name a session took from the pool whose assignment to it
@@ -1874,7 +1876,7 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
-		d.checkListsLocked()
+		d.st.NamesLists = names.Lists()
 		return nil
 	}
 	if err != nil {
@@ -1940,7 +1942,9 @@ func (d *Daemon) loadState() error {
 	if d.st.Used == nil {
 		d.st.Used = map[string]string{}
 	}
-	d.checkListsLocked()
+	if d.st.NamesTip == "" && d.st.NamesGood == "" {
+		d.st.NamesLists = names.Lists() // nothing has been read by any others
+	}
 	if d.st.NameKeys == nil {
 		d.st.NameKeys = map[string]string{}
 	}

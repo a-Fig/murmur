@@ -27,7 +27,8 @@ func TestLostKeysDropTheNamesBeforeTheNewID(t *testing.T) {
 	state := filepath.Join(dir, "state.json")
 	before := `{"pins":{"` + old + `":{"sign":"x"}},"usedNames":{"quiet-otter":"` + old + `/aaaaaa","brisk-finch":""},` +
 		`"reservedNames":{"brisk-finch":"` + old + `"},"namePool":["brisk-finch"],` +
-		`"nameBinds":{"brisk-finch":"bbbbbb"},"nameHolders":{"quiet-otter":"aaaaaa"},"sessionNames":{"aaaaaa":"quiet-otter"},` +
+		`"nameBinds":{"brisk-finch":"bbbbbb"},"ghostNamePool":["brisk-echo"],"ghostNameBinds":{"brisk-echo":"cccccc"},` +
+		`"ghostUsedNames":{"brisk-echo":""},"ghostReservedNames":{"brisk-echo":"` + old + `"},"nameHolders":{"quiet-otter":"aaaaaa"},"sessionNames":{"aaaaaa":"quiet-otter"},` +
 		`"namesSeen":{"aaaaaa":"2026-11-16T00:00:00Z"},` +
 		// What sessions kept by their names (#827): k1's, k2's and k3's names have something, k4's
 		// has nothing. k0 never came back after an earlier loss, and still has tags to take; so does
@@ -64,7 +65,7 @@ func TestLostKeysDropTheNamesBeforeTheNewID(t *testing.T) {
 	}
 	st := read()
 	// The starts and stops not yet written go too: they are from the old device's addresses.
-	for _, k := range []string{"nameKeys", "namePool", "nameBinds", "nameHolders", "sessionNames", "namesSeen", "unwritten"} {
+	for _, k := range []string{"nameKeys", "namePool", "ghostNamePool", "nameBinds", "ghostNameBinds", "nameHolders", "sessionNames", "namesSeen", "unwritten"} {
 		if _, ok := st[k]; ok {
 			t.Errorf("%s is still in state.json", k)
 		}
@@ -77,7 +78,7 @@ func TestLostKeysDropTheNamesBeforeTheNewID(t *testing.T) {
 	if want := map[string]string{"k0": "old-crane", "k1": "quiet-otter", "k2": "calm-finch", "k3": "brave-heron", "k4": "old-crane", "k5": "plain-wren"}; !maps.Equal(left, want) {
 		t.Errorf("namesLeft is %v, want %v", left, want)
 	}
-	for _, k := range []string{"pins", "usedNames", "reservedNames", "tags", "mutes", "explained"} {
+	for _, k := range []string{"pins", "usedNames", "reservedNames", "ghostUsedNames", "ghostReservedNames", "tags", "mutes", "explained"} {
 		if _, ok := st[k]; !ok {
 			t.Errorf("%s went from state.json", k)
 		}

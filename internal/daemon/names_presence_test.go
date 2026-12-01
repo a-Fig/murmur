@@ -28,10 +28,15 @@ func savedNames(d *device, key string) map[string]string {
 	if err != nil || json.Unmarshal(b, &st) != nil {
 		return nil
 	}
-	var m map[string]string
+	m := map[string]string{}
 	json.Unmarshal(st[key], &m)
+	json.Unmarshal(st[ghostKey(key)], &m) // into the same map
 	return m
 }
+
+// ghostKey is the field of state.json that has the ghosts' names for key's: ghostUsedNames for
+// usedNames.
+func ghostKey(key string) string { return "ghost" + strings.ToUpper(key[:1]) + key[1:] }
 
 // showNames keeps a made-up device's sealed presence on the remote, with a session under each of
 // names, written again every second as a heartbeat would; locked encrypts it for a team key no
@@ -518,8 +523,8 @@ func TestAnAddressSavedBeforeStays(t *testing.T) {
 	if err := json.Unmarshal(raw, &st); err != nil {
 		t.Fatal(err)
 	}
-	used, _ := st["usedNames"].(map[string]any)
-	reserved, _ := st["reservedNames"].(map[string]any)
+	used, _ := st["ghostUsedNames"].(map[string]any)
+	reserved, _ := st["ghostReservedNames"].(map[string]any)
 	if used == nil || reserved == nil {
 		t.Fatalf("no names saved: %s", raw)
 	}

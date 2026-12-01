@@ -166,6 +166,17 @@ func TestValid(t *testing.T) {
 	}
 }
 
+func TestEndsInNoun(t *testing.T) {
+	for name, want := range map[string]bool{
+		"quiet-otter": true, "quiet-drum": true /* a ghost and a noun */, "quiet-mimi": false,
+		"zzzzz-otter": false, "otter": false, "quiet-otter-otter": false, "": false,
+	} {
+		if got := EndsInNoun(name); got != want {
+			t.Errorf("EndsInNoun(%q) = %v", name, got)
+		}
+	}
+}
+
 func TestPickSkipsBiasedTail(t *testing.T) {
 	const n = 1144
 	limit := uint64(1<<32) - uint64(1<<32)%n

@@ -18,8 +18,8 @@ var reservedPeople = map[string]bool{
 }
 
 // ValidPerson reports whether name can be a person's: lowercase letters and digits in words joined
-// by single dashes, 2 to MaxPerson characters. A session's name (an adjective and a noun from the
-// lists) isn't one, so an address never reads as both. What reaches an agent's context from the bus
+// by single dashes, 2 to MaxPerson characters. A session's name (two words from the lists, see
+// Valid) isn't one, so an address never reads as both. What reaches an agent's context from the bus
 // is held to this too.
 func ValidPerson(name string) bool {
 	if len(name) < 2 || len(name) > MaxPerson || reservedPeople[name] || Valid(name) {

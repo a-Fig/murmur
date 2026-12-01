@@ -174,8 +174,9 @@ logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black ghost
   the brand's colours. The page keeps the device's colour, which says whose machine a session is on
   (#560).
 - **They are drawn in the browser** (`ghostart.js`), because an accessory is fitted to the body it is
-  on: art for each pair would be several megabytes. A ghost takes 3 to 6 ms to draw (Node,
-  2026-12-01), once per name while the page is open. Everything fits inside the round tile.
+  on: art for each pair would be several megabytes. A ghost takes
+  about 4 ms to draw in Node, and took 9 ms in a browser on a busy machine (2026-12-01). Each name's
+  is drawn once while the page is open, so a list with 150 new names paused that page for 1.3 s. Everything fits inside the round tile.
 - **The site** (`site/ghosts/`) still has seven pieces of the old set, which `scripts/ghosts.py` drew
   until #1447.
 

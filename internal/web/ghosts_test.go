@@ -92,7 +92,8 @@ if (JSON.stringify(ghosts.ghostMix("quiet-mimi")) !== got) bad.push("quiet-mimi 
 }
 
 // No part of what a ghost holds or wears is the ghost's own colour, or near it. It is checked on
-// the layers as drawn, so that a part ITEMS doesn't list can't get past.
+// the layers as drawn, so that a part ITEMS doesn't list can't get past. The ghosts fit too, and
+// between them they have everything in the kit.
 func TestGhostsWearNothingOfTheirOwnColour(t *testing.T) {
 	t.Parallel()
 	runGhosts(t, `
@@ -103,6 +104,7 @@ for (let i = 0; i < 1000; i++) {
   for (const l of art.drawGhost(mix)) {
     if (l.item && l.name !== "hand" && !(ghosts.colorGap(l.fill, body) >= 0.17)) bad.push(JSON.stringify(mix) + ": " + l.name + " is " + l.fill);
   }
+  bad.push(...wrong(mix));
   if (mix.items.length === 2 && !ghosts.goTogether(mix.items[0].item, mix.items[1].item)) bad.push(JSON.stringify(mix) + ": don't go together");
   for (const k of ["shape", "body", "face"]) seen[k].add(mix[k]);
   for (const { item } of mix.items) seen.item.add(item);
@@ -137,9 +139,12 @@ for (const item of Object.keys(art.PLACE)) {
 `)
 }
 
-// Any accessory fits any body, facing either way and with any face, and so does any pair that goes
-// together: all of it inside the round tile, and nothing but eyewear over the eyes and mouth. The
-// one exception is a frown with a brim between the ears, which ghostMix makes another face.
+// Any accessory fits any body: all of it inside the round tile, and nothing but eyewear over the
+// eyes and mouth. Only what is on the head has come near a face, so only that is tried with each of
+// the faces that reach furthest: wide eyelids, eyes to the side, and eyebrows. A quarter of the pairs
+// that go together are tried, on one body each, and TestGhostsWearNothingOfTheirOwnColour tries what
+// sessions get. The one exception is a frown with a brim between the ears, which ghostMix makes
+// another face. A ghost takes several milliseconds to draw and check, so this tries about 2,200.
 func TestGhostsFit(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -147,18 +152,21 @@ func TestGhostsFit(t *testing.T) {
 	}
 	runGhosts(t, `
 const shapes = Object.keys(art.SHAPES), items = Object.keys(art.PLACE);
-// The faces that reach furthest: wide eyelids, eyes to the side, eyebrows, and an open mouth.
-const faces = ["happy", "side", "frown", "grin"];
+const faces = ["happy", "side", "frown"];
 let n = 0;
 const check = (shape, face, ...on) => {
   n++;
   if (shape === "ears" && face === "frown" && on.some((item) => ghosts.BRIMS.includes(item))) return;
   bad.push(...wrong({ shape, flip: n % 2 === 0, body: "pink", face, items: on.map((item) => ({ item })), seed: n }));
 };
-for (const shape of shapes) for (const item of items) for (const face of faces) check(shape, face, item);
+for (const shape of shapes) {
+  for (const item of items) for (const face of art.PLACE[item] === "head" ? faces : [art.FACES[n % art.FACES.length]]) check(shape, face, item);
+}
+let pairs = 0;
 items.forEach((a, i) => {
-  for (const b of items.slice(i + 1)) if (ghosts.goTogether(a, b)) check(shapes[n % shapes.length], faces[(n >> 2) % faces.length], a, b);
+  for (const b of items.slice(i + 1)) {
+    if (ghosts.goTogether(a, b) && pairs++ % 4 === 0) check(shapes[n % shapes.length], art.FACES[n % art.FACES.length], a, b);
+  }
 });
-for (let i = 0; i < 300; i++) bad.push(...wrong(ghosts.ghostMix("name-" + i)));
 `)
 }
