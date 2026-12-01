@@ -116,7 +116,8 @@ func TestADaemonStartedWithGitsRepositoryVariablesHasNoneOfThem(t *testing.T) {
 		"GIT_DIR="+filepath.Join(b.clone, ".git"), "GIT_INDEX_FILE="+index,
 		"GIT_CONFIG_PARAMETERS='murmur.testmarker=hook'", "GIT_PREFIX=sub/", "GIT_NAMESPACE=elsewhere",
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=murmur.kept", "GIT_CONFIG_VALUE_0=yes",
-		"GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=yes")
+		"GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=yes",
+		"T3CODE_THREAD_ID=thread-1369a", "T3CODE_CLI_PATH="+filepath.Join(b.root, "t3"))
 	b.mustRun(b.clone, "who") // starts the daemon, in a clone that has joined
 	var pid int
 	var runs []map[string]string
@@ -142,7 +143,7 @@ func TestADaemonStartedWithGitsRepositoryVariablesHasNoneOfThem(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d git runs by daemon pid %d, none with the starter's GIT_DIR, GIT_INDEX_FILE or GIT_CONFIG_PARAMETERS", len(runs), pid)
+	t.Logf("checked %d git runs by the daemon (pid %d)", len(runs), pid)
 }
 
 // The daemon answers for the clone it was started for, and for each session's own branch, even
@@ -187,7 +188,7 @@ func TestADaemonKeepsItsCloneAndSessionBranchesWhenGitDirNamesAnotherRepository(
 	b.extraEnv = []string{"T3CODE_THREAD_ID=thread-1369", "T3CODE_CLI_PATH=" + filepath.Join(b.root, "t3")}
 	b.mustRun(wt, "status", "checking", "the", "branch")
 	var who string
-	eventually(t, "the session's branch in who", func() bool {
+	eventually(t, "who to show the session on feature-x", func() bool {
 		who = b.mustRun(wt, "who")
 		return strings.Contains(who, "feature-x")
 	})
