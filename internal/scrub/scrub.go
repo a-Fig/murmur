@@ -106,6 +106,71 @@ var (
 	hex16          = regexp.MustCompile(`^[0-9A-Fa-f]{16}$`)
 )
 
+// refName is a name that says its value points at a secret (secretName, TOKEN_FILE, api_key_env,
+// tokenEndpoint) rather than holding one (#1376). Names ending in ID aren't here: Vault's secret_id
+// and TOKEN_ID are credentials, and no rule for the rest of them is narrow enough.
+var refName = regexp.MustCompile(`(?:[a-z0-9]|_)(Name|File|Path|Env|Endpoint|Url|Uri)$|_(?i:(name|file|path|env|endpoint|url|uri))$`)
+
+// A reference's value has a plain shape, which a credential doesn't: words of up to 15 letters
+// joined by - _ . or / (a path's parts), a number of up to four digits ending a part (db-creds-2024,
+// token1, v2, v2.0), and an environment variable's name of two or more capitalised words.
+const refWord = `[A-Za-z]{1,15}`
+
+var (
+	refSegment = regexp.MustCompile(`^\.?` + refWord + `(?:[-_.]` + refWord + `)*(?:(?:[-_.][A-Za-z]{0,15})?\d{1,4}(?:\.\d{1,2})?)?$`)
+	refEnv     = regexp.MustCompile(`^[A-Z]{2,10}(?:_[A-Z]{2,10})+(?:_?[A-Z]?\d{1,2})?$`)
+)
+
+// reference says whether the value of an assignment to name, which looksSecret, is only a reference
+// to a secret: the name says so, the whole value has the plain shape of that kind of reference
+// (plainRef), and nothing later on its line looks secret, so a reference doesn't pass a credential
+// beside it. first is the value's first word, v its quoted text, and rest the text after the sign.
+func reference(name, first, v string, quoted bool, rest string) bool {
+	m := refName.FindStringSubmatch(name)
+	if m == nil || quoted && v != first || !plainRef(strings.ToLower(m[1]+m[2]), first) {
+		return false
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	return !slices.ContainsFunc(strings.FieldsFunc(strings.Replace(jsonUnescape(line), first, "", 1), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_+/=.~!@#", r)
+	}), looksSecret)
+}
+
+// plainRef says whether v is a plain reference of a kind refName found: an environment variable's
+// name, or a name, a file or a path of words and one number that ends it. An endpoint, URL or URI is
+// a path from the root, without a scheme, query, fragment or user info, with up to two numbered
+// parts for versions (/oauth2/v2.0/token). Anything else, a token as a path's last part included,
+// isn't one.
+func plainRef(kind, v string) bool {
+	if kind == "env" {
+		return refEnv.MatchString(v)
+	}
+	web := kind == "endpoint" || kind == "url" || kind == "uri"
+	if web && !strings.HasPrefix(v, "/") || !strings.ContainsAny(v, "-_/.") {
+		return false
+	}
+	p := v
+	for _, prefix := range []string{"~/", "../", "./", "/"} {
+		if s, ok := strings.CutPrefix(v, prefix); ok {
+			p = s
+			break
+		}
+	}
+	segments, numbered := strings.Split(p, "/"), 0
+	for i, s := range segments {
+		if !refSegment.MatchString(s) {
+			return false
+		}
+		if strings.ContainsAny(s, "0123456789") {
+			numbered++
+			if !web && i < len(segments)-1 {
+				return false
+			}
+		}
+	}
+	return numbered <= 1 || web && numbered <= 2
+}
+
 // Check returns an error naming the kind of secret if any text looks like one. Each text is
 // checked as written, and then as JSON would read it (decodedLines).
 func Check(texts ...string) error {
@@ -224,7 +289,7 @@ func credential(name, rest string) bool {
 	if i := strings.IndexFunc(first, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' }); i >= 0 {
 		first = first[:i]
 	}
-	if looksSecret(first) && !(publicKeyToken.MatchString(name) && hex16.MatchString(first)) {
+	if looksSecret(first) && !(publicKeyToken.MatchString(name) && hex16.MatchString(first)) && !reference(name, first, v, quoted, rest) {
 		return true
 	}
 	return quoted && strings.IndexFunc(v, unicode.IsSpace) >= 0 && passwordName.MatchString(name) && !passwordForm.MatchString(name) && looksPassphrase(v)
