@@ -232,10 +232,12 @@ that the second word was a noun (`quiet-otter`). The face is mixed for the whole
     When they change, it claims no name, whatever the remote has, until it has read the registry
     again from its start. Where the registry's history no longer holds what the daemon read before
     (it was deleted, rewound or rewritten), the daemon first reads that old history again from the
-    clone. If git has lost any of that too, the daemon keeps what it could read and goes on, and the
-    log says that names may be lost. It goes on only past a gap it has confirmed
-    (`MissingObject`). Any other failure is tried again at the next sync. Any later change to the
-    lists is covered too.
+    clone. If git has lost any of that too, names that were only there may be lost, even from the
+    part that is left, and the log says so. The daemon goes on without that history only if an
+    object in it is missing (`MissingObject`). It tries again after any other failure, so a damaged
+    object stops it claiming names until it is repaired. So does a missing one where the registry
+    was rewritten, as git then can't tell whether the new history holds the old. That was so before
+    #1447 too. Any later change to the lists is covered too.
   - *Going back to such a version.* Were ghosts' names saved with the others, the older daemon would
     find them missing from every full read, since it can't read them there. It would rewrite the
     registry without them, newer daemons would put them back, and so on without end (Opus reproduced

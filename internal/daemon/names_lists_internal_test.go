@@ -322,53 +322,79 @@ func TestComingForwardKeepsItsSessionsNames(t *testing.T) {
 }
 
 // A clone whose git has lost part of the old history can never read it again, so it goes on without
-// it, or it could never claim a name.
+// it, or it could never claim a name. A failure that isn't a gap may pass, so the clone claims
+// nothing until it has read the history.
 func TestNewWordListsGoOnPastAGapInTheOldHistory(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	d, remote, _, _, _ := staleRig(t, 101)
-	runGit(t, remote, "update-ref", "-d", brand.NamesRef)
-	dropCommit(t, d, d.st.NamesGood+"~1")
-
-	// A failure that may pass isn't taken for a gap.
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	d.advMu.Lock()
-	d.processNames(cancelled, "")
-	d.advMu.Unlock()
-	claimRefused(t, d, "after a read that was cut short")
-
-	d.advMu.Lock()
-	d.processNames(ctx, "")
-	d.advMu.Unlock()
-	if d.namesStaleLocked() {
-		t.Fatal("a gap in the old history keeps the registry from being read")
+	process := func(d *Daemon) {
+		d.advMu.Lock()
+		defer d.advMu.Unlock()
+		d.processNames(ctx, "")
 	}
-	if err := d.pushNames(ctx, wantName("bbbbbb")); err != nil {
-		t.Fatalf("a name claimed after the read: %v", err)
-	}
+
+	t.Run("a gap", func(t *testing.T) {
+		t.Parallel()
+		d, remote, _, _, _ := staleRig(t, 101)
+		runGit(t, remote, "update-ref", "-d", brand.NamesRef)
+		path, _ := looseCommit(t, d, d.st.NamesGood+"~1")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		process(d)
+		if d.namesStaleLocked() {
+			t.Fatal("a gap in the old history keeps the registry from being read")
+		}
+		if err := d.pushNames(ctx, wantName("bbbbbb")); err != nil {
+			t.Fatalf("a name claimed after the read: %v", err)
+		}
+	})
+
+	t.Run("a failure that passes", func(t *testing.T) {
+		t.Parallel()
+		d, remote, taken, aside, _ := staleRig(t, 102)
+		runGit(t, remote, "update-ref", "-d", brand.NamesRef)
+		path, whole := looseCommit(t, d, d.st.NamesGood+"~1")
+		if err := os.WriteFile(path, whole[:len(whole)/2], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		process(d)
+		if !d.namesStaleLocked() {
+			t.Fatal("the registry counts as read, though reading its old history failed")
+		}
+		claimRefused(t, d, "after the read failed")
+
+		if err := os.WriteFile(path, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		process(d)
+		if d.namesStaleLocked() {
+			t.Fatal("the old history wasn't read again")
+		}
+		knowsSkipped(t, d, taken, aside)
+		if err := d.pushNames(ctx, wantName("bbbbbb")); err != nil {
+			t.Fatalf("a name claimed after the read: %v", err)
+		}
+	})
 }
 
-// dropCommit takes a commit out of d's clone, and leaves what is built on it.
-func dropCommit(t *testing.T, d *Daemon, rev string) {
+// looseCommit returns the file that holds a commit in d's clone, made writable, and what is in it.
+func looseCommit(t *testing.T, d *Daemon, rev string) (path string, whole []byte) {
 	t.Helper()
-	ctx := context.Background()
-	out, err := d.repo.Git.Run(ctx, "", "rev-parse", "--verify", rev)
+	out, err := d.repo.Git.Run(context.Background(), "", "rev-parse", "--verify", rev)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sha := strings.TrimSpace(out)
-	gone := false
 	for _, dir := range []string{d.opt.GitDir, filepath.Join(d.opt.GitDir, "murmur")} {
 		path := filepath.Join(dir, "objects", sha[:2], sha[2:])
-		if os.Chmod(path, 0o600) == nil && os.Remove(path) == nil { // git makes it read-only
-			gone = true
+		if whole, err := os.ReadFile(path); err == nil {
+			if err := os.Chmod(path, 0o600); err != nil { // git makes it read-only
+				t.Fatal(err)
+			}
+			return path, whole
 		}
 	}
-	if !gone {
-		t.Fatalf("no loose object for %s", sha)
-	}
-	if ok, err := d.repo.IsCommit(ctx, sha); err != nil || ok {
-		t.Fatalf("%s is still there: %v, %v", sha, ok, err)
-	}
+	t.Fatalf("no loose object for %s", sha)
+	return "", nil
 }

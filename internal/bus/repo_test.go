@@ -65,6 +65,82 @@ func TestIsCommit(t *testing.T) {
 	}
 }
 
+// MissingObject answers only for an object git says it can't read and that isn't here. Anything else
+// may pass, and the caller is to try again.
+func TestMissingObject(t *testing.T) {
+	ctx := context.Background()
+	// A folder named like an ID, as some caches name theirs, isn't one.
+	hex := strings.Repeat("da39a3ee", 5)
+	dir := filepath.Join(t.TempDir(), hex)
+	if out, err := exec.Command("git", "init", "-q", "--bare", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	r := &bus.Repo{Git: gitx.Git{Dir: dir}, Name: "test", Email: "test@example.invalid"}
+	root, err := r.NewCommit(ctx, "", "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip, err := r.NewCommit(ctx, root, "tip")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, badOption := r.Git.Run(ctx, "", "rev-list", "--no-such-option", tip)
+	if badOption == nil || !strings.Contains(badOption.Error(), hex) {
+		t.Fatalf("the error has to have the folder's name in it: %v", badOption)
+	}
+	for name, err := range map[string]error{
+		"no error":              nil,
+		"another failure":       badOption,
+		"a path git prints":     &gitx.Error{Stderr: "error: object file " + dir + "/objects/ab/cd is empty\nfatal: '" + dir + "'\n", Err: errors.New("exit status 128")},
+		"an object that's here": fmt.Errorf("not a commit here: %s", tip),
+	} {
+		if got := r.MissingObject(ctx, err); got != "" {
+			t.Errorf("%s: %q, want none", name, got)
+		}
+	}
+
+	path := filepath.Join(dir, "objects", root[:2], root[2:])
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil { // git makes it read-only
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, whole[:len(whole)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Roots(ctx, tip, ""); err == nil {
+		t.Error("a history with a damaged commit was read")
+	} else if got := r.MissingObject(ctx, err); got != "" {
+		t.Errorf("a damaged commit: %q, want none: %v", got, err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	_, gap := r.Roots(ctx, tip, "")
+	if gap == nil {
+		t.Fatal("a history with a gap was read")
+	}
+	for name, err := range map[string]error{
+		"git's error":   gap,
+		"a wrapped one": fmt.Errorf("reading: %w", gap),
+		"a plain one":   fmt.Errorf("not a commit here: %s", root),
+		"in quotes":     &gitx.Error{Stderr: "fatal: bad object '" + root + "'.\n", Err: errors.New("exit status 128")},
+	} {
+		if got := r.MissingObject(ctx, err); got != root {
+			t.Errorf("%s: %q, want %s: %v", name, got, root, err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got := r.MissingObject(cancelled, gap); got != "" {
+		t.Errorf("cancelled: %q, want none", got)
+	}
+}
+
 // A leased push is a compare-and-swap: it lands only if the remote ref holds what it expects. Of
 // two racing on the same expectation, exactly one lands, and the other is told ErrRejected,
 // whether git refused it before sending or the server did once the other had landed.
