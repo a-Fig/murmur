@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,10 +20,10 @@ func seeded(seed byte) io.Reader {
 	return rand.NewChaCha8(key)
 }
 
-func checkList(t *testing.T, kind string, words []string) {
+func checkList(t *testing.T, kind string, words []string, atLeast int) {
 	t.Helper()
-	if len(words) < 1000 {
-		t.Errorf("%s: %d words, want at least 1000", kind, len(words))
+	if len(words) < atLeast {
+		t.Errorf("%s: %d words, want at least %d", kind, len(words), atLeast)
 	}
 	seen := make(map[string]bool, len(words))
 	for _, w := range words {
@@ -37,23 +38,33 @@ func checkList(t *testing.T, kind string, words []string) {
 }
 
 func TestLists(t *testing.T) {
-	checkList(t, "adjectives", adjectives)
-	checkList(t, "nouns", nouns)
+	checkList(t, "adjectives", adjectives, 1000)
+	checkList(t, "nouns", nouns, 1000)
+	checkList(t, "ghosts", ghosts, 104)
+	checkList(t, "ghosts and nouns together", seconds, 1000)
 	for _, w := range adjectives {
-		if _, ok := nounSet[w]; ok {
-			t.Errorf("%q is in both lists", w)
+		if _, ok := secondSet[w]; ok {
+			t.Errorf("%q is an adjective, and a ghost or a noun", w)
 		}
+	}
+	for _, w := range nouns {
+		if _, ok := secondSet[w]; !ok {
+			t.Errorf("no name can end in the noun %q, so the names already made with it aren't valid", w)
+		}
+	}
+	if n := ghostCount(); n < 100_000 {
+		t.Errorf("ghostCount() = %d, want at least 100,000", n)
 	}
 	if Count() < 1_000_000 {
 		t.Errorf("Count() = %d, want at least 1,000,000", Count())
 	}
-	if want := len(adjectives) * len(nouns); Count() != want {
+	if want := len(adjectives) * len(seconds); Count() != want {
 		t.Errorf("Count() = %d, want %d", Count(), want)
 	}
 }
 
 func TestListFilesAreOneWordPerLine(t *testing.T) {
-	for kind, text := range map[string]string{"adjectives": adjectiveText, "nouns": nounText} {
+	for kind, text := range map[string]string{"adjectives": adjectiveText, "nouns": nounText, "ghosts": ghostText} {
 		if strings.ContainsAny(text, " \t") {
 			t.Errorf("%s: whitespace inside a line", kind)
 		}
@@ -70,6 +81,9 @@ func TestGenerateIsValid(t *testing.T) {
 		if !Valid(name) {
 			t.Fatalf("Generate returned %q, which is not Valid", name)
 		}
+		if _, second, _ := strings.Cut(name, "-"); !slices.Contains(ghosts, second) {
+			t.Fatalf("Generate returned %q, which doesn't end in a ghost", name)
+		}
 	}
 }
 
@@ -78,10 +92,10 @@ func TestGenerateIsValid(t *testing.T) {
 func TestGenerateMapsBytesToWords(t *testing.T) {
 	// Index 0 of each list, then index 1 of each list, as big-endian 32-bit draws.
 	r := bytes.NewReader([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1})
-	if got, want := mustGenerate(t, r), adjectives[0]+"-"+nouns[0]; got != want {
+	if got, want := mustGenerate(t, r), adjectives[0]+"-"+ghosts[0]; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got, want := mustGenerate(t, r), adjectives[1]+"-"+nouns[1]; got != want {
+	if got, want := mustGenerate(t, r), adjectives[1]+"-"+ghosts[1]; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -122,7 +136,7 @@ func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func TestValid(t *testing.T) {
 	adj, noun := adjectives[0], nouns[0]
-	for _, name := range []string{adj + "-" + noun, adjectives[len(adjectives)-1] + "-" + nouns[len(nouns)-1]} {
+	for _, name := range []string{adj + "-" + noun, adjectives[len(adjectives)-1] + "-" + nouns[len(nouns)-1], adj + "-" + ghosts[0], "quiet-mimi", "quiet-otter"} {
 		if !Valid(name) {
 			t.Errorf("Valid(%q) = false", name)
 		}
@@ -197,16 +211,16 @@ func TestGenerateUniform(t *testing.T) {
 	const draws = 300_000
 	r := seeded(4)
 	adjCounts := map[string]int{}
-	nounCounts := map[string]int{}
+	ghostCounts := map[string]int{}
 	for range draws {
-		adj, noun, _ := strings.Cut(mustGenerate(t, r), "-")
+		adj, ghost, _ := strings.Cut(mustGenerate(t, r), "-")
 		adjCounts[adj]++
-		nounCounts[noun]++
+		ghostCounts[ghost]++
 	}
 	check := func(kind string, words []string, counts map[string]int) {
 		want := float64(draws) / float64(len(words))
 		for _, w := range words {
-			// Each count is binomial with a standard deviation near sqrt(want), about 16 to 17
+			// Each count is binomial with a standard deviation near sqrt(want), 16 or more
 			// here; this allows eight or more.
 			if c := float64(counts[w]); c < want/2 || c > want*3/2 {
 				t.Errorf("%s %q drawn %d times, expected about %.0f", kind, w, counts[w], want)
@@ -214,7 +228,7 @@ func TestGenerateUniform(t *testing.T) {
 		}
 	}
 	check("adjective", adjectives, adjCounts)
-	check("noun", nouns, nounCounts)
+	check("ghost", ghosts, ghostCounts)
 }
 
 // A list checked out with CRLF line endings must give the same words as one with LF.

@@ -154,17 +154,30 @@ in blue/500, where cream is 3.4:1, so Murmur Day uses `#1767B0`, Murmur Night's 
 butter bubbles.
 
 A session's face is a ghost (#579) and a person's is their initial, both on their device's colour;
-a person has no ring (Tyler, 2026-11-15; the first version had it the other way round). A ghost is
-drawn in three layers: a round tile in its device's colour, one of 16 ghosts (`ghost-*.svg` in
-`internal/web/static/assets/ghosts/`) and one of 15 accessories (`acc-*.svg`) or none, so 256 faces
-in all. The ghosts are named for ways of talking quietly (murmur, hush, whisper, psst); the murmur
-ghost has the mark's quotation-mark eyes and mumble its leaning ovals, and the bubble accessory is a
-butter speech bubble with someone typing. The ghosts carry no tile of their own; their bodies are the
-brand's light tints, which read on all twelve device hues. A session's name picks its ghost and
-accessory (`ghostOf` in `faces.js`), so it wears the same one everywhere. Every body shares one head
-and eye line, so each accessory fits every ghost; some, like the bubble, reach past the tile's edge,
-and the page doesn't clip them. `scripts/ghosts.py` writes them and `docs/ghosts.html`, a sheet of
-every combination; a change to the set means running it again.
+a person has no ring (Tyler, 2026-11-15; the first version had it the other way round).
+
+Since 2026-12-01 (#1447) a ghost is mixed from the kit in the Figma file "murmur" (page "Ghost kit ·
+mix & match"): 16 shapes, each facing either way, 9 body colours, 12 expressions and 64 accessories
+for the head, eyes, neck, hand and belly. One ghost in ten has no accessory, four in ten have two,
+and the rest have one. It replaced 16 ghosts and 15 accessories, 256 faces in all. The style is the
+logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black ghost has a white face.
+
+- **The name picks the mix** (`ghostMix` in `ghosts.js`), so a session wears the same ghost
+  everywhere. The new kit gave every session a new ghost, and so would changing the kit's lists.
+- **A ghost never holds anything of its own colour** (the designer's rule, 2026-11-30). It goes for
+  every part of the object, and near matches count. The page also applies it to what a ghost wears.
+  The least difference allowed is 0.17 in OKLab (`itemSuits`), and the tests check it on ghosts as
+  drawn.
+- **The colours are the ones that show on every device colour** and on offline grey. The kit's red,
+  berry, violet, blue and teal bodies, and its green, teal, blue and violet as an accessory's main
+  colour, are left out, because each fades into at least one. Figma draws the ghosts on circles in
+  the brand's colours. The page keeps the device's colour, which says whose machine a session is on
+  (#560).
+- **They are drawn in the browser** (`ghostart.js`), because an accessory is fitted to the body it is
+  on: art for each pair would be several megabytes. A ghost takes 3 to 6 ms to draw (Node,
+  2026-12-01), once per name while the page is open. Everything fits inside the round tile.
+- **The site** (`site/ghosts/`) still has seven pieces of the old set, which `scripts/ghosts.py` drew
+  until #1447.
 
 ## Renders
 

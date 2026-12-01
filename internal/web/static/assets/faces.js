@@ -2,6 +2,7 @@
 // that open a profile card.
 
 import { h } from "./dom.js";
+import { ghostImage } from "./ghosts.js";
 import { ui, findSession, myName, isPerson, findPerson } from "./state.js";
 
 export { avatar, nameButton, knownName, withNames, personFace, deviceColor, deviceOfName };
@@ -31,7 +32,7 @@ function knownName(t) {
   return !!(findSession(t) || findPerson(t) || t === myName());
 }
 
-// Plain text from a message, with each name the page knows (quiet-otter) made a nameButton.
+// Plain text from a message, with each name the page knows (quiet-mimi) made a nameButton.
 function withNames(t, out) {
   // Not part of a path, an address or a longer word: what comes before is checked by hand, since a
   // lookbehind is a parse error in Safari before 16.4, and that would stop the whole page.
@@ -50,26 +51,10 @@ function personFace(name, cls) {
   return h("span", { class: cls + " avatar-person", "aria-hidden": "true" }, (name[0] || "?").toUpperCase());
 }
 
-// A session's ghost (#579): its name picks one of 16 ghosts and one of 15 accessories or none, so
-// it wears the same one everywhere. The files are drawn by scripts/ghosts.py, which these lists
-// follow; a ghost has no tile of its own, so it sits on its device's color.
-const GHOSTS = ["murmur", "hush", "whisper", "mumble", "chatter", "babble", "rumor", "echo", "chirp", "coo", "hum", "psst", "sigh", "jabber", "natter", "buzz"];
-const GHOST_ACCESSORIES = ["", "bow", "glasses", "specs", "shades", "bubble", "headset", "beanie", "party", "crown", "halo", "flower", "sprout", "tophat", "cat", "propeller"];
-
-function ghostOf(name) {
-  let n = 2166136261; // FNV-1a
-  for (const ch of name) n = Math.imul(n ^ ch.codePointAt(0), 16777619) >>> 0;
-  return { ghost: GHOSTS[n % 16], accessory: GHOST_ACCESSORIES[(n >>> 4) % 16] };
-}
-
+// A session's ghost (#1447), mixed for its name. It has no tile of its own, so it sits on its
+// device's color.
 function ghostFace(name, cls) {
-  const { ghost, accessory } = ghostOf(name);
-  return h(
-    "span",
-    { class: cls + " avatar-ghost", "aria-hidden": "true" },
-    h("img", { src: "/assets/ghosts/ghost-" + ghost + ".svg", alt: "", draggable: "false" }),
-    accessory && h("img", { src: "/assets/ghosts/acc-" + accessory + ".svg", alt: "", draggable: "false" }),
-  );
+  return h("span", { class: cls + " avatar-ghost", "aria-hidden": "true" }, h("img", { src: ghostImage(name), alt: "", draggable: "false" }));
 }
 
 // A device's color: one of twelve hues, the same on its faces and by its name in the sidebar. Its

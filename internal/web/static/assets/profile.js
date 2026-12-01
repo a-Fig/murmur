@@ -19,7 +19,7 @@ export { profilePage, openFullView };
 const FEED_MAX = 40; // the newest lines of its activity shown; Recent has the rest
 const MATES_MAX = 6;
 
-// Its address names it (#profile/quiet-otter), so Back goes from one full view to the one before.
+// Its address names it (#profile/quiet-mimi), so Back goes from one full view to the one before.
 function openFullView(name) {
   ui.profile = null;
   go("profile/" + encodeURIComponent(name));

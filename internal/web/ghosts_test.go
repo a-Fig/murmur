@@ -1,36 +1,164 @@
 package web
 
 import (
-	"io/fs"
-	"regexp"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// The page names each person's ghost and accessory from two lists in its scripts (#579); every name
-// has to have a file that scripts/ghosts.py drew, or a session's face loses a layer.
-func TestGhostFilesExist(t *testing.T) {
-	src := []byte(pageSource(t))
-	lists := map[string]string{"GHOSTS": "ghost-", "GHOST_ACCESSORIES": "acc-"}
-	for list, prefix := range lists {
-		m := regexp.MustCompile(`const ` + list + ` = \[([^\]]*)\]`).FindSubmatch(src)
-		if m == nil {
-			t.Fatalf("the page has no %s list", list)
-		}
-		var names []string
-		for _, q := range strings.Split(string(m[1]), ",") {
-			if n := strings.Trim(strings.TrimSpace(q), `"`); n != "" {
-				names = append(names, n)
-			}
-		}
-		// ghostOf picks from 16 of each: an empty accessory is the 16th, "none".
-		if want := map[string]int{"GHOSTS": 16, "GHOST_ACCESSORIES": 15}[list]; len(names) != want {
-			t.Errorf("%s has %d names, want %d", list, len(names), want)
-		}
-		for _, n := range names {
-			if _, err := fs.Stat(static, "static/assets/ghosts/"+prefix+n+".svg"); err != nil {
-				t.Errorf("%s names %q, but there is no %s%s.svg", list, n, prefix, n)
-			}
+// The ghosts' two modules, run by Node with what the tests need exported too (#1447). A harness sees
+// art (ghostart.js), ghosts (ghosts.js) and some helpers, and prints a line for each thing wrong.
+func runGhosts(t *testing.T, harness string) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := static.ReadFile("static/assets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write("package.json", `{"type":"module"}`)
+	write("ghostart.js", read("ghostart.js"))
+	write("ghosts.js", read("ghosts.js")+"\nexport { ghostMix, colorGap, goTogether, BRIMS };\n")
+	write("harness.js", `import * as art from "./ghostart.js";
+import * as ghosts from "./ghosts.js";
+const outlines = (l) => l.d.split("M").filter(Boolean).map((s) => s.replace("Z", "").split("L").map((p) => p.split(" ").map(Number)));
+const inside = (p, P) => {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[i], b = P[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+};
+// Whether outline o has any of points in it. Most are nowhere near, so its box is tried first.
+const covers = (o, points) => {
+  const [x, X, y, Y] = [0, 0, 1, 1].map((d, i) => Math[i % 2 ? "max" : "min"](...o.map((p) => p[d])));
+  return points.some((p) => p[0] >= x && p[0] <= X && p[1] >= y && p[1] <= Y && inside(p, o));
+};
+// What is wrong with a drawing: a point that isn't a number or is outside the tile, or something on
+// top of the eyes or the mouth, which only eyewear may be.
+const wrong = (mix) => {
+  const layers = art.drawGhost(mix), out = [];
+  const features = layers.filter((l) => l.name === "face" || l.name === "tongue").flatMap((l) => outlines(l).flat());
+  const face = layers.findIndex((l) => l.name === "face");
+  layers.forEach((l, i) => {
+    const os = outlines(l);
+    if (os.flat().some((p) => !(Math.hypot(p[0] - 120, p[1] - 120) <= 120))) out.push(l.name + " is outside the tile");
+    if (i > face && l.item && art.PLACE[l.item] !== "eyes" && os.some((o) => covers(o, features))) out.push(l.name + " covers the face");
+  });
+  return out.map((w) => JSON.stringify(mix) + ": " + w);
+};
+const bad = [];
+`+harness+`
+console.log(bad.slice(0, 20).join("\n"));
+`)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, node, filepath.Join(dir, "harness.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the harness: %v\n%s", err, b)
+	}
+	if got := strings.TrimSpace(string(b)); got != "" {
+		t.Error(got)
+	}
+}
+
+// A name always gets the same ghost. This one changing means every session's does.
+func TestGhostIsTheNames(t *testing.T) {
+	t.Parallel()
+	runGhosts(t, `
+const got = JSON.stringify(ghosts.ghostMix("quiet-mimi"));
+const want = '{"shape":"ball","flip":true,"body":"sky","face":"ooh","items":[{"item":"cowboy","main":"cr"},{"item":"bolt","main":"ye"}],"seed":1158888234}';
+if (got !== want) bad.push("quiet-mimi is " + got + ", want " + want);
+if (JSON.stringify(ghosts.ghostMix("quiet-mimi")) !== got) bad.push("quiet-mimi gets another ghost the second time");
+`)
+}
+
+// No part of what a ghost holds or wears is the ghost's own colour, or near it. It is checked on
+// the layers as drawn, so that a part ITEMS doesn't list can't get past.
+func TestGhostsWearNothingOfTheirOwnColour(t *testing.T) {
+	t.Parallel()
+	runGhosts(t, `
+const seen = { shape: new Set(), body: new Set(), face: new Set(), item: new Set(), count: new Set(), mix: new Set() };
+for (let i = 0; i < 1000; i++) {
+  const mix = ghosts.ghostMix("name-" + i);
+  const body = art.BODIES[mix.body].fill;
+  for (const l of art.drawGhost(mix)) {
+    if (l.item && l.name !== "hand" && !(ghosts.colorGap(l.fill, body) >= 0.17)) bad.push(JSON.stringify(mix) + ": " + l.name + " is " + l.fill);
+  }
+  if (mix.items.length === 2 && !ghosts.goTogether(mix.items[0].item, mix.items[1].item)) bad.push(JSON.stringify(mix) + ": don't go together");
+  for (const k of ["shape", "body", "face"]) seen[k].add(mix[k]);
+  for (const { item } of mix.items) seen.item.add(item);
+  seen.count.add(mix.items.length);
+  seen.mix.add(JSON.stringify({ ...mix, seed: 0 }));
+}
+const all = { shape: Object.keys(art.SHAPES), body: Object.keys(art.BODIES), face: art.FACES, item: Object.keys(art.PLACE), count: [0, 1, 2] };
+for (const [k, list] of Object.entries(all)) for (const v of list) if (!seen[k].has(v)) bad.push("no ghost has " + k + " " + v);
+if (seen.mix.size < 990) bad.push("1000 names make only " + seen.mix.size + " ghosts");
+`)
+}
+
+// The colours ITEMS lists for each accessory, which the colour rule goes by, are the ones it is drawn
+// in, on bodies of different builds and on the two colours that change them.
+func TestGhostItemsListEveryColour(t *testing.T) {
+	t.Parallel()
+	runGhosts(t, `
+for (const item of Object.keys(art.PLACE)) {
+  for (const body of ["black", "white", "pink"]) {
+    const drawn = new Set();
+    for (const shape of ["column", "wave", "puddle", "bell"]) {
+      for (const l of art.drawGhost({ shape, flip: false, body, face: "smile", items: [{ item, main: "sk" }], seed: 1 })) {
+        if (l.item && l.name !== "hand") drawn.add(l.fill);
+      }
+    }
+    const paint = art.paints(item, "sk", body);
+    const listed = new Set(art.ITEMS[art.PLACE[item]][item].split(" ").map((c) => paint[c]));
+    for (const c of drawn) if (!listed.has(c)) bad.push(item + " on " + body + " is drawn in " + c + ", which ITEMS doesn't list");
+    for (const c of listed) if (!drawn.has(c)) bad.push(item + " on " + body + " isn't drawn in " + c + ", which ITEMS lists");
+  }
+}
+`)
+}
+
+// Any accessory fits any body, facing either way and with any face, and so does any pair that goes
+// together: all of it inside the round tile, and nothing but eyewear over the eyes and mouth. The
+// one exception is a frown with a brim between the ears, which ghostMix makes another face.
+func TestGhostsFit(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("draws thousands of ghosts")
+	}
+	runGhosts(t, `
+const shapes = Object.keys(art.SHAPES), items = Object.keys(art.PLACE);
+// The faces that reach furthest: wide eyelids, eyes to the side, eyebrows, and an open mouth.
+const faces = ["happy", "side", "frown", "grin"];
+let n = 0;
+const check = (shape, face, ...on) => {
+  n++;
+  if (shape === "ears" && face === "frown" && on.some((item) => ghosts.BRIMS.includes(item))) return;
+  bad.push(...wrong({ shape, flip: n % 2 === 0, body: "pink", face, items: on.map((item) => ({ item })), seed: n }));
+};
+for (const shape of shapes) for (const item of items) for (const face of faces) check(shape, face, item);
+items.forEach((a, i) => {
+  for (const b of items.slice(i + 1)) if (ghosts.goTogether(a, b)) check(shapes[n % shapes.length], faces[(n >> 2) % faces.length], a, b);
+});
+for (let i = 0; i < 300; i++) bad.push(...wrong(ghosts.ghostMix("name-" + i)));
+`)
 }

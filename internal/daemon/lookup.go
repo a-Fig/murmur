@@ -80,7 +80,7 @@ func (d *Daemon) lookupAddrLocked(target string) (string, error) {
 		}
 		return "", fmt.Errorf("nobody is named %q. who shows the names in use.", target)
 	}
-	return "", fmt.Errorf("%q isn't a session's name or address; lookup takes a name like quiet-otter, or device/session", target)
+	return "", fmt.Errorf("%q isn't a session's name or address; lookup takes a name like quiet-mimi, or device/session", target)
 }
 
 // sessionKnownLocked says whether the daemon has anything on the session sess of device dev: it

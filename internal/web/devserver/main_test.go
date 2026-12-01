@@ -13,13 +13,13 @@ import (
 // stays derived rather than becoming the session's own (#224).
 func TestSetTagsKeepsDerivedTags(t *testing.T) {
 	f := newFixtures(time.Now())
-	if err := f.SetTags(context.Background(), "quiet-otter", []string{"db"}, nil); err != nil {
+	if err := f.SetTags(context.Background(), "quiet-mimi", []string{"db"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got []tags.Tag
 	for _, d := range f.devices {
 		for _, s := range d.Sessions {
-			if s.Name == "quiet-otter" {
+			if s.Name == "quiet-mimi" {
 				got = s.Tags
 			}
 		}

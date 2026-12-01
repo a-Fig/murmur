@@ -2,8 +2,8 @@
 
 ## Session names
 
-Tyler's decisions, 2026-10-28 (#20). Every session has a name of two words, an adjective and a noun
-(`quiet-otter`), unique in the repo and never reused, even after its session ends. The name is the
+Tyler's decisions, 2026-10-28 (#20). Every session has a name of two words, an adjective and a
+ghost's name (`quiet-mimi`, [below](#named-for-ghosts)), unique in the repo and never reused, even after its session ends. The name is the
 address: `send` takes it, `who` shows it, and notices and `inbox` name the sender. A message still
 carries `device/session` on the bus, so the event format didn't change and a daemon that knows no
 names routes by it all the same.
@@ -28,7 +28,7 @@ names routes by it all the same.
   - *Sending to a reserved name* nobody has taken is an error that says that device has set it aside
     for a session it has yet to start.
   - *A device that never comes back* leaves its names set aside for good: at most 10 names a device,
-    out of 1.25 million, and names are never reused anyway. A daemon that loses its state file burns
+    out of 117,104 ghosts' names and 1.25 million others, and names are never reused anyway. A daemon that loses its state file burns
     its pool the same way.
   - *A first start with no network* has no pool, and its sessions are pending, at `device/session`,
     until the remote is reachable.
@@ -123,7 +123,7 @@ names routes by it all the same.
     single record adds: a snapshot counts only on the root of a history read from its start, a merge
     that brings in another root is damage to repair, and a presence listing more than 200 sessions
     (`bus.MaxSessions`) is unreadable. Push access can still mark names used, more slowly. Once
-    1,000 random picks have all been in use, a daemon walks the lists for a free name.
+    1,000 random picks have all been in use, a daemon walks the lists for a free name, the ghosts' first.
   - *A name only a presence shows* (#40, 2026-11-15). The registry can lose a name while the device
     that holds it can't push, and a daemon that never read the name then learns it only from that
     device's presence; nothing in the history it reads looks damaged. So a presence showing a name
@@ -209,6 +209,34 @@ names routes by it all the same.
   message sent to that address is dropped, as one to any session that is gone.
 - **V1 daemons** don't read the registry, and their presence has no names. Their sessions show
   without one and are reached at `device/session`.
+
+## Named for ghosts
+
+A session's face on the page is a ghost, and since 2026-12-01 (#1447) its name is one too: an
+adjective, then one of 104 names from the designer's ghost kit (`internal/names/ghosts.txt`). Before
+that the second word was a noun (`quiet-otter`). The face is mixed for the whole name
+([brand](../brand.md)), so `quiet-mimi` and `bold-mimi` look nothing alike.
+
+- **Still two words.** A name is an address that is never reused, so 104 one-word names would run out.
+  With 1,126 adjectives there are 117,104 ghosts' names. This repo's registry had 1,955 commits on
+  2026-11-30. Once every ghost's name is used, a daemon makes adjective-noun names again.
+- **Names from before stay valid** and keep working, so the nouns stay in the lists. Names a device
+  had already set aside are given out first, so up to 10 sessions after its update get one of those.
+- **A daemon from before this doesn't know the new words.** It shows such a session without its
+  name, can't send to it by name (its `device/session` address still works), and passes over its
+  registry record. It can't give out such a name itself, as it can't make one. Where updates are on,
+  the updater closes that gap within an hour of a release.
+  - *After it updates*, it would still be past those records, know none of their names, and could
+    give one out again. So a daemon saves which lists it reads the registry by (`namesLists`), and
+    when they change it reads the registry again from its start. Until it has, the remote refuses
+    any name it tries to claim (`checkListsLocked`). An older daemon drops the field when it saves,
+    so going back to one and then forward again does the same. Any later change to the lists is
+    covered too.
+  - *A registry it rewrites* lacks those names. A daemon that knows them finds them missing and
+    writes them back, as for any registry that lost names.
+- **What it costs people's names.** A person's name can't be a valid session name, so a person can no
+  longer be called something like `sunny-echo`. Nobody in this repo was. Anyone elsewhere who was
+  would have to choose another name.
 
 ## When a session stays the same session
 

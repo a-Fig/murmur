@@ -279,7 +279,7 @@ func turnStart(turn string) string {
 }
 
 // isTurn says prompt holds the turn whose text, as turnStart kept it, is turn: whole, from where
-// the turn's header line ("Message from quiet-otter via Murmur:") starts; or, for a prompt the hook
+// the turn's header line ("Message from quiet-mimi via Murmur:") starts; or, for a prompt the hook
 // cut, only its start, past the header. A turn turnStart cut is only ever held as its start, as two
 // long turns can share their first 4 KB. The header may come after other lines, should a client put
 // anything before the turn. A prompt the user typed while the client held Murmur's turn in its

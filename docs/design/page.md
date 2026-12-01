@@ -95,7 +95,7 @@ from it is in [a person on the page](people.md).
   part of another control (the account chip, a group's pile) doesn't open it. Since 2026-11-16
   (#778, Tyler's request) a name opens it wherever the page shows one: the sidebar, Sessions, Recent
   (activity and messages), a group's members, "Talked with", and a name the page knows written in a
-  message (`quiet-otter`). Names in a picker, in sessions being picked to tag, and in a
+  message (`quiet-mimi`). Names in a picker, in sessions being picked to tag, and in a
   conversation's row keep that control's action. Read receipts list names in a tooltip, which
   holds no controls, so they don't open it. Tyler chose the banner
   look over a compact one.
@@ -145,7 +145,7 @@ from it is in [a person on the page](people.md).
     none, as something else printed them (a `gh issue list` beside it, a grep of this code). The
     daemon keeps the issue's repository and number and which it was as the session's activity, and
     the page names that session on GitHub's event of the same number in the same repository, read
-    from the event's address: `quiet-otter filed issue #37`, `quiet-otter closed issue #37`, a close
+    from the event's address: `quiet-mimi filed issue #37`, `quiet-mimi closed issue #37`, a close
     only if it was about when GitHub's was (an issue reopened and closed again was closed last by
     someone else). The page's listing is of the repository gh picks in the clone, which can be an
     `upstream` remote and not the bus's, so the daemon keeps an issue of any repository on GitHub

@@ -228,7 +228,7 @@ type Device struct {
 
 // Session is one agent session.
 type Session struct {
-	Name string `json:"name"` // two words, like quiet-otter; also its address
+	Name string `json:"name"` // two words, like quiet-mimi; also its address
 	// Addr is its address on the bus, device/session. Name is Addr until the session has a name,
 	// which can land after its first messages; the page goes by Addr to tie the two together.
 	Addr   string `json:"addr,omitempty"`

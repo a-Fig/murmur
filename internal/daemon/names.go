@@ -13,7 +13,7 @@ import (
 	"github.com/a-Fig/murmur/internal/names"
 )
 
-// Session names (#20). A session's name is two words (quiet-otter), unique in the repo and never
+// Session names (#20). A session's name is two words (quiet-mimi), unique in the repo and never
 // reused. It is taken by compare-and-swap on one shared ref, refs/murmur/names: each commit on it
 // records one assignment or reservation, and a name is this device's only if the leased push of
 // that commit lands. A device keeps a few names set aside that way (the pool), so a new session
@@ -95,6 +95,21 @@ func (d *Daemon) notePresenceNameLocked(name, addr string) bool {
 		d.st.NamesRecheck = true
 	}
 	return d.noteNameLocked(name, heldAddr(d.st.Reserved, name, addr))
+}
+
+// checkListsLocked has the registry read again from its start if it was read by other word lists
+// than this build's (#1447). A name with a word those lists didn't have was passed over, so this
+// daemon would take it for free. Until that read this daemon can claim no name: with NamesTip empty,
+// a push is leased on there being no registry, and is refused while there is one. NamesGood stays,
+// so a registry that has gone is still noticed. It is called as the state is loaded.
+func (d *Daemon) checkListsLocked() {
+	if d.st.NamesLists == names.Lists() {
+		return
+	}
+	d.st.NamesLists = names.Lists()
+	if d.st.NamesTip != "" || d.st.NamesGood != "" {
+		d.st.NamesTip, d.st.NamesRecheck = "", true
+	}
 }
 
 // heldAddr is addr, the address a presence or a registry record gives name, or "" where reserved

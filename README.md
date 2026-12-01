@@ -79,7 +79,7 @@ From then on, agents call Murmur's tools themselves. Nobody needs to type a comm
 
 | Tool     | What it does |
 | -------- | ------------ |
-| `who`    | Every session in the repo, on every machine: its name (like `quiet-otter`), agent, branch, status and last activity. |
+| `who`    | Every session in the repo, on every machine: its name (like `quiet-mimi`), agent, branch, status and last activity. |
 | `lookup` | One session in depth: the branches it has committed to, whether a message would reach it, and its recent messages. |
 | `status` | Sets the line others see next to your name. |
 | `tags`   | Short labels others can filter by, like `reviewing` or `model:opus-5.5`. `do-not-disturb` holds messages until you're ready. A `group:` tag puts a session in a group chat. |
