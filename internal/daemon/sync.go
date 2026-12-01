@@ -277,6 +277,9 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	d.notePresencesListedLocked(remote) // a newer presence the fetch brought is seen too (ownerTransferLocked)
 	d.mu.Unlock()
 	d.clearOwnJunk(listed)
+	if ref := d.meshRef(); failed[ref] == nil {
+		d.chooseSigning(ctx, remote[ref]) // once, before this device seals any event (signed.go)
+	}
 
 	// The registry and every presence are read first (see readOrder), within a limit of their own
 	// (see readFirstContext), so that a stall there leaves the logs the time they need: the logs
@@ -325,6 +328,11 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	firstErr := first.Err()
 	cancelFirst()
 	d.mu.Lock()
+	for _, ref := range logs {
+		if dev, _ := meshDevice(ref); remote[brand.PresencePrefix+dev] == "" {
+			d.presenceReadLocked(dev) // none on the remote: nothing newer to wait for (signed.go)
+		}
+	}
 	if tip, ok := remote[brand.TeamRef]; d.checkOwnerHistoryLocked() == nil && (!ok || failed[brand.TeamRef] == nil && d.st.TeamTip == tip) {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
 	}
@@ -802,11 +810,14 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	// to its last commit, so a read cut short goes on from there.
 	dev := strings.TrimPrefix(ref, brand.MeshPrefix)
 	stalled := false
-	err := d.repo.Log(ctx, prev, sha, d.maxRecord, func(commits []bus.Commit) error {
+	d.mu.Lock()
+	ls := d.logSealLocked(dev, true)
+	d.mu.Unlock()
+	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, ls.listed, func(commits []bus.Commit) error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.applyPageLocked(func() {
-			n := d.readEventsLocked(ref, dev, commits, mode, tagsOnly, junked, hidden)
+			n := d.readEventsLocked(ref, dev, commits, mode, tagsOnly, junked, hidden, ls)
 			if n > 0 {
 				d.st.Processed[ref] = commits[n-1].SHA
 			}
@@ -852,13 +863,17 @@ func (d *Daemon) applyPageLocked(apply func()) {
 
 // readEventsLocked applies a page of commits read from ref, dev's log, in the mode advanceMesh read
 // it in. A commit over the size read is passed over, as any other junk is. Caller holds mu.
-func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode syncMode, tagsOnly, junked bool, hidden time.Time) int {
+func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode syncMode, tagsOnly, junked bool, hidden time.Time, ls *logSeal) int {
 	for i, c := range commits {
 		if c.Oversize {
+			ls.next++ // every commit is counted, read or not (logSeal)
 			d.log.Printf("reading %s: commit %s is %d bytes, over the %d read; passed over", ref, c.SHA, c.Size, d.maxRecord)
 			continue
 		}
-		e, ok, wait := d.logEventWaitLocked(c, dev, ref)
+		e, ok, wait := d.logEventWaitLocked(c, dev, ref, ls)
+		if wait && ls.waited {
+			return i // an unsealed event, read again after the next sync (signed.go)
+		}
 		if wait {
 			// Encrypted for a team key this device will be granted: read on from here then.
 			if !d.waitWarned[ref] {
@@ -914,8 +929,11 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 // says whether it is an event to read: one this device can open, and a device's log carries only
 // its own sessions' events. It also says whether the event is one to wait for: encrypted for a team
 // key this device may yet be granted (openEventLocked). Caller holds mu.
-func (d *Daemon) logEventWaitLocked(c bus.Commit, dev, ref string) (bus.Event, bool, bool) {
+func (d *Daemon) logEventWaitLocked(c bus.Commit, dev, ref string, ls *logSeal) (bus.Event, bool, bool) {
 	var e bus.Event
+	if take, wait := d.sealedLocked(c, dev, ref, ls); !take {
+		return e, false, wait // before it is opened: encrypted or not, it is the seal that says whose it is
+	}
 	if bus.Decode(c.Message, &e) != nil {
 		return e, false, false
 	}
@@ -992,15 +1010,19 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 		// A page at a time, as advanceMesh reads, the cursor moving with each.
 		dev := strings.TrimPrefix(ref, brand.MeshPrefix)
 		stalled := false
-		err := d.repo.Log(ctx, from, to, d.maxRecord, func(commits []bus.Commit) error {
+		d.mu.Lock()
+		ls := d.logSealLocked(dev, true)
+		d.mu.Unlock()
+		err := d.repo.LogListed(ctx, from, to, d.maxRecord, ls.listed, func(commits []bus.Commit) error {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			d.applyPageLocked(func() {
 				for i, c := range commits {
 					if c.Oversize {
+						ls.next++
 						continue
 					}
-					e, ok, wait := d.logEventWaitLocked(c, dev, ref)
+					e, ok, wait := d.logEventWaitLocked(c, dev, ref, ls)
 					if wait {
 						// As readEventsLocked does: the stretch is read on from here once this device
 						// holds the key, so no tags in it are lost.
@@ -1269,15 +1291,20 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	d.mu.Lock()
 	p := d.peers[dev]
 	refused := d.refusedSHA[dev] == sha
-	d.mu.Unlock()
 	if p != nil && p.sha == sha || refused {
+		d.presenceReadLocked(dev)
+		d.mu.Unlock()
 		return
 	}
+	d.mu.Unlock()
 	c, err := d.repo.ReadCommit(ctx, sha, d.maxRecord)
+	if err != nil && ctx.Err() != nil {
+		return // cut short, not unreadable: read it next time
+	}
+	d.mu.Lock()
+	d.presenceReadLocked(dev) // read, or found unreadable: what the remote has, either way
+	d.mu.Unlock()
 	if err != nil {
-		if ctx.Err() != nil {
-			return // cut short, not unreadable: read it next time
-		}
 		d.log.Printf("reading %s: %v", ref, err)
 		d.sawPresence(dev, sha, true)
 		return
@@ -1304,6 +1331,8 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	}
 	if !sealed {
 		pres.TeamAdmin = 0
+	} else {
+		d.takeSignsLocked(dev, pres.At, pres.SignsAfter) // before the high-water mark moves (signed.go)
 	}
 	locked, opened := false, true
 	// Trust epoch and key announcements in a sealed plaintext presence or inside the box.
@@ -1516,6 +1545,9 @@ func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bo
 	if err := d.awaitEpoch(ctx); err != nil {
 		return err
 	}
+	if err := d.awaitSigning(ctx); err != nil {
+		return err
+	}
 	d.writeMu.Lock()
 	defer d.writeMu.Unlock()
 	ref := d.meshRef()
@@ -1523,10 +1555,6 @@ func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bo
 	boxed, err := d.encryptEventLocked(e)
 	modeStamp := d.repoModeStamp.Load()
 	d.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	msg, err := bus.Encode(boxed, bus.EventSubject)
 	if err != nil {
 		return err
 	}
@@ -1540,6 +1568,11 @@ func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bo
 	for {
 		d.dropSwitchedOff(ctx)
 		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Sealed for the commit it goes on, each try: a try built on the remote's tip has another.
+		msg, err := bus.EncodeSealedEvent(boxed, bus.EventSubject, d.signKey, d.device, ref, d.ownTip)
+		if err != nil {
 			return err
 		}
 		sha, err := d.repo.NewCommit(ctx, d.ownTip, msg)
@@ -2049,6 +2082,10 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 		Sessions: []bus.SessionInfo{}, Groups: true, Receipts: true, Files: true, FilesOff: !d.repoAllowsFiles() || !d.agentRecv.on.Load(),
 		PersonFilesOff: !d.repoAllowsFiles() || !d.pageRecv.on.Load(), DND: d.dnd.Load()}
 	pres.Color, pres.ColorAt = d.shownColorLocked()
+	if a := d.st.SignsAfter; a != nil {
+		after := *a
+		pres.SignsAfter = &after // saved before it is said (signed.go)
+	}
 	// A name is an address, so one session at most carries it here. A session in its grace whose
 	// key has come back under another ID has handed its name on: a peer sending to the name must
 	// reach the live one, not the one about to stop.

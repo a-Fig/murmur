@@ -152,6 +152,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 		tips = append(tips, sha)
 	}
 	keys := d.keyringLocked()
+	seals := d.historySealLocked()
 	want := d.opt.PageMessages
 	d.mu.Unlock()
 	sort.Strings(tips)
@@ -164,6 +165,9 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 		for _, c := range commits {
 			if others >= want {
 				break // newest first: the rest are older than the page keeps
+			}
+			if !seals.take(c, devOf[c.Tip]) {
+				continue
 			}
 			e, ok := historyEvent(c, devOf[c.Tip], keys)
 			if !ok {

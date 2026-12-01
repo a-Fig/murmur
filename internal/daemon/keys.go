@@ -36,6 +36,9 @@ type keyPin struct {
 	Box  string    `json:"box"`
 	At   time.Time `json:"at,omitzero"`
 	Seen time.Time `json:"seen,omitzero"`
+	// SignsAfter is where the device's sealing of its events began, as its presence says (signed.go),
+	// nil while it doesn't say.
+	SignsAfter *string `json:"signsAfter,omitempty"`
 }
 
 // keyFile is the device's private keys, in .git/murmur/keys: never committed, never on the bus.

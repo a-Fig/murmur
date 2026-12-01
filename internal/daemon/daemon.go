@@ -664,6 +664,14 @@ type Daemon struct {
 	repoModeStamp atomic.Uint64 // synchronizes the send queue with encryption mode changes
 	teamReopen    bool          // restore lost keys from verified history on the next team read
 	unknownAt     map[string]unknownKey
+	// presenceSeq is, for each device, the last sync that had its presence as the remote does, and
+	// sealWait, for each log, the unsealed event its read waits on and the sync it was met in
+	// (signed.go). Under mu. stateFound says state.json was read whole at the start; signReady is
+	// closed once this device has chosen where its sealing begins.
+	presenceSeq map[string]int64
+	sealWait    map[string]unknownKey
+	stateFound  bool
+	signReady   chan struct{}
 
 	polls atomic.Int64 // the remote listings tried, so a test can see the rate
 
@@ -1148,6 +1156,11 @@ type state struct {
 	// Pins is each device's keys as this device first pinned them (keys.go), this device's own
 	// included, by device ID. A pin is never undone.
 	Pins map[string]*keyPin `json:"pins,omitempty"`
+	// SignsAfter is the commit of this device's log after which it seals every event it writes there,
+	// chosen once (signed.go). SealWait is, for each log, the unsealed event a read waits on before
+	// refusing it.
+	SignsAfter *string           `json:"signsAfter,omitempty"`
+	SealWait   map[string]string `json:"sealWait,omitempty"`
 	// PresenceAt is the time this device's last presence was signed with, which the next one's must
 	// pass (see nextPresenceAtLocked).
 	PresenceAt time.Time `json:"presenceAt,omitzero"`
@@ -1528,7 +1541,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		threads: map[threadKey]t3db.State{}, threadRead: map[threadKey]time.Time{}, threadWarned: map[threadKey]bool{},
 		handedTo: map[threadKey][]handed{}, handing: map[handing]bool{}, quit: make(chan struct{}), msgIDs: map[string]bool{}, msgKeys: map[string]bool{}, idOwner: map[string]string{}, brackets: map[string]*bracket{},
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
-		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
+		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, presenceSeq: map[string]int64{}, sealWait: map[string]unknownKey{}, signReady: make(chan struct{}), teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	// A damaged state.json is kept before the identity can rewrite it (#1380).
 	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
@@ -1562,6 +1575,9 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		return nil, err
 	}
 	d.hasPerson.Store(d.st.Person != "")
+	if d.st.SignsAfter != nil {
+		close(d.signReady) // chosen before (signed.go)
+	}
 	d.pinSelfLocked() // nothing else runs yet
 	d.rereadTeamIfKeysLostLocked()
 	d.repoFiles = &fileSwitch{}
@@ -1861,7 +1877,7 @@ func (d *Daemon) loadState() error {
 		T3Routes: map[string]t3Route{}, NameBinds: map[string]string{}, Reserved: map[string]string{},
 		Tags: map[string]*tags.State{}, People: map[string]string{}, PersonClaims: map[string]string{},
 		Pins: map[string]*keyPin{}, TeamGranted: map[string][]string{}, GrantMark: map[string]time.Time{},
-		FileRefs: map[string]time.Time{}, FilesWait: map[string]*fileWait{}, OthersFiles: map[string]othersFile{}}
+		FileRefs: map[string]time.Time{}, FilesWait: map[string]*fileWait{}, OthersFiles: map[string]othersFile{}, SealWait: map[string]string{}}
 	// When the last daemon last wrote its state, read before anything here writes it.
 	var written time.Time
 	if info, err := os.Stat(d.statePath()); err == nil {
@@ -1890,6 +1906,11 @@ func (d *Daemon) loadState() error {
 			}
 		}
 		d.st = state{}
+	} else {
+		d.stateFound = true // read whole: what it lacks, a version that didn't know it dropped (signed.go)
+	}
+	if d.st.SealWait == nil {
+		d.st.SealWait = map[string]string{}
 	}
 	if d.st.TeamPolicyV < teamPolicyVersion {
 		// The policy was cached by a daemon that didn't know every field, and dropped what it didn't

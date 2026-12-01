@@ -61,13 +61,9 @@ address once ([counting use](counting.md)).
   symbolic bus ref is replaced, not refused, and reads as absent until then: `refs/murmur/` holds
   copies of the remote's refs, which a symbolic ref never is, and a refusal would leave that ref
   stuck until someone found it by hand.
-- **No signature per event** (#155), so a device can write events that claim to come from another.
-  Only accounts with push access can write `refs/murmur/*` (a fork can't), and any of them could
-  already push code; a signature would stop one teammate posing as another's device, and little
-  else, since a message gets no authority from its sender. A full version (Ed25519 keys per device,
-  pinned on first sight, with replay checks, about 860 lines; branch `bus-signing`, PR #159) was set
-  aside on 2026-11-03 (Tyler's decision). Since #156 presence is sealed with that branch's seal,
-  because it carries the key teammates encrypt to.
+- **Every event is sealed** (#1430) with its device's signing key, bound to its log and to the
+  commit before it, as presence is sealed (#156). Only accounts with push access can write
+  `refs/murmur/*` (a fork can't). How readers check the seals is in [encryption](encryption.md).
 - **beads** (task tracking synced through `refs/dolt/data` on GitHub) shows custom refs hold up at
   scale, and two of its bugs are warnings: `git push --mirror` from an ordinary clone deletes custom
   refs on the remote (beads #5266), and checking an internal branch out in the user's repo wiped
