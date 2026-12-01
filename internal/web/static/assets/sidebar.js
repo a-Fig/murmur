@@ -14,7 +14,9 @@ import {
   allConversations, sideSessionBody,
 } from "./sessions.js";
 import { tagsOf, shownSessions, tagsGroup, tagButton } from "./tags.js";
-import { avatar, deviceColor, modeNote, copyText } from "./messages.js";
+import { avatar, deviceColor } from "./faces.js";
+import { copyText } from "./chat.js";
+import { modeNote } from "./composer.js";
 import { startChat, askForName } from "./picker.js";
 import { settingsRow } from "./settings.js";
 import { updatesRow, daemonNote } from "./updates.js";

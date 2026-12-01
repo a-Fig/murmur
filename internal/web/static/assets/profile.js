@@ -9,7 +9,8 @@ import { go } from "./render.js";
 import { personBadges } from "./sidebar.js";
 import { PERSON_TIPS, presence, settledSessions, host, deviceLabel, hideButton } from "./sessions.js";
 import { tagsLine, profileLine, tagsOf, isGroupTag } from "./tags.js";
-import { avatar, deviceOfName, headMeta } from "./messages.js";
+import { avatar, deviceOfName } from "./faces.js";
+import { headMeta } from "./messages.js";
 import { startChat } from "./picker.js";
 import { feedOf } from "./recent.js";
 
