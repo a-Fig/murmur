@@ -129,6 +129,17 @@ func awaitSetAside(t *testing.T, remote string, a, r *device) []string {
 		}
 		return true
 	})
+	// r can have these names, and a's signing key from the team ref, before it reads a's presence,
+	// which has a's encryption key. If r stops before that and a goes too, r can't send to a (#1443).
+	eventually(t, "r has saved a's encryption key", func() bool {
+		var st struct {
+			Pins map[string]struct {
+				Box string `json:"box"`
+			} `json:"pins"`
+		}
+		b, err := os.ReadFile(filepath.Join(r.gitDir, brand.StateDir, "state.json"))
+		return err == nil && json.Unmarshal(b, &st) == nil && st.Pins[aDev].Box != ""
+	})
 	return aside
 }
 
