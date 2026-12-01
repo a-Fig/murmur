@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -23,9 +22,6 @@ func TestASendReadsNothingWithoutTheGitDirectory(t *testing.T) {
 		{name: "replaced by a file, then put back", replaced: true, put: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.replaced && runtime.GOOS == "windows" {
-				t.Skip("needs the fix of #1361: until then open crashes here on a file in a folder's place")
-			}
 			temp := t.TempDir()
 			clone := filepath.Join(temp, "clone")
 			gitDir, moved := filepath.Join(clone, ".git"), filepath.Join(clone, "moved")
