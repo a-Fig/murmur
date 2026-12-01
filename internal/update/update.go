@@ -611,8 +611,8 @@ type release struct {
 // since an old candidate can outrank the newest releases; old nightlies are pruned, so that is
 // usually one request. A failed page, or more than ten, fails the check rather than choosing from
 // part of the list.
-func fetch(ctx context.Context, o Options, channel bool) (*release, error) {
-	if !channel {
+func fetch(ctx context.Context, o Options, prereleases bool) (*release, error) {
+	if !prereleases {
 		b, err := get(ctx, o, o.URL+"/latest", 1<<20)
 		if err != nil {
 			return nil, err

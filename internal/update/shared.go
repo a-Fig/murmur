@@ -113,7 +113,7 @@ func pick(ctx context.Context, o Options, prerelease bool) (*release, error) {
 
 // recorded is the answer the record holds under key, if another daemon may take it: not one a
 // person asked GitHub for (fresh), not past the daemon's hour, a failure not past sharedFailLife,
-// and a release only with its download URLs on GitHub's own.
+// and a release only with its download URLs on GitHub's own and, as a stable one, a stable tag.
 func recorded(o Options, all answers, key string) (rel *release, ok bool, err error) {
 	a, ok := all.Answers[key]
 	if !ok || o.fresh || a.At.After(time.Now()) {
@@ -123,7 +123,8 @@ func recorded(o Options, all answers, key string) (rel *release, ok bool, err er
 	if age >= o.Every || a.Error != "" && age >= sharedFailLife {
 		return nil, false, nil
 	}
-	if a.Release != nil && !recordedAssetsOK(o.URL, a.Release) {
+	// A daemon from before #1374 can record a prerelease as the latest stable release.
+	if a.Release != nil && (!recordedAssetsOK(o.URL, a.Release) || key == o.URL+" stable" && prerelease(a.Release.Tag)) {
 		return nil, false, nil
 	}
 	noteAnswered(o, a.At)
