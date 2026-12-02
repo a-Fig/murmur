@@ -1,0 +1,12 @@
+// Redirects www.murmur.afig.dev to murmur.afig.dev (#1449; worker.js says why it's separate).
+// .github/workflows/site.yml deploys it after the site; `node_modules/.bin/wrangler deploy -c
+// www/wrangler.jsonc` from site/ does it by hand. The custom domain makes Cloudflare create the DNS
+// record and certificate in the afig.dev zone.
+{
+  "name": "murmur-site-www",
+  "compatibility_date": "2026-11-01",
+  "main": "worker.js",
+  "routes": [{ "pattern": "www.murmur.afig.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
