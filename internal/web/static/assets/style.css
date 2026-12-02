@@ -2493,15 +2493,6 @@ a.g-pr:hover {
   padding-top: 1.5rem;
   border-top: 1px dashed color-mix(in oklab, var(--border) 80%, var(--muted-foreground) 20%);
 }
-.settings-everywhere-label {
-  margin-bottom: -1.25rem;
-  padding: 0 1rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
 /* One session's row under Per session: its name, then a line for each of its two settings. */
 .ps-row {
   display: grid;
@@ -2528,8 +2519,7 @@ a.g-pr:hover {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
   }
-  .settings-scope,
-  .settings-everywhere-label {
+  .settings-scope {
     padding: 0 0.75rem;
   }
   .settings-tabs {
