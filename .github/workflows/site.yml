@@ -85,8 +85,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node_modules/.bin/wrangler deploy
-      # The small Worker that redirects www.murmur.afig.dev to the site (#1449).
+      # The small Worker that redirects www.murmur.afig.dev to the site (#1449). Its failure only warns:
+      # a red run would move the migration check's base (the last successful run) no further, and a
+      # by-hand run after a migration couldn't succeed, so every later push would stop before deploying.
       - if: env.HAS_TOKEN == 'true'
+        continue-on-error: true
         working-directory: site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
