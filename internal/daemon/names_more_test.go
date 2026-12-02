@@ -80,7 +80,7 @@ func (d *device) pushOffline(remote string, off bool) {
 
 // namesState is the part of d's state.json that holds names.
 type namesState struct {
-	Used   map[string]string `json:"ghostUsedNames"` // every name these tests give out is a ghost's
+	Used   map[string]string `json:"usedNames"`
 	Tip    string            `json:"namesTip"`
 	Repair bool              `json:"namesRepair"`
 }

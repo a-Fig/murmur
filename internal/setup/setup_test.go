@@ -141,7 +141,7 @@ func TestTheUsePageQuotesTheTurnWordForWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	use := strings.ReplaceAll(string(b), "\r\n", "\n")
-	turn := view.Turn(proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-mimi", FromAgent: "claude-code in T3", FromOwner: "smash",
+	turn := view.Turn(proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-otter", FromAgent: "claude-code in T3", FromOwner: "smash",
 		To: "dev-0002/def456", Subject: "<the subject>", Body: "<the body, if the sender wrote one>"})
 	var quoted []string
 	for _, line := range strings.Split(strings.TrimSuffix(turn, "\n"), "\n") {
@@ -154,7 +154,7 @@ func TestTheUsePageQuotesTheTurnWordForWord(t *testing.T) {
 		t.Errorf("the page on using Murmur doesn't quote the turn; it should contain:\n%s", want)
 	}
 	// A message to everyone is the one variation in the header, and the page says so.
-	everyone := view.Turn(proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-mimi", To: "*", Subject: "x"})
+	everyone := view.Turn(proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-otter", To: "*", Subject: "x"})
 	first, _, _ := strings.Cut(everyone, ":\n")
 	if !strings.HasSuffix(first, ", sent to everyone") || !strings.Contains(use, ", sent to everyone") {
 		t.Errorf("the page doesn't match the header of a message to everyone: %q", first)

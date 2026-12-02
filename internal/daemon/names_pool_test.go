@@ -38,7 +38,7 @@ func poolOf(t *testing.T, d *device) []string {
 		return nil // not written yet, or being replaced; look again
 	}
 	var st struct {
-		NamePool []string `json:"ghostNamePool"` // every name a daemon sets aside here is a ghost's
+		NamePool []string `json:"namePool"`
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
 		t.Fatalf("state.json: %v", err)

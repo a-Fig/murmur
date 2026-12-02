@@ -350,9 +350,9 @@ func newFixtures(now time.Time) *fixtures {
 		account: web.Account{Suggested: "tyler"},
 		settings: web.Settings{
 			Wake:           web.Wake{When: web.WakeWithin},
-			SessionWake:    map[string]web.Wake{"brave-boo": {When: web.WakeNever}},
+			SessionWake:    map[string]web.Wake{"brave-heron": {When: web.WakeNever}},
 			Busy:           web.BusySubject,
-			SessionBusy:    map[string]string{"quiet-mimi": web.BusyWhole},
+			SessionBusy:    map[string]string{"quiet-otter": web.BusyWhole},
 			DefaultMinutes: 5,
 		},
 	}
@@ -369,29 +369,29 @@ func newFixtures(now time.Time) *fixtures {
 			ID: "tyler-mbp-7a20", Host: "tyler-mbp", Owner: "Tyler", Self: true, Reachable: true,
 			LastSeen: ago(5 * time.Second),
 			Sessions: []web.Session{
-				{Name: "quiet-mimi", Agent: "claude-code", Branch: "demo-polish", Worktree: "demo-polish",
+				{Name: "quiet-otter", Agent: "claude-code", Branch: "demo-polish", Worktree: "demo-polish",
 					Doing: "Adding empty states and a loading skeleton to the dashboard", Started: ago(52 * time.Minute), LastActive: ago(20 * time.Second),
 					Tags: []tags.Tag{{Name: "group:demo"}, {Name: "group:frontend"}, {Name: "model:opus-5.5", Src: tags.SrcDerived}, {Name: "ui"}}},
-				{Name: "brave-boo", Agent: "codex", Branch: "api-rate-limit", Worktree: "api-rate-limit",
+				{Name: "brave-heron", Agent: "codex", Branch: "api-rate-limit", Worktree: "api-rate-limit",
 					Doing: "Limiting /api/summarize to 10 requests a minute per user", Started: ago(2*time.Hour + 4*time.Minute), LastActive: ago(3 * time.Minute),
 					Tags: []tags.Tag{{Name: "group:demo"}, {Name: "model:gpt-5.1-codex"}, {Name: "backend", Src: tags.SrcHuman}}},
-				{Name: "calm-hush", Agent: "claude-code", Branch: "main", Worktree: "huddle",
+				{Name: "calm-finch", Agent: "claude-code", Branch: "main", Worktree: "huddle",
 					Started: ago(5 * time.Hour), LastActive: ago(26 * time.Minute)},
 				// Left open since last night: the page folds it away as quiet.
-				{Name: "gentle-giggle", Agent: "claude-code", Branch: "websocket-spike", Worktree: "websocket-spike",
+				{Name: "gentle-gecko", Agent: "claude-code", Branch: "websocket-spike", Worktree: "websocket-spike",
 					Doing: "Trying live transcripts over a WebSocket", Started: ago(20 * time.Hour), LastActive: ago(15 * time.Hour)},
 			},
 		},
 		{
 			ID: "maya-mbp-91c0", Host: "maya-mbp", Owner: "Maya Chen", Nick: "maya", Reachable: true, LastSeen: ago(40 * time.Second),
 			Sessions: []web.Session{
-				{Name: "tidy-pompom", Agent: "claude-code", Branch: "auth-flow",
+				{Name: "tidy-badger", Agent: "claude-code", Branch: "auth-flow",
 					Doing: "Wiring GitHub sign-in through NextAuth", Started: ago(3 * time.Hour), LastActive: ago(50 * time.Second),
 					Tags: []tags.Tag{{Name: "group:frontend"}, {Name: "model:sonnet-5.5"}, {Name: "reviewing"}}},
-				{Name: "crisp-echo", Agent: "t3", Branch: "landing-page",
+				{Name: "crisp-lark", Agent: "t3", Branch: "landing-page",
 					Doing: "Writing the landing page's hero and its three feature cards", Started: ago(95 * time.Minute), LastActive: ago(2 * time.Minute),
 					Tags: []tags.Tag{{Name: "group:frontend"}}},
-				{Name: "solar-swish", Agent: "codex", Branch: "auth-flow",
+				{Name: "solar-sparrow", Agent: "codex", Branch: "auth-flow",
 					Doing:   "Writing tests for the session middleware, including what happens when a GitHub token expires in the middle of the demo",
 					Started: ago(70 * time.Minute), LastActive: ago(1 * time.Minute)},
 			},
@@ -399,13 +399,13 @@ func newFixtures(now time.Time) *fixtures {
 		{
 			ID: "jordan-xps-2b90", Host: "jordan-xps", Owner: "Jordan Reyes", Nick: "jordan", Reachable: true, LastSeen: ago(25 * time.Second),
 			Sessions: []web.Session{
-				{Name: "rapid-purr", Agent: "claude-code", Branch: "api-rate-limit",
+				{Name: "rapid-ibis", Agent: "claude-code", Branch: "api-rate-limit",
 					Doing: "Load-testing /api/summarize at 50 requests a second", Started: ago(40 * time.Minute), LastActive: ago(15 * time.Second),
 					Tags: []tags.Tag{{Name: "group:demo"}, {Name: "backend"}}},
-				{Name: "mellow-yodel", Agent: "claude-code", Branch: "db-migrations",
+				{Name: "mellow-yak", Agent: "claude-code", Branch: "db-migrations",
 					Doing: "Adding the transcripts table and its indexes", Started: ago(4 * time.Hour), LastActive: ago(12 * time.Minute),
 					Tags: []tags.Tag{{Name: "backend"}}},
-				{Name: "keen-pip", Agent: "t3", Branch: "deploy",
+				{Name: "keen-pike", Agent: "t3", Branch: "deploy",
 					Doing: "Moving staging's secrets into Fly", Started: ago(2 * time.Hour), LastActive: ago(4 * time.Minute),
 					Tags: []tags.Tag{{Name: "group:demo"}}},
 			},
@@ -413,10 +413,10 @@ func newFixtures(now time.Time) *fixtures {
 		{
 			ID: "sam-thinkpad-a81e", Host: "sam-thinkpad", Owner: "Sam Okafor", Reachable: true, LastSeen: ago(70 * time.Second),
 			Sessions: []web.Session{
-				{Name: "bold-fizz", Agent: "codex", Branch: "landing-page",
+				{Name: "bold-crane", Agent: "codex", Branch: "landing-page",
 					Doing: "Fixing the mobile nav on the landing page", Started: ago(45 * time.Minute), LastActive: ago(30 * time.Second),
 					Tags: []tags.Tag{{Name: "group:frontend"}}},
-				{Name: "keen-hark", Agent: "claude-code", Branch: "seed-data",
+				{Name: "keen-bison", Agent: "claude-code", Branch: "seed-data",
 					Doing: "Seeding three teams and forty meetings for the demo", Started: ago(90 * time.Minute), LastActive: ago(6 * time.Minute),
 					Tags: []tags.Tag{{Name: "group:demo"}}},
 			},
@@ -425,9 +425,9 @@ func newFixtures(now time.Time) *fixtures {
 			// Sam's desktop at home, running the summary eval. It has gone to sleep.
 			ID: "sam-desktop-07be", Host: "sam-desktop", Owner: "Sam Okafor", Reachable: false, LastSeen: ago(47 * time.Minute),
 			Sessions: []web.Session{
-				{Name: "calm-hum", Agent: "codex", Branch: "summary-eval",
+				{Name: "calm-moose", Agent: "codex", Branch: "summary-eval",
 					Doing: "Scoring summaries of 200 transcripts against hand-written ones", Started: ago(6 * time.Hour), LastActive: ago(48 * time.Minute)},
-				{Name: "mellow-lull", Agent: "claude-code", Started: ago(7 * time.Hour), LastActive: ago(55 * time.Minute)},
+				{Name: "mellow-lark", Agent: "claude-code", Started: ago(7 * time.Hour), LastActive: ago(55 * time.Minute)},
 			},
 		},
 	}
@@ -458,51 +458,51 @@ func newFixtures(now time.Time) *fixtures {
 	}
 	// Messages with files (#570): a screenshot and a log between two agents, and one to the person
 	// whose second file can't be had.
-	msg(200*time.Minute, "tidy-pompom", "quiet-mimi", web.ToSession, "The sign-in page after the redirect",
+	msg(200*time.Minute, "tidy-badger", "quiet-otter", web.ToSession, "The sign-in page after the redirect",
 		"The callback lands here with the form empty. The log has the request that fails.")
 	f.attach(web.Upload{Name: "sign-in.png", Data: screenshot(960, 600)},
 		web.Upload{Name: "auth.log", Data: []byte(strings.Repeat("GET /auth/callback?code=... 302\nPOST /auth/session 401 token expired\n", 40))})
-	toPerson(190*time.Minute, "quiet-mimi", "tyler", "Two views of the fix",
+	toPerson(190*time.Minute, "quiet-otter", "tyler", "Two views of the fix",
 		"Before and after. The trace from the first run is gone by now.")
 	f.attach(web.Upload{Name: "before.png", Data: screenshot(640, 400)}, web.Upload{Name: "after.png", Data: screenshot(640, 480)},
 		web.Upload{Name: "gone-trace.zip", Data: make([]byte, 3<<20)})
-	msg(3*time.Hour, "tidy-pompom", "*", web.ToAll, "Taking auth-flow",
+	msg(3*time.Hour, "tidy-badger", "*", web.ToAll, "Taking auth-flow",
 		"I'm on GitHub sign-in. Please stay out of app/auth and middleware.ts until I push; tell me if you need something from them.")
-	msg(170*time.Minute, "brave-boo", "tidy-pompom", web.ToSession, "The rate limit sits behind your middleware",
+	msg(170*time.Minute, "brave-heron", "tidy-badger", web.ToSession, "The rate limit sits behind your middleware",
 		"api-rate-limit wraps /api/* in middleware.ts too. I'll run after yours, so the session is there when I key the limit on the user.")
-	msg(165*time.Minute, "tidy-pompom", "brave-boo", web.ToSession, "Re: The rate limit sits behind your middleware",
+	msg(165*time.Minute, "tidy-badger", "brave-heron", web.ToSession, "Re: The rate limit sits behind your middleware",
 		"Works for me. The user is on req.auth once mine has run.")
-	msg(2*time.Hour, "keen-pip", "group:demo", web.ToGroup, "Staging is up",
+	msg(2*time.Hour, "keen-pike", "group:demo", web.ToGroup, "Staging is up",
 		"huddle-staging.fly.dev deploys from main on every merge now. Secrets live in Fly; don't put them back in .env.")
-	msg(80*time.Minute, "rapid-purr", "group:demo", web.ToGroup, "Load test numbers",
+	msg(80*time.Minute, "rapid-ibis", "group:demo", web.ToGroup, "Load test numbers",
 		"/api/summarize holds 50 req/s for two minutes. p95 is 4.1 s, nearly all of it the model call. Key the limit on the user, not the IP: the demo room shares one IP.")
-	msg(62*time.Minute, "mellow-yodel", "jordan-xps-2b90", web.ToDevice, "Staging needs a database reset",
+	msg(62*time.Minute, "mellow-yak", "jordan-xps-2b90", web.ToDevice, "Staging needs a database reset",
 		"The transcripts table changed shape. Run `pnpm db:reset` on staging before the next deploy, or the seed script fails.")
-	msg(50*time.Minute, "quiet-mimi", "crisp-echo", web.ToSession, "Hero copy and the demo script",
+	msg(50*time.Minute, "quiet-otter", "crisp-lark", web.ToSession, "Hero copy and the demo script",
 		"The demo opens on the landing page. Can the hero say \"Notes that write themselves\", so it matches the first line of the script?")
-	msg(47*time.Minute, "crisp-echo", "quiet-mimi", web.ToSession, "Re: Hero copy and the demo script",
+	msg(47*time.Minute, "crisp-lark", "quiet-otter", web.ToSession, "Re: Hero copy and the demo script",
 		"Done, it's on landing-page. I shortened the subhead to fit one line at 1280 px.")
-	msg(30*time.Minute, "crisp-echo", "maya-mbp-91c0", web.ToDevice, "Landing page copy is in", "")
-	msg(22*time.Minute, "tidy-pompom", "quiet-mimi", web.ToSession, "Review of demo-polish", long)
-	msg(18*time.Minute, "brave-boo", "*", web.ToAll, "Merged main, rebase",
+	msg(30*time.Minute, "crisp-lark", "maya-mbp-91c0", web.ToDevice, "Landing page copy is in", "")
+	msg(22*time.Minute, "tidy-badger", "quiet-otter", web.ToSession, "Review of demo-polish", long)
+	msg(18*time.Minute, "brave-heron", "*", web.ToAll, "Merged main, rebase",
 		"api-rate-limit is in main. middleware.ts changed shape, so rebase before you push or you'll fight the conflict.")
-	msg(12*time.Minute, "quiet-mimi", "tidy-pompom", web.ToSession, "Re: Review of demo-polish",
+	msg(12*time.Minute, "quiet-otter", "tidy-badger", web.ToSession, "Re: Review of demo-polish",
 		"All three fixed and pushed. Can you look again before 4? The demo starts on that dashboard.")
-	msg(9*time.Minute, "bold-fizz", "group:frontend", web.ToGroup, "Mobile nav is fixed",
+	msg(9*time.Minute, "bold-crane", "group:frontend", web.ToGroup, "Mobile nav is fixed",
 		"The landing page's menu no longer covers the sign-in button below 400 px.")
-	fromPerson(6*time.Minute, "jordan", "rapid-purr", "Is the limit on in staging?", "")
-	toPerson(5*time.Minute, "rapid-purr", "jordan", "Re: Is the limit on in staging?",
+	fromPerson(6*time.Minute, "jordan", "rapid-ibis", "Is the limit on in staging?", "")
+	toPerson(5*time.Minute, "rapid-ibis", "jordan", "Re: Is the limit on in staging?",
 		"Yes, since the 3:12 deploy. A second browser on your account gets a 429 after ten summaries a minute.")
-	msg(4*time.Minute, "keen-hark", "group:demo", web.ToGroup, "Seed data is on staging",
+	msg(4*time.Minute, "keen-bison", "group:demo", web.ToGroup, "Seed data is on staging",
 		"Three teams, forty meetings, transcripts included. Sign in as demo@huddle.dev to see the full dashboard.")
-	fromPerson(3*time.Minute, "maya", "crisp-echo", "Can you send me a screenshot of the landing page on a phone?", "")
-	toPerson(2*time.Minute, "crisp-echo", "maya", "Re: Can you send me a screenshot of the landing page on a phone?",
-		"It's at the bottom of #14: 390 px wide, with bold-fizz's nav fix.")
-	msg(90*time.Second, "solar-swish", "tidy-pompom", web.ToSession, "Middleware tests pass",
+	fromPerson(3*time.Minute, "maya", "crisp-lark", "Can you send me a screenshot of the landing page on a phone?", "")
+	toPerson(2*time.Minute, "crisp-lark", "maya", "Re: Can you send me a screenshot of the landing page on a phone?",
+		"It's at the bottom of #14: 390 px wide, with bold-crane's nav fix.")
+	msg(90*time.Second, "solar-sparrow", "tidy-badger", web.ToSession, "Middleware tests pass",
 		"Twelve tests, including a GitHub token that expires mid-session: it signs the user out instead of throwing.")
 	f.mutes = []web.Mute{
-		{By: "quiet-mimi", Muted: "keen-pip", At: ago(40 * time.Minute), CanUnmute: true},
-		{By: "solar-swish", Muted: "rapid-purr", At: ago(12 * time.Minute)},
+		{By: "quiet-otter", Muted: "keen-pike", At: ago(40 * time.Minute), CanUnmute: true},
+		{By: "solar-sparrow", Muted: "rapid-ibis", At: ago(12 * time.Minute)},
 	}
 	return f
 }
@@ -521,7 +521,7 @@ const long = `Looked at demo-polish. It's close; three things before the demo:
 
 1. The empty state says "No meetings yet" while the first fetch is still running. Show the skeleton until the request settles, or a slow staging response reads as an empty account.
 2. The skeleton rows are 48 px and the real rows 56 px, so the list jumps when it loads. Match them.
-3. The Summarize button stays enabled during a request. Two clicks make two calls, and with brave-boo's limit the second can come back as a 429 on stage.
+3. The Summarize button stays enabled during a request. Two clicks make two calls, and with brave-heron's limit the second can come back as a 429 on stage.
 
 Smaller, if there's time:
 

@@ -18,7 +18,7 @@ const HIDDEN_POLL_MS = 15000;
 const MAX_MESSAGES = 2000; // the page's limit for what isn't the person's own
 const MAX_OWN_MESSAGES = 2000; // and for what is, as the daemon keeps it (maxPersonLog)
 const VIEWS = ["sessions", "messages", "recent", "settings", "profile"];
-// The view an address names (#view), and for a full view (#716) whose: #profile/quiet-mimi. One
+// The view an address names (#view), and for a full view (#716) whose: #profile/quiet-otter. One
 // with no name, or a view that doesn't exist, is Conversations.
 function viewOf(hash) {
   const [view, name] = hash.replace(/^#/, "").split("/");

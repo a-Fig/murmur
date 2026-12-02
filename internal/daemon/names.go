@@ -13,7 +13,7 @@ import (
 	"github.com/a-Fig/murmur/internal/names"
 )
 
-// Session names (#20). A session's name is two words (quiet-mimi), unique in the repo and never
+// Session names (#20). A session's name is two words (quiet-otter), unique in the repo and never
 // reused. It is taken by compare-and-swap on one shared ref, refs/murmur/names: each commit on it
 // records one assignment or reservation, and a name is this device's only if the leased push of
 // that commit lands. A device keeps a few names set aside that way (the pool), so a new session
@@ -97,51 +97,6 @@ func (d *Daemon) notePresenceNameLocked(name, addr string) bool {
 	return d.noteNameLocked(name, heldAddr(d.st.Reserved, name, addr))
 }
 
-// namesStaleLocked says whether some of what was read of the registry was read by other word lists
-// than this build's (#1447). A name with a word those lists didn't have was passed over, so this
-// daemon would take it for free. processNames then reads it all again, and until it has, pushNames
-// claims nothing. Caller holds mu.
-func (d *Daemon) namesStaleLocked() bool { return d.st.NamesLists != names.Lists() }
-
-// noteOwnNamesLocked records as used the names this device's sessions have, or had, that aren't
-// among the used names. An older daemon drops them from there (names_state.go), and the registry may
-// have lost them too. It is called as the state is loaded, before the registry is read again. They
-// have no address yet, so the first one that read finds is kept, and any name it doesn't find is
-// repaired. Caller holds mu, or is loading the state.
-func (d *Daemon) noteOwnNamesLocked() {
-	note := func(name string) {
-		if names.Valid(name) {
-			d.noteNameLocked(name, "")
-		}
-	}
-	for _, name := range d.st.NameKeys {
-		note(name)
-	}
-	for _, name := range d.st.SessionNames {
-		note(name)
-	}
-	for name := range d.st.NameHolders {
-		note(name)
-	}
-}
-
-// addressOwnNamesLocked gives each name a session here took last its address, once the registry has
-// been read again, if nothing read gave it one. A name still set aside for this device is bound to
-// the session again: an older daemon dropped the binding before it reached the registry. A name set
-// aside for another device is left alone. Caller holds mu.
-func (d *Daemon) addressOwnNamesLocked() {
-	for name, id := range d.st.NameHolders {
-		aside := d.st.Reserved[name]
-		if !names.Valid(name) || d.st.Used[name] != "" || aside != "" && aside != d.device {
-			continue
-		}
-		if aside != "" {
-			d.st.NameBinds[name] = id
-		}
-		d.noteNameLocked(name, bus.Addr(d.device, id))
-	}
-}
-
 // heldAddr is addr, the address a presence or a registry record gives name, or "" where reserved
 // has name set aside for a device other than addr's: once a name is set aside, only that device can
 // give it an address. The name is still in use, and stays set aside. A name with an address already
@@ -157,19 +112,16 @@ func heldAddr(reserved map[string]string, name, addr string) string {
 }
 
 // lacksNamesLocked says whether a name in use here, a session's or a person's, is missing from
-// held. A name this build can't read in the registry doesn't count: a later build with more words
-// may have left it in the state, and it would be missing from every read, so this daemon would
-// rewrite the registry after each one. Caller holds mu.
+// held. Caller holds mu.
 func (d *Daemon) lacksNamesLocked(held map[string]string) bool {
-	lacks := func(known map[string]string, readable func(string) bool) bool {
+	for _, known := range []map[string]string{d.st.Used, d.st.PersonClaims} {
 		for name := range known {
-			if _, ok := held[name]; !ok && readable(name) {
+			if _, ok := held[name]; !ok {
 				return true
 			}
 		}
-		return false
 	}
-	return lacks(d.st.Used, names.Valid) || lacks(d.st.PersonClaims, bus.ValidPerson)
+	return false
 }
 
 // notePersonClaimLocked records that a person's name is claimed by addr. The first claim read
@@ -252,8 +204,7 @@ func (d *Daemon) nameOnOthersLocked(name, addr string) bool {
 func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.mu.Lock()
 	tip, good, checked := d.st.NamesTip, d.st.NamesGood, d.namesChecked
-	stale := d.namesStaleLocked()
-	recheck := d.st.NamesRecheck || stale
+	recheck := d.st.NamesRecheck
 	d.mu.Unlock()
 	if checked && tip == sha && !recheck {
 		return
@@ -301,7 +252,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 		isCommit = ok
 	}
 	read := map[string]string{}
-	held := map[string]string{}     // the names in the tip's history, of those in read
 	reserved := map[string]string{} // the reservations read, name to device
 	snapshotAt := ""                // the one commit whose snapshot counts, "" for none (see below)
 	skipped := 0
@@ -340,53 +290,10 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			// reservation this device makes is recorded under advMu, which the read holds, so none
 			// lands between reservedBefore and saving what was read.
 			for name, addr := range claims {
-				held[name] = ""
 				if cur, ok := read[name]; !ok || cur == "" {
 					read[name] = heldAddr(reserved, name, heldAddr(reservedBefore, name, addr))
 				}
 			}
-		}
-	}
-	if stale && good != "" {
-		// What was read by other lists is read again too, first, as it was then. The tip's history may
-		// no longer hold all of it.
-		descends := false
-		if isCommit {
-			desc, err := d.repo.IsAncestor(ctx, good, sha)
-			if err != nil {
-				fail(err)
-				return
-			}
-			descends = desc
-		}
-		ok, err := d.repo.IsCommit(ctx, good)
-		if err != nil {
-			fail(err)
-			return
-		}
-		if ok && !descends {
-			roots, err := d.repo.Roots(ctx, good, "")
-			if err == nil {
-				if len(roots) == 1 {
-					snapshotAt = roots[0]
-				}
-				err = d.repo.Log(ctx, "", good, d.maxSnapshot, func(page []bus.Commit) error {
-					noteRecords(page)
-					return nil
-				})
-			}
-			if err != nil {
-				if d.repo.MissingObject(ctx, err) == "" {
-					fail(err) // it may pass, so the next sync reads it again
-					return
-				}
-				ok = false // part of it has gone, for good
-			}
-			snapshotAt, skipped = "", 0
-			clear(held)
-		}
-		if !ok && !descends {
-			d.log.Printf("the names registry as last read isn't all here any more, so names in it with words this version added may be lost")
 		}
 	}
 	disturbed := false
@@ -455,9 +362,6 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 			d.st.Reserved[name], changed = dev, true
 		}
 	}
-	if stale {
-		d.addressOwnNamesLocked()
-	}
 	d.st.NamesTip = sha
 	if isCommit {
 		d.st.NamesGood = sha
@@ -466,10 +370,10 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 		// Only a history read from its start shows whether the registry holds every name. A
 		// read of what was added on top of a damaged one can't, so a repair still to be made
 		// stays to be made. A recheck is always read from the start.
-		d.st.NamesRepair = d.lacksNamesLocked(held)
+		d.st.NamesRepair = d.lacksNamesLocked(read)
 	}
 	if recheck {
-		d.st.NamesRecheck, d.st.NamesLists, changed = false, names.Lists(), true
+		d.st.NamesRecheck, changed = false, true
 	}
 	repair := d.st.NamesRepair
 	changed = changed || repair != wasRepair
@@ -484,8 +388,8 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if repair && !wasRepair {
 		d.log.Printf("the names registry lost names; writing a snapshot of every name in use")
 	}
-	if repair || stale {
-		d.kickNames() // after a read by new lists, for what waited for it
+	if repair {
+		d.kickNames()
 	}
 }
 
@@ -923,11 +827,6 @@ func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 	// The repair flag is read with the tip it goes with: a sync between nextNames and here may have
 	// found the registry rewound, and building on the new tip without the snapshot would lose names.
 	d.mu.Lock()
-	if d.namesStaleLocked() {
-		d.mu.Unlock()
-		// As if the registry had moved: the caller reads it and tries again.
-		return fmt.Errorf("%w: the names registry hasn't been read by this version's word lists yet", bus.ErrRejected)
-	}
 	tip, repair := d.st.NamesTip, d.st.NamesRepair
 	used := maps.Clone(d.st.Used)
 	people := maps.Clone(d.st.PersonClaims)

@@ -75,7 +75,7 @@ the mesh.
   to it through its own MCP server, and the first to start launches the daemon. The daemon outlives
   the restarts of the sessions' MCP servers, keeps a stopped session's inbox for a day, and exits
   when nothing needs it. [Daemon](design/daemon.md).
-- **Names.** Every session has a name of two words, like `quiet-mimi`, unique in the repo and never
+- **Names.** Every session has a name of two words, like `quiet-otter`, unique in the repo and never
   reused. The name is the address. It lasts as long as the client treats the conversation as the
   same one: a resume keeps it, `/clear` or a fork gets a new one. [Session
   names](design/session-names.md).

@@ -486,7 +486,7 @@ type Presence struct {
 // SessionInfo is one session as its device's presence describes it.
 type SessionInfo struct {
 	ID      string    `json:"id"`
-	Name    string    `json:"name,omitempty"` // two words, like quiet-mimi; absent until assigned
+	Name    string    `json:"name,omitempty"` // two words, like quiet-otter; absent until assigned
 	Agent   string    `json:"agent"`
 	Branch  string    `json:"branch,omitempty"`
 	Doing   string    `json:"doing,omitempty"`

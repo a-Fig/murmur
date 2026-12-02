@@ -223,7 +223,7 @@ func dropOldNames(path string) error {
 		}
 	}
 	was := string(st["namesLeft"])
-	for _, k := range []string{"nameKeys", "namePool", "ghostNamePool", "nameBinds", "ghostNameBinds", "nameHolders", "sessionNames", "namesSeen", "unwritten", "namesLeft"} {
+	for _, k := range []string{"nameKeys", "namePool", "nameBinds", "nameHolders", "sessionNames", "namesSeen", "unwritten", "namesLeft"} {
 		delete(st, k)
 	}
 	if len(left) > 0 {

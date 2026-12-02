@@ -451,7 +451,7 @@ func (d *Daemon) mute(id string, req proto.Request) proto.Response {
 	switch {
 	case name == "":
 	case !names.Valid(name):
-		return fail(fmt.Sprintf("%q isn't a session's name. A mute takes a name from who, like quiet-mimi; a person can't be muted.", name))
+		return fail(fmt.Sprintf("%q isn't a session's name. A mute takes a name from who, like quiet-otter; a person can't be muted.", name))
 	case req.Unmute:
 		if _, muted := d.st.Mutes[key][name]; !muted {
 			return fail("you haven't muted " + name)

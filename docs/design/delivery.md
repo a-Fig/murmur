@@ -59,13 +59,13 @@ has the session at work (below).
 What the agent reads:
 
 ```
-Message from quiet-mimi (Claude Code, on smash's machine) via Murmur:
+Message from quiet-otter (Claude Code, on smash's machine) via Murmur:
 
 > <the subject>
 
 > <the body>
 
-Reply with Murmur's `send` to quiet-mimi if a reply is needed.
+Reply with Murmur's `send` to quiet-otter if a reply is needed.
 ```
 
 The first and last lines are Murmur's. The first says a teammate's agent is speaking, not the user,

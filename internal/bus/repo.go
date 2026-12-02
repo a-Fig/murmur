@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1028,44 +1027,6 @@ func (r *Repo) Roots(ctx context.Context, sha, not string) ([]string, error) {
 		return nil, err
 	}
 	return strings.Fields(out), nil
-}
-
-var objectID = regexp.MustCompile(`^(?:[0-9a-f]{64}|[0-9a-f]{40})$`)
-
-// MissingObject returns an object that err, git failing to read a history, names and that isn't
-// here: the history has a gap, and reading it again will fail the same way. It is "" for any other
-// failure, such as an object that is here and damaged. A partial clone that can't reach its remote
-// counts an object it hasn't fetched as missing.
-//
-// What git says around the ID depends on its version and language, so each ID is looked up. Only
-// what git printed is searched, and only for whole words: the command it ran and the paths it
-// prints can have a folder named like an ID (Opus's review of #1447).
-func (r *Repo) MissingObject(ctx context.Context, err error) string {
-	if err == nil || ctx.Err() != nil {
-		return ""
-	}
-	text := err.Error()
-	var gitErr *gitx.Error
-	if errors.As(err, &gitErr) {
-		text = gitErr.Stderr
-	}
-	for _, word := range strings.Fields(text) {
-		id := strings.Trim(word, "'\"().,:;")
-		if !objectID.MatchString(id) {
-			continue
-		}
-		// cat-file -e exits 1, and only 1, for an object that isn't here (or a git killed on
-		// Windows when ctx is cancelled).
-		_, cerr := r.Git.Run(ctx, "", "cat-file", "-e", id)
-		if ctx.Err() != nil {
-			return ""
-		}
-		var exit *exec.ExitError
-		if errors.As(cerr, &exit) && exit.ExitCode() == 1 {
-			return id
-		}
-	}
-	return ""
 }
 
 // ReadCommit returns one commit, or ErrTooLarge, without reading it, if it is over max bytes.

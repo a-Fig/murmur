@@ -14,8 +14,3 @@ micro, noon, morning, evening, artisan), non-words and odd fits (proto, sunkisse
 fledgling, butte), words with an unkind reading (shady, sly, twisted, shallow, nutty, benign,
 shaggy, raccoon), hard spellings (corydoras, currawong, kinkajou), and beech, a soundalike of
 beach.
-
-ghosts.txt is the names of the ghosts in the designer's ghost kit (#1447, 2026-12-01; docs/brand.md).
-Most are sounds or ways of talking. They are kept as the designer has them, so the filters above
-weren't applied, beyond the format and that none is an adjective in the list. chime, drum, gong and
-rattle are in nouns.txt too. Words that were in a list stay in one, as names made with them are in use.

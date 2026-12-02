@@ -99,14 +99,14 @@ type (
 		For    stringList `json:"for,omitempty"`
 	}
 	muteIn struct {
-		Name   string `json:"name,omitempty" jsonschema:"the name of the session to mute (quiet-mimi, from who); leave it out to list whom you have muted"`
+		Name   string `json:"name,omitempty" jsonschema:"the name of the session to mute (quiet-otter, from who); leave it out to list whom you have muted"`
 		Unmute bool   `json:"unmute,omitempty" jsonschema:"true to undo your mute of that session"`
 	}
 	statusIn struct {
 		Doing string `json:"doing" jsonschema:"what you are working on now, in one line"`
 	}
 	lookupIn struct {
-		Name     string `json:"name" jsonschema:"a session's name from who (quiet-mimi), or its device/session address"`
+		Name     string `json:"name" jsonschema:"a session's name from who (quiet-otter), or its device/session address"`
 		Messages int    `json:"messages,omitempty" jsonschema:"how many of its latest messages to show, 10 if not given"`
 	}
 	sendIn struct {
@@ -166,7 +166,7 @@ func (s *server) tools(srv *mcp.Server) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpTags, Add: []string(in.Add), Remove: []string(in.Remove), For: []string(in.For)})
 			return result(view.Tags, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to another agent by its name (quiet-mimi, from who), to a group (group:ui: " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to another agent by its name (quiet-otter, from who), to a group (group:ui: " +
 		"every session with that tag), to all sessions on a device (its group, group:device-…, from who), or to everyone. It usually reaches the recipient as a turn of its own, headed \"Message from <your name> (...) via " + brand.Product + "\", " +
 		"with your subject and then your body. A recipient that is at work, or that " + brand.Product + " can't start a turn in, usually gets a one-line notice with " +
 		"your subject after its next tool call and reads the body with inbox; what it hasn't read when it finishes is usually given to it then, and its turn goes on. " +
@@ -175,7 +175,7 @@ func (s *server) tools(srv *mcp.Server) {
 		"files are off until your user turns them on in " + brand.Product + "'s Settings, and the mesh owner can turn them off for the whole repo, whatever those say; " +
 		"each file's text is checked for secrets as the body is, but nothing compressed, as an image or a zip, is unpacked to check. Message to coordinate, not to chat.",
 		InputSchema: objectSchema(map[string]*jsonschema.Schema{
-			"to":      {Type: "string", Description: "a session's name from who (quiet-mimi); device/session works too; a group (group:ui) for every session with that tag, a device's group (group:device-…, from who) for all its sessions, or * for everyone; or several names separated by commas (quiet-mimi, brisk-echo), each sent the message on its own"},
+			"to":      {Type: "string", Description: "a session's name from who (quiet-otter); device/session works too; a group (group:ui) for every session with that tag, a device's group (group:device-…, from who) for all its sessions, or * for everyone; or several names separated by commas (quiet-otter, brisk-finch), each sent the message on its own"},
 			"subject": {Type: "string", Description: "one line of at most 72 characters that stands on its own: it is the first thing the recipient reads, and all they see if the message comes as a notice. A longer one isn't sent; put the details in body"},
 			"body":    {Type: "string", Description: "the rest of the message"},
 			"tell_me": {Type: "string", Description: "read or delivered, to be told once, in your inbox, when every recipient has read the message (or been told of it), or after 30 minutes with where it is; not for a message to everyone. Leave it out unless you need to know, as when handing off work"},
