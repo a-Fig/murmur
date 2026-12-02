@@ -81,6 +81,8 @@ want full internal/f/indented.go
 want full internal/a/plain.go internal/b/tagged.go
 want full go.sum
 want full .github/workflows/test.yml
+want site .github/workflows/site.yml
+want full .github/workflows/site.yml .github/workflows/test.yml
 want full go.mod
 want full install.sh
 want full scripts/ci-level.sh
