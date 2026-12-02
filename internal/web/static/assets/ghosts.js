@@ -15,7 +15,7 @@ const BRIMS = ["straw", "cowboy", "boat"];
 const ghostURLs = new Map(); // by name
 const waiting = new Map(); // name: the images waiting for its ghost
 const BUDGET_MS = 12; // drawing a page's ghosts gets this much of each turn of the event loop
-let spent = -1; // ms spent drawing in this task, or -1 between tasks
+let spent = -1; // ms spent drawing in this task, or -1 once a later task has begun
 
 // Shows a name's ghost in img. A ghost takes a few milliseconds to draw the first time, so a page
 // with hundreds of new names (a long Settled list) would stop for a second if it drew them all at
@@ -34,7 +34,7 @@ function ghostImage(name, img) {
   const now = performance.now();
   if (spent < 0) {
     spent = 0;
-    queueMicrotask(() => (spent = -1)); // once this task's code has run
+    setTimeout(() => (spent = -1), 0); // in a later task: a microtask could run within this one
   }
   if (spent < BUDGET_MS && !waiting.size) {
     img.src = draw(name);

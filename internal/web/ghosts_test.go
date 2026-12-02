@@ -195,6 +195,8 @@ globalThis.URL.createObjectURL = () => "blob:" + ++drawn;
 const imgs = Array.from({ length: 300 }, (_, i) => ({ name: "many-" + (i % 250), src: "" }));
 // Twenty images a later render replaced, for names nothing on screen shows: never drawn.
 const gone = Array.from({ length: 20 }, (_, i) => ({ name: "gone-" + i, src: "", isConnected: false }));
+// And one replaced face whose name is also on screen: that face still gets nothing.
+gone.push({ name: "many-249", src: "", isConnected: false });
 for (const img of [...imgs, ...gone]) ghosts.ghostImage(img.name, img);
 const first = drawn;
 if (first === 0 || first >= 250) bad.push(first + " of 250 ghosts were drawn at once, want some but not all");
@@ -208,6 +210,20 @@ for (let i = 0; i < 5000 && ghosts.waiting.size; i++) {
 if (turns < 2 || most > 100) bad.push("the rest were drawn in " + turns + " turns, at most " + most + " in one; want a few at a time");
 if (ghosts.waiting.size || imgs.some((img) => !img.src)) bad.push("some images never got a ghost");
 if (gone.some((img) => img.src) || drawn > 250) bad.push("ghosts were drawn for images no longer shown");
+// Each task gets a budget of its own: a later one draws again at once, and awaiting a microtask
+// within one doesn't start another.
+await new Promise((r) => setTimeout(r, 0));
+const later = drawn;
+let busy = 0; // ms spent in ghostImage in this task; the budget is 12, and one ghost can run past it
+for (let i = 0; i < 250; i++) {
+  const t = performance.now();
+  ghosts.ghostImage("later-" + i, { src: "" });
+  busy += performance.now() - t;
+  await Promise.resolve();
+}
+if (drawn === later) bad.push("a later task drew nothing at once");
+if (busy > 60) bad.push("one task spent " + Math.round(busy) + " ms drawing " + (drawn - later) + " ghosts, past its budget");
+for (let i = 0; i < 5000 && ghosts.waiting.size; i++) await new Promise((r) => setTimeout(r, 0));
 const by = new Map();
 for (const img of imgs) if (by.has(img.name) && by.get(img.name) !== img.src) bad.push(img.name + " got two ghosts"); else by.set(img.name, img.src);
 `)
