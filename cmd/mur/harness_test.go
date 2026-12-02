@@ -26,6 +26,9 @@ import (
 func TestMain(m *testing.M) {
 	jointest.RunIfFakeClaude()
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
+	if name == "git" && os.Getenv(shimRealEnv) != "" {
+		gitShim() // the stand-in git of daemonenv_test.go
+	}
 	if name == "mur" || (len(os.Args) > 1 && os.Args[1] == "daemon") {
 		main()
 		return
