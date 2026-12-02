@@ -69,9 +69,13 @@ function classicGhost(name) {
 }
 
 function ghostFace(name, cls) {
-  const img = (src) => h("img", { src, alt: "", draggable: "false" });
+  const img = (src) => h("img", { src, alt: "", draggable: "false" }); // no src: ghostImage fills it
   const classic = classicGhost(name);
-  if (!classic) return h("span", { class: cls + " avatar-ghost", "aria-hidden": "true" }, img(ghostImage(name)));
+  if (!classic) {
+    const face = img(null);
+    ghostImage(name, face);
+    return h("span", { class: cls + " avatar-ghost", "aria-hidden": "true" }, face);
+  }
   return h(
     "span",
     { class: cls + " avatar-ghost", "aria-hidden": "true" },

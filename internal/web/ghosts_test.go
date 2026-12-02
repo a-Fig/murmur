@@ -35,7 +35,7 @@ func runGhosts(t *testing.T, harness string) {
 	}
 	write("package.json", `{"type":"module"}`)
 	write("ghostart.js", read("ghostart.js"))
-	write("ghosts.js", read("ghosts.js")+"\nexport { ghostMix, colorGap, goTogether, BRIMS };\n")
+	write("ghosts.js", read("ghosts.js")+"\nexport { ghostMix, ghostSVG, colorGap, goTogether, BRIMS, waiting };\n")
 	write("harness.js", `import * as art from "./ghostart.js";
 import * as ghosts from "./ghosts.js";
 const outlines = (l) => l.d.split("M").filter(Boolean).map((s) => s.replace("Z", "").split("L").map((p) => p.split(" ").map(Number)));
@@ -53,15 +53,17 @@ const covers = (o, points) => {
   return points.some((p) => p[0] >= x && p[0] <= X && p[1] >= y && p[1] <= Y && inside(p, o));
 };
 // What is wrong with a drawing: a point that isn't a number or is outside the tile, or something on
-// top of the eyes or the mouth, which only eyewear may be. Only the bottom of a body's hem may run
-// off the tile, which cuts it there (HEM in ghostart.js).
+// top of the eyes or the mouth, which only eyewear may be. Only the bottom HEM of a body may run off
+// the tile, which ghostSVG cuts it to.
 const wrong = (mix) => {
   const layers = art.drawGhost(mix), out = [];
   const features = layers.filter((l) => l.name === "face" || l.name === "tongue").flatMap((l) => outlines(l).flat());
   const face = layers.findIndex((l) => l.name === "face");
+  const bys = layers.filter((l) => l.name === "body").flatMap((l) => outlines(l).flat()).map((p) => p[1]);
+  const hem = Math.max(...bys) - art.HEM * (Math.max(...bys) - Math.min(...bys)) - 0.01; // less 0.01 for rounding
   layers.forEach((l, i) => {
     const os = outlines(l);
-    const off = (p) => !(Math.hypot(p[0] - 120, p[1] - 120) <= 120) && !(l.name === "body" && p[1] > 120);
+    const off = (p) => !(Math.hypot(p[0] - 120, p[1] - 120) <= 120) && !(l.name === "body" && p[1] >= hem);
     if (os.flat().some(off)) out.push(l.name + " is outside the tile");
     if (i > face && l.item && art.PLACE[l.item] !== "eyes" && os.some((o) => covers(o, features))) out.push(l.name + " covers the face");
   });
@@ -170,5 +172,33 @@ items.forEach((a, i) => {
     if (ghosts.goTogether(a, b) && pairs++ % 4 === 0) check(shapes[n % shapes.length], art.FACES[n % art.FACES.length], a, b);
   }
 });
+`)
+}
+
+// A ghost's SVG is cut to the round tile, as the bottom of its hem may run past it.
+func TestGhostSVGIsCutToTheTile(t *testing.T) {
+	t.Parallel()
+	runGhosts(t, `
+const svg = ghosts.ghostSVG(ghosts.ghostMix("quiet-otter"));
+const clip = '<clipPath id="t"><circle cx="120" cy="120" r="120"/></clipPath><g clip-path="url(#t)">';
+if (!svg.includes(clip) || !svg.endsWith("</g></svg>")) bad.push("the SVG isn't cut to the tile: " + svg.slice(0, 300));
+if ((svg.match(/<path /g) || []).length !== (svg.match(/<path [^>]*\/>/g) || []).length) bad.push("a path isn't closed");
+`)
+}
+
+// A page with many new names draws their ghosts over several turns, not at once, and every image
+// gets its ghost in the end, the same one for the same name.
+func TestGhostsAreDrawnAFewAtATime(t *testing.T) {
+	t.Parallel()
+	runGhosts(t, `
+globalThis.URL.createObjectURL = (b) => "blob:" + Math.random();
+const imgs = Array.from({ length: 300 }, (_, i) => ({ name: "many-" + (i % 250), src: "" }));
+for (const img of imgs) ghosts.ghostImage(img.name, img);
+const now = imgs.filter((img) => img.src).length;
+if (now === 0 || now >= 250) bad.push(now + " of 300 images were drawn at once, want some but not all");
+for (let i = 0; i < 2000 && ghosts.waiting.size; i++) await new Promise((r) => setTimeout(r, 0));
+if (ghosts.waiting.size || imgs.some((img) => !img.src)) bad.push("some images never got a ghost");
+const by = new Map();
+for (const img of imgs) if (by.has(img.name) && by.get(img.name) !== img.src) bad.push(img.name + " got two ghosts"); else by.set(img.name, img.src);
 `)
 }

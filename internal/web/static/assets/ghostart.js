@@ -3,7 +3,7 @@
 // scarf goes round that neck, a hand holds its object), so any of them goes with any body. Nothing
 // has an outline. ghosts.js picks what goes together.
 
-export { BODIES, PAINT, ITEMS, FIXED, FACES, SHAPES, PLACE, paints, drawGhost, rng };
+export { BODIES, PAINT, ITEMS, FIXED, FACES, SHAPES, PLACE, HEM, paints, drawGhost, rng };
 
 // The body colours, each with its cheeks'. They are the kit's colours that stand out on all twelve device
 // colours and on an offline device's grey (style.css). Its red, berry, violet, blue and teal don't.

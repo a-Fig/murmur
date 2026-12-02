@@ -13,20 +13,63 @@ const MAINS = ["red", "or", "ye", "sk", "pk", "cr", "nv"];
 const BRIMS = ["straw", "cowboy", "boat"];
 
 const ghostURLs = new Map(); // by name
+const waiting = new Map(); // name: the images waiting for its ghost
+const BUDGET_MS = 12; // drawing a page's ghosts gets this much of each turn of the event loop
+let turnStart = -Infinity;
+let spent = 0;
 
-// The URL of a name's ghost, drawn the first time it is asked for, which takes a few milliseconds.
-// It is a blob: the content policy allows those as images, and the page is drawn again often, with
-// a short URL in place of 14 KB of drawing. It is kept until the page closes.
-function ghostImage(name) {
+// Shows a name's ghost in img. A ghost takes a few milliseconds to draw the first time, so a page
+// with hundreds of new names (a long Settled list) would stop for a second if it drew them all at
+// once. So each turn of the event loop draws ghosts for BUDGET_MS, and the rest are drawn over the
+// next turns, each image filled in when its ghost is ready; until then the tile shows its colour.
+// The URL is a blob: the content policy allows those as images, and the page is drawn again often,
+// with a short URL in place of 14 KB of drawing. It is kept until the page closes.
+function ghostImage(name, img) {
+  const url = ghostURLs.get(name);
+  if (url) {
+    img.src = url;
+    return;
+  }
+  const now = performance.now();
+  if (now - turnStart > 50) {
+    turnStart = now;
+    spent = 0;
+  }
+  if (spent < BUDGET_MS && !waiting.size) {
+    img.src = draw(name);
+    spent += performance.now() - now;
+    return;
+  }
+  if (!waiting.size) setTimeout(drawWaiting, 0);
+  if (!waiting.has(name)) waiting.set(name, new Set());
+  waiting.get(name).add(img);
+}
+
+function drawWaiting() {
+  const start = performance.now();
+  for (const [name, imgs] of waiting) {
+    const url = draw(name);
+    for (const img of imgs) img.src = url;
+    waiting.delete(name);
+    if (performance.now() - start > BUDGET_MS) break;
+  }
+  if (waiting.size) setTimeout(drawWaiting, 0);
+}
+
+function draw(name) {
   let url = ghostURLs.get(name);
   if (!url) {
-    const paths = drawGhost(ghostMix(name)).map((l) => '<path d="' + l.d + '" fill="' + l.fill + (l.rule ? '" fill-rule="' + l.rule : "") + '"/>');
-    // Cut to the round tile, which the bottom of a hem may run past (HEM in ghostart.js).
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><clipPath id="t"><circle cx="120" cy="120" r="120"/></clipPath><g clip-path="url(#t)">' + paths.join("") + "</g></svg>";
-    url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    url = URL.createObjectURL(new Blob([ghostSVG(ghostMix(name))], { type: "image/svg+xml" }));
     ghostURLs.set(name, url);
   }
   return url;
+}
+
+// A mix as an SVG, cut to the round tile, which the bottom of a hem may run past (HEM in
+// ghostart.js).
+function ghostSVG(mix) {
+  const paths = drawGhost(mix).map((l) => '<path d="' + l.d + '" fill="' + l.fill + (l.rule ? '" fill-rule="' + l.rule : "") + '"/>');
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><clipPath id="t"><circle cx="120" cy="120" r="120"/></clipPath><g clip-path="url(#t)">' + paths.join("") + "</g></svg>";
 }
 
 // What a name's ghost is made of. One in ten has no accessory, four in ten have two, and the rest
