@@ -180,9 +180,8 @@ func TestGhostSVGIsCutToTheTile(t *testing.T) {
 	t.Parallel()
 	runGhosts(t, `
 const svg = ghosts.ghostSVG(ghosts.ghostMix("quiet-otter"));
-const clip = '<clipPath id="t"><circle cx="120" cy="120" r="120"/></clipPath><g clip-path="url(#t)">';
-if (!svg.includes(clip) || !svg.endsWith("</g></svg>")) bad.push("the SVG isn't cut to the tile: " + svg.slice(0, 300));
-if ((svg.match(/<path /g) || []).length !== (svg.match(/<path [^>]*\/>/g) || []).length) bad.push("a path isn't closed");
+const cut = /^<svg [^>]*><clipPath id="t"><circle cx="120" cy="120" r="120"\/><\/clipPath><g clip-path="url\(#t\)">(<path [^>]*\/>)+<\/g><\/svg>$/;
+if (!cut.test(svg)) bad.push("the SVG isn't all paths in a group cut to the tile: " + svg.slice(0, 300));
 `)
 }
 
@@ -191,13 +190,24 @@ if ((svg.match(/<path /g) || []).length !== (svg.match(/<path [^>]*\/>/g) || [])
 func TestGhostsAreDrawnAFewAtATime(t *testing.T) {
 	t.Parallel()
 	runGhosts(t, `
-globalThis.URL.createObjectURL = (b) => "blob:" + Math.random();
+let drawn = 0;
+globalThis.URL.createObjectURL = () => "blob:" + ++drawn;
 const imgs = Array.from({ length: 300 }, (_, i) => ({ name: "many-" + (i % 250), src: "" }));
-for (const img of imgs) ghosts.ghostImage(img.name, img);
-const now = imgs.filter((img) => img.src).length;
-if (now === 0 || now >= 250) bad.push(now + " of 300 images were drawn at once, want some but not all");
-for (let i = 0; i < 2000 && ghosts.waiting.size; i++) await new Promise((r) => setTimeout(r, 0));
+// Twenty images a later render replaced, for names nothing on screen shows: never drawn.
+const gone = Array.from({ length: 20 }, (_, i) => ({ name: "gone-" + i, src: "", isConnected: false }));
+for (const img of [...imgs, ...gone]) ghosts.ghostImage(img.name, img);
+const first = drawn;
+if (first === 0 || first >= 250) bad.push(first + " of 250 ghosts were drawn at once, want some but not all");
+let turns = 0, most = 0;
+for (let i = 0; i < 5000 && ghosts.waiting.size; i++) {
+  const before = drawn;
+  await new Promise((r) => setTimeout(r, 0));
+  if (drawn > before) turns++;
+  most = Math.max(most, drawn - before);
+}
+if (turns < 2 || most > 100) bad.push("the rest were drawn in " + turns + " turns, at most " + most + " in one; want a few at a time");
 if (ghosts.waiting.size || imgs.some((img) => !img.src)) bad.push("some images never got a ghost");
+if (gone.some((img) => img.src) || drawn > 250) bad.push("ghosts were drawn for images no longer shown");
 const by = new Map();
 for (const img of imgs) if (by.has(img.name) && by.get(img.name) !== img.src) bad.push(img.name + " got two ghosts"); else by.set(img.name, img.src);
 `)

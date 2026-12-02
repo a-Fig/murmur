@@ -15,13 +15,14 @@ const BRIMS = ["straw", "cowboy", "boat"];
 const ghostURLs = new Map(); // by name
 const waiting = new Map(); // name: the images waiting for its ghost
 const BUDGET_MS = 12; // drawing a page's ghosts gets this much of each turn of the event loop
-let turnStart = -Infinity;
-let spent = 0;
+let spent = -1; // ms spent drawing in this task, or -1 between tasks
 
 // Shows a name's ghost in img. A ghost takes a few milliseconds to draw the first time, so a page
 // with hundreds of new names (a long Settled list) would stop for a second if it drew them all at
 // once. So each turn of the event loop draws ghosts for BUDGET_MS, and the rest are drawn over the
 // next turns, each image filled in when its ghost is ready; until then the tile shows its colour.
+// An image a later render has replaced is left out, so a view that was closed doesn't hold up the
+// one on screen.
 // The URL is a blob: the content policy allows those as images, and the page is drawn again often,
 // with a short URL in place of 14 KB of drawing. It is kept until the page closes.
 function ghostImage(name, img) {
@@ -31,9 +32,9 @@ function ghostImage(name, img) {
     return;
   }
   const now = performance.now();
-  if (now - turnStart > 50) {
-    turnStart = now;
+  if (spent < 0) {
     spent = 0;
+    queueMicrotask(() => (spent = -1)); // once this task's code has run
   }
   if (spent < BUDGET_MS && !waiting.size) {
     img.src = draw(name);
@@ -48,9 +49,11 @@ function ghostImage(name, img) {
 function drawWaiting() {
   const start = performance.now();
   for (const [name, imgs] of waiting) {
-    const url = draw(name);
-    for (const img of imgs) img.src = url;
     waiting.delete(name);
+    const shown = [...imgs].filter((img) => img.isConnected !== false);
+    if (!shown.length) continue;
+    const url = draw(name);
+    for (const img of shown) img.src = url;
     if (performance.now() - start > BUDGET_MS) break;
   }
   if (waiting.size) setTimeout(drawWaiting, 0);
