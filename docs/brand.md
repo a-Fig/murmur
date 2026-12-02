@@ -162,6 +162,7 @@ for the head, eyes, neck, hand and belly. One ghost in ten has no accessory, fou
 and the rest have one. It replaced 16 ghosts and 15 accessories, 256 faces in all. The style is the
 logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black ghost has a white face.
 Shapes, colours and expressions alone make 3,456 ghosts, before any accessory.
+Shapes, colours and expressions alone make 3,456 ghosts, before any accessory.
 
 - **The name picks the mix** (`ghostMix` in `ghosts.js`), so a session wears the same ghost
   everywhere. The new kit gave every session a new ghost, and so would changing the kit's lists.
