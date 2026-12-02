@@ -57,26 +57,32 @@ key replaced it.
 - **Sealed events** (#1430, `internal/daemon/signed.go`). A daemon seals every event it writes to
   its log with its signing key, bound to the log and to the commit it is written on, so a seal holds
   only where its device put it. What the seal signs opens with another context than a record's, so
-  an event's seal never passes for a presence's. Its sealed presence says, in `signsAfter`, the
-  commit of its log after which every event is sealed. A reader that pinned the device takes from
-  its log only events sealed with the pinned key, and unsealed ones only up to that commit. A seal
-  that doesn't hold is refused whatever the presence says. Refusals are logged, at most once a
-  minute for each log. Encrypted or not, an event is judged by its seal before it is opened, in a
-  sync's read and in the page's history.
-  - *Choosing `signsAfter`.* A device chooses it once, at a sync that has fetched its own log, and
-    saves it in `state.json` before it seals an event or its presence says it. A `state.json` that
-    has it keeps it. One read whole without it is the first run of a version that seals, or the
-    first since the device ran one from before this, which saves `state.json` without the fields it
-    doesn't know: the sealing begins at the remote's tip of the log. With no `state.json` that reads,
-    the log is read for the first event sealed with the device's key, bound to its real parent, and
-    the sealing begins before it; with none, at the tip.
+  an event's seal never passes for a presence's. Its sealed presence says `seals`, and, once
+  chosen, `signsAfter`: the commit of its log after which every event is sealed. A reader that
+  pinned the device takes from its log only events sealed with the pinned key, and unsealed ones only
+  up to that commit, placed by the log's own first parents: a read listing it, one wholly before
+  it, or one past it (asked of git once per log until a read has gone past it). A seal that doesn't
+  hold is refused whatever the presence says. Refusals are logged, at most once a minute for each
+  log. Encrypted or not, an event is judged by its seal before it is opened, in a sync's read and
+  in the page's history.
+  - *Choosing `signsAfter`.* A device chooses it once, at a sync that has fetched its own log or at
+    its first send, and saves it in `state.json` before it seals an event or its presence says it.
+    A `state.json` that has it keeps it. One read whole without it, or without `signsFromLog`, is
+    the first run of a version that seals, or the first since the device ran one from before this,
+    which saves `state.json` without the fields it doesn't know: the sealing begins at the tip of
+    the log. That is the remote's when it holds what this clone had when it started, and this
+    clone's when the remote's is gone, rewound or not a commit. With no `state.json` that reads,
+    `signsFromLog` is saved with every save until the choice: the log is read for the first event
+    sealed with the device's key, bound to its real parent, and the sealing begins before it; with
+    none, at the tip.
   - *Readers.* A reader takes `signsAfter` from a presence sealed with the pinned key, signed no
     earlier than every other it has taken from the device: the same time again, as when a version
     from before this read the presence first, but never an earlier one. A newer presence without
-    it turns the check off, as a device back on a version from before this writes. An unsealed
-    event the reader would refuse is held for one sync that reads the device's presence again, and
-    read on from there, so a device's events aren't refused before its new presence is read; the
-    wait is saved, so a restart doesn't make it longer.
+    `seals` turns the check off, as a device back on a version from before this writes; one with
+    `seals` and no `signsAfter` leaves it as it was. A sync reads presence before logs. When it
+    couldn't read the device's presence, because its fetch failed or the read didn't get to it, an
+    unsealed event it would refuse holds the log there, in the backlog's mode, until a sync reads
+    that presence.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).

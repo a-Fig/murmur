@@ -156,6 +156,9 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	want := d.opt.PageMessages
 	d.mu.Unlock()
 	sort.Strings(tips)
+	if err := seals.place(ctx, d.repo, devOf, historyDepth*want); err != nil {
+		return err
+	}
 
 	person := d.personAddr()
 	var msgs []bus.Event

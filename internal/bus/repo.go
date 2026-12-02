@@ -725,8 +725,9 @@ func (r *Repo) Log(ctx context.Context, from, to string, max int64, page func([]
 }
 
 // LogListed is Log, first handing listed every commit it will read, oldest first, before any is
-// read: a caller can then tell where a commit it looks for falls without asking git again.
-func (r *Repo) LogListed(ctx context.Context, from, to string, max int64, listed func([]string), page func([]Commit) error) error {
+// read: a caller can then tell where a commit it looks for falls without asking git again. An error
+// from listed ends the read there.
+func (r *Repo) LogListed(ctx context.Context, from, to string, max int64, listed func([]string) error, page func([]Commit) error) error {
 	args := []string{"rev-list", "--reverse", "--first-parent", to}
 	if from != "" {
 		args = append(args, "^"+from)
@@ -741,9 +742,30 @@ func (r *Repo) LogListed(ctx context.Context, from, to string, max int64, listed
 	}
 	shas := strings.Fields(out)
 	if listed != nil {
-		listed(shas)
+		if err := listed(shas); err != nil {
+			return err
+		}
 	}
 	return r.readPaged(ctx, shas, n, max, page)
+}
+
+// After lists the newest limit commits of the log that ends at tip, by first parents, that aren't
+// base or before it: all of them if base isn't a commit here. A tip that isn't a commit here has none.
+func (r *Repo) After(ctx context.Context, tip, base string, limit int) ([]string, error) {
+	if ok, err := r.IsCommit(ctx, tip); err != nil || !ok {
+		return nil, err
+	}
+	args := []string{"rev-list", "--first-parent", "-n", strconv.Itoa(limit), tip}
+	if ok, err := r.IsCommit(ctx, base); err != nil {
+		return nil, err
+	} else if ok {
+		args = append(args, "^"+base)
+	}
+	out, err := r.Git.Run(ctx, "", append(args, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
 }
 
 // readPaged reads the commits named, in order, and calls page with them a page at a time, as Log

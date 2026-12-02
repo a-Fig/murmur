@@ -124,7 +124,7 @@ func olderPresence(t *testing.T, remote, dev string, k devKeys, sessions ...stri
 func presenceAt(t *testing.T, remote, dev string, k devKeys, at time.Time, after *string, sessions ...string) {
 	t.Helper()
 	sign := k.sign
-	p := bus.Presence{V: bus.Version, Device: dev, Host: "older", At: at, BoxKey: k.box, Sessions: []bus.SessionInfo{}, SignsAfter: after}
+	p := bus.Presence{V: bus.Version, Device: dev, Host: "older", At: at, BoxKey: k.box, Sessions: []bus.SessionInfo{}, Seals: after != nil, SignsAfter: after}
 	for _, s := range sessions {
 		p.Sessions = append(p.Sessions, bus.SessionInfo{ID: s, Agent: "test", Started: time.Now().UTC()})
 	}
@@ -302,30 +302,21 @@ func TestADeviceThatDoesntSealIsReadAsBefore(t *testing.T) {
 // A device that goes back to a version from before sealed events, and then updates again. Its older
 // version saves state.json without where its sealing began, writes unsealed events, and a presence
 // that doesn't say it seals. Updated, it begins its sealing again after the remote's tip of its log,
-// which its own clone doesn't have yet. A reader online throughout, one away for the whole of it,
-// and one that met the older version's events before the updated presence, each take them, and the
-// one away is given no fake from before.
+// which its own clone doesn't have yet. A reader online throughout and one away for the whole of it
+// each take them.
 func TestADeviceBackFromAnOlderVersion(t *testing.T) {
 	t.Parallel()
 	remote, a, on, onAddr := signedRig(t, bus.EncryptionTeam)
 	dev := a.self()
 	away := newDevice(t, remote)
 	awayAddr, _ := away.session("wwwwww", "")
-	early := newDeviceWith(t, remote, func(d *device) { d.poll = 10 * time.Second }) // stopped between two of its syncs, below
-	earlyAddr, _ := early.session("eeeeee", "")
-	for _, r := range []*device{away, early} {
-		eventually(t, "a reader has where a's sealing began", func() bool { _, ok := pinnedSigns(r, dev); return ok })
-	}
+	eventually(t, "the reader away has where a's sealing began", func() bool { _, ok := pinnedSigns(away, dev); return ok })
 	first, _ := presentedSigns(remote, dev)
 	away.stop()
 
-	// The older version, with early stopped as it reads: early meets its events, and nothing else.
 	a.stop()
 	sign := keysOf(t, a)
 	dropState(t, a, "signsAfter")
-	toEarly := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", earlyAddr, "older, to early"))
-	eventually(t, "early waits on it", func() bool { return strings.Contains(string(stateKey(early, "sealWait")), toEarly) })
-	early.stop()
 	olderPresence(t, remote, dev, sign, "aaaaaa")
 	onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", onAddr, "older, to on"))
 	tip := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", awayAddr, "older, to away"))
@@ -343,22 +334,22 @@ func TestADeviceBackFromAnOlderVersion(t *testing.T) {
 	}
 	send(t, a, awayAddr, "after")
 
-	early.start()
-	early.session("eeeeee", "")
-	eventually(t, "the reader that met it first reads it", func() bool { return pageShows(early, "older, to early") })
 	away.start()
 	away.session("wwwwww", "")
 	eventually(t, "the reader away reads the older version's", func() bool { return pageShows(away, "older, to away") && pageShows(away, "after") })
 }
 
 // Where a device's sealing began doesn't move when state.json says it, nor when state.json is gone,
-// whatever the remote holds: an unsealed event pushed onto its log meanwhile is refused by a reader
-// that was away.
+// whatever the remote holds, and when it is gone, not after a start that couldn't reach the remote
+// either: an unsealed event pushed onto its log meanwhile is refused by a reader that was away.
 func TestWhereSealingBeganStays(t *testing.T) {
 	t.Parallel()
-	for _, gone := range []bool{false, true} {
-		name := map[bool]string{false: "state.json kept", true: "state.json gone"}[gone]
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		gone, offline bool
+	}{{"state.json kept", false, false}, {"state.json gone", true, false}, {"state.json gone, a start offline first", true, true}} {
+		gone := c.gone
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			remote, a, _, _ := signedRig(t, bus.EncryptionTeam)
 			dev := a.self()
@@ -377,6 +368,17 @@ func TestWhereSealingBeganStays(t *testing.T) {
 				olderPresence(t, remote, dev, sign, "aaaaaa") // the remote's presence says nothing of sealing
 			}
 			fake := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", awayAddr, "fake"))
+			if c.offline {
+				// A start that can't reach the remote saves state.json all the same.
+				clone := filepath.Dir(a.gitDir)
+				git(t, clone, "config", "remote.origin.url", filepath.Join(t.TempDir(), "gone.git"))
+				a.noKey = true
+				a.start()
+				eventually(t, "a saves its state offline", func() bool { return stateKey(a, "pins") != nil })
+				a.stop()
+				git(t, clone, "config", "remote.origin.url", remote)
+				a.noKey = false
+			}
 			a.start()
 			a.session("aaaaaa", "")
 			eventually(t, "a's presence is new", func() bool {
@@ -459,5 +461,159 @@ func setStateKey(t *testing.T, d *device, key string, v json.RawMessage) {
 	}
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// lockRef keeps git from writing ref in d's clone, so fetches of it fail, until the returned func.
+func lockRef(t *testing.T, d *device, ref string) func() {
+	t.Helper()
+	lock := filepath.Join(d.gitDir, filepath.FromSlash(ref)+".lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() { os.Remove(lock) }
+}
+
+// An unsealed event on a device's log, read in a sync that couldn't read the device's newer
+// presence, holds the log there: neither taken nor refused, until a sync reads that presence, here
+// one from a version from before this, which turns the check off, and the event is taken.
+func TestAnUnreadPresenceHoldsTheLog(t *testing.T) {
+	t.Parallel()
+	remote, a, r, rAddr := signedRig(t, bus.EncryptionTeam)
+	dev := a.self()
+	unlock := lockRef(t, r, brand.PresencePrefix+dev)
+	a.stop()
+	olderPresence(t, remote, dev, keysOf(t, a), "aaaaaa")
+	older := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", rAddr, "older"))
+	in := &inbox{d: r, sess: "rrrrrr"}
+	time.Sleep(2 * time.Second) // many of r's syncs
+	if in.has("older") || refusedOn(r, older) {
+		t.Fatalf("with the presence unread, the event was taken or refused: inbox %v", in.got)
+	}
+	unlock()
+	// A ref whose fetch failed is fetched again at most once a minute, unless it moves.
+	for end := time.Now().Add(3 * time.Minute); !in.has("older"); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("r didn't read the event once it could read the presence")
+		}
+	}
+}
+
+// A device that can't read its own log, with no state.json to go by, still publishes its presence,
+// which says it seals but not yet where that began: a reader keeps what it had, and refuses an
+// unsealed event on the log. Once the device can read it, it chooses, and its sends go out.
+func TestADeviceThatHasntChosenKeepsCheckingOn(t *testing.T) {
+	t.Parallel()
+	remote, a, r, rAddr := signedRig(t, bus.EncryptionTeam)
+	dev := a.self()
+	began, _ := pinnedSigns(r, dev)
+	a.stop()
+	if err := os.Remove(filepath.Join(a.gitDir, brand.StateDir, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	unlock := lockRef(t, a, brand.MeshPrefix+dev)
+	fake := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", rAddr, "fake"))
+	a.start()
+	eventually(t, "a's presence says it seals, and not where", func() bool {
+		var p bus.Presence
+		return bus.Decode(gitOK(remote, "log", "-1", "--format=%B", brand.PresencePrefix+dev), &p) == nil && p.Seals && p.SignsAfter == nil
+	})
+	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
+	if s, ok := pinnedSigns(r, dev); !ok || s != began {
+		t.Fatalf("r has where a's sealing began as %q (%v), want %q", s, ok, began)
+	}
+	unlock()
+	a.session("aaaaaa", "")
+	eventually(t, "a chooses where it began, as before", func() bool { s, ok := presentedSigns(remote, dev); return ok && s == began })
+	send(t, a, rAddr, "after")
+	in := &inbox{d: r, sess: "rrrrrr"}
+	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
+	if in.has("fake") {
+		t.Fatal("r took the fake")
+	}
+}
+
+// A device back from an older version, whose clone holds what that version wrote, while the remote's
+// log is gone, rewound, or not a commit: its sealing begins after its own clone's tip, which its next
+// write puts back on the remote, and a reader away throughout takes the older version's events.
+func TestSealingBeginsAfterWhatThisCloneWrote(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"gone", "rewound", "not a commit"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			remote, a, _, _ := signedRig(t, bus.EncryptionTeam)
+			dev := a.self()
+			ref := brand.MeshPrefix + dev
+			away := newDevice(t, remote)
+			awayAddr, _ := away.session("wwwwww", "")
+			eventually(t, "the reader away has where a's sealing began", func() bool { _, ok := pinnedSigns(away, dev); return ok })
+			away.stop()
+			a.stop()
+			dropState(t, a, "signsAfter")
+			before := gitOK(remote, "rev-parse", ref)
+			older := onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", awayAddr, "older"))
+			git(t, filepath.Dir(a.gitDir), "fetch", "-q", remote, "+"+ref+":"+ref) // what the older version wrote, in its clone
+			switch how {
+			case "gone":
+				git(t, remote, "update-ref", "-d", ref)
+			case "rewound":
+				git(t, remote, "update-ref", ref, before)
+			case "not a commit":
+				blob := gitIn(t, remote, "junk", "hash-object", "-w", "--stdin")
+				git(t, remote, "update-ref", ref, strings.TrimSpace(blob))
+			}
+			a.start()
+			a.session("aaaaaa", "")
+			eventually(t, "a's sealing begins after its clone's tip", func() bool { s, ok := presentedSigns(remote, dev); return ok && s == older })
+			send(t, a, awayAddr, "after")
+			away.start()
+			eventually(t, "the reader away reads the older version's, and what came after", func() bool {
+				return pageShows(away, "older") && pageShows(away, "after")
+			})
+		})
+	}
+}
+
+// A log held for its device's presence stays in the backlog it was read in: what comes after the
+// held event is read as the backlog it is once the hold ends, so a session that started since isn't
+// given an hour-old broadcast as news.
+func TestAHeldLogStaysInTheBacklog(t *testing.T) {
+	t.Parallel()
+	remote, a, r, rAddr := signedRig(t, bus.EncryptionTeam)
+	dev := a.self()
+	ref := brand.MeshPrefix + dev
+	k := keysOf(t, a)
+	r.stop()
+	a.stop()
+	onLog(t, remote, dev, fakeFrom(t, dev, "aaaaaa", rAddr, "unsealed"))
+	msg, err := bus.EncodeSealedEvent(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: bus.Addr(dev, "aaaaaa"),
+		At: time.Now().UTC().Add(-time.Hour), To: "*", Subject: "hour-old", Body: "b"}, bus.EventSubject, k.sign, dev, ref, gitOK(remote, "rev-parse", ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	onLog(t, remote, dev, msg)
+	olderPresence(t, remote, dev, k, "aaaaaa")
+	unlock := lockRef(t, r, brand.PresencePrefix+dev)
+	b, _ := json.Marshal(time.Now().Add(-2 * time.Hour))
+	setStateKey(t, r, "lastSync", b)
+	r.start()
+	r.session("nnnnnn", "")
+	in := &inbox{d: r, sess: "nnnnnn"}
+	time.Sleep(3 * time.Second) // held
+	unlock()
+	for end := time.Now().Add(3 * time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		if _, ok := pinnedSigns(r, dev); !ok {
+			break // the presence is read: the check is off, and the log read on
+		}
+		if time.Now().After(end) {
+			t.Fatal("r didn't read the presence")
+		}
+	}
+	time.Sleep(3 * time.Second)
+	if in.has("hour-old") {
+		t.Fatalf("a session that started since was given the hour-old broadcast: %v", in.got)
 	}
 }

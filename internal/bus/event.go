@@ -474,9 +474,11 @@ type Presence struct {
 	// TeamAdmin says which signed team actions this device understands. It is visible in sealed
 	// presence even when the team key is still being granted.
 	TeamAdmin int `json:"teamAdmin,omitempty"`
-	// SignsAfter says the device seals every event it writes to its log after this commit of it
-	// ("" for every one), so that a reader who pinned its key takes no other there (#1430). Like
-	// TeamAdmin, it is outside the box, and taken only from a sealed presence.
+	// Seals says the device seals every event it writes (#1430), and SignsAfter, once it has chosen,
+	// the commit of its log after which every event there is sealed ("" for every one), so that a
+	// reader who pinned its key takes no other there. Like TeamAdmin, both are outside the box, and
+	// taken only from a sealed presence.
+	Seals      bool    `json:"seals,omitempty"`
 	SignsAfter *string `json:"signsAfter,omitempty"`
 	// Box holds Host, Owner, Nick, Color, Sessions, Offline, Groups, Receipts and Files, encrypted for the team's devices; those fields
 	// are then empty. Opened, it is nil.
