@@ -508,8 +508,7 @@ function themeSection() {
 
 // Settings (#775, Tyler, 2026-11-16) is one screen for the repo that is open, grouped by what each
 // setting is about: you, messages to your sessions, files, mutes. Every one of those is this
-// repo's, since a device is one clone. The theme and About apply to every repo, and sit under a
-// line of their own on This device (#1453).
+// repo's, since a device is one clone. The theme and About apply to every repo (everyRepoSections).
 function settingsSection(key, title, note, ...rows) {
   return h(
     "section",
@@ -823,8 +822,14 @@ function deviceSettings() {
     ),
   );
 
-  sections.push(h("div", { class: "settings-everywhere" }, h("p", { class: "settings-everywhere-label" }, "For every repo"), themeSection(), versionSection()));
+  sections.push(everyRepoSections());
   return sections;
+}
+
+// Appearance and About end both This device and All repos, below a divider: one set of settings,
+// shown in both places (Tyler, 2026-12-02, #1453).
+function everyRepoSections() {
+  return h("div", { class: "settings-everywhere" }, themeSection(), versionSection());
 }
 
 // Files are off both ways until the person turns them on (#765, Tyler, 2026-11-16), in a repo or,
@@ -850,9 +855,9 @@ function filesRows(save, key, title, on, onText, offText, prop, agentsOff, agent
 // Settings for all repos (#816): a change on this tab is made in every repo on this device, and in
 // repos joined later. Each repo's own tab can change it there afterwards, and a choice clicked
 // again here brings every repo back to it. Only the defaults for sessions and the file switches are
-// here; web/allrepos.go says why. Changes go one at a time, so the last answer is the record as the
-// last change left it. The tab shows once the first load answers; a daemon that keeps no record
-// (404), or a load that fails, shows none.
+// in its record; web/allrepos.go says why. Changes go one at a time, so the last answer is the
+// record as the last change left it. The tab shows once the first load answers; a daemon that keeps
+// no record (404), or a load that fails, shows none.
 let allReposQueue = Promise.resolve();
 let allReposSaves = 0; // changes asked for and not yet answered
 
@@ -950,6 +955,7 @@ function allReposSettings() {
       ),
     ),
     ui.rowErrors["all-repos"] && h("p", { class: "row-error section-head", "data-announce": "" }, ui.rowErrors["all-repos"]),
+    everyRepoSections(),
   ];
 }
 
