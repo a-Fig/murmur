@@ -36,9 +36,6 @@ type keyPin struct {
 	Box  string    `json:"box"`
 	At   time.Time `json:"at,omitzero"`
 	Seen time.Time `json:"seen,omitzero"`
-	// SignsAfter is where the device's sealing of its events began, as its presence says (signed.go),
-	// nil while it doesn't say.
-	SignsAfter *string `json:"signsAfter,omitempty"`
 }
 
 // keyFile is the device's private keys, in .git/murmur/keys: never committed, never on the bus.
@@ -81,7 +78,8 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 		return "", err
 	}
 	record.AdminSeq = 1
-	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true}
+	on := true
+	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true, RequireSigned: &on}
 	return bus.EncodeSealed(record, record.Subject(), sign, device, brand.TeamRef)
 }
 

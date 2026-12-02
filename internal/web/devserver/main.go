@@ -97,7 +97,8 @@ func main() {
 		log.Fatalf("-owner and -member are different people's views: give one")
 	}
 	if *owner || *member {
-		src.policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
+		on := true
+		src.policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, RequireSigned: &on}
 		src.meshOwner = src.self
 		if *member {
 			src.meshOwner = "maya-mbp-91c0"
@@ -591,7 +592,7 @@ func (f *fixtures) State(ctx context.Context) (web.State, error) {
 	st.AgentsSendOff, st.AgentsReceiveOff = f.settings.AgentsSendOff, f.settings.AgentsReceiveOff
 	if p := f.policy; p != nil {
 		st.MeshOwner, st.OwnsMesh = f.meshOwner, f.meshOwner == f.self
-		st.EncryptionMode, st.RepoFilesOff, st.AutoRotate = p.EncryptionMode, !p.AllowFiles, p.AutoRotate
+		st.EncryptionMode, st.RepoFilesOff, st.AutoRotate, st.RequireSigned = p.EncryptionMode, !p.AllowFiles, p.AutoRotate, p.Signed()
 	}
 	for _, d := range f.devices {
 		d.Sessions = append([]web.Session(nil), d.Sessions...)
@@ -602,6 +603,7 @@ func (f *fixtures) State(ctx context.Context) (web.State, error) {
 			}
 		}
 		d.Color, d.Picked = colors[d.ID].Color, colors[d.ID].Picked
+		d.Older = d.ID == "sam-thinkpad-a81e" && st.RequireSigned // on a version from before signed messages
 		st.Devices = append(st.Devices, d)
 	}
 	return st, nil
@@ -913,6 +915,8 @@ func (f *fixtures) SetRepoPolicy(_ context.Context, change web.RepoPolicyChange)
 		f.policy.EncryptionMode = change.EncryptionMode
 	case change.AllowFiles != nil:
 		f.policy.AllowFiles = *change.AllowFiles
+	case change.RequireSigned != nil:
+		f.policy.RequireSigned = change.RequireSigned
 	case change.AutoRotate != nil:
 		f.policy.AutoRotate = *change.AutoRotate
 	}

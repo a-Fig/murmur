@@ -785,20 +785,32 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		return proto.Response{OK: true, Self: from, Events: append([]proto.EventView(nil), events...)}
 
 	case proto.OpRepoMode:
-		if req.EncryptionMode != "" {
+		switch {
+		case req.RequireSigned != nil:
+			if err := d.setRepoSigned(ctx, *req.RequireSigned); err != nil {
+				return fail(err.Error())
+			}
+		case req.EncryptionMode != "":
 			if req.EncryptionMode == bus.EncryptionOff && !req.AllowPlaintext {
 				return fail("Switching encryption off requires explicit confirmation. Anyone who can read the remote can read new messages.")
 			}
 			if err := d.setRepoMode(ctx, req.EncryptionMode); err != nil {
 				return fail(err.Error())
 			}
-		} else {
+		default:
 			d.awaitFirstSync(ctx)
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if err := d.checkOwnerHistoryLocked(); err != nil {
 			return fail(err.Error())
+		}
+		if req.RequireSigned != nil {
+			signed := "off"
+			if d.signedLocked() {
+				signed = "on"
+			}
+			return proto.Response{OK: true, Note: "Require signed messages: " + signed + "."}
 		}
 		return proto.Response{OK: true, Note: "Repo encryption: " + d.repoModeLocked() + "."}
 	case proto.OpTransferOwner:
@@ -1575,7 +1587,7 @@ func (d *Daemon) whoLocked(you string, filter tags.Filter) []proto.Device {
 	for _, id := range sortedKeys(d.peers) {
 		p := d.peers[id]
 		dv := proto.Device{ID: id, Host: p.pres.Host, Owner: p.pres.Owner, Nick: d.nickOfLocked(id), LastSeen: p.lastChange,
-			Stale: d.staleLocked(p), DND: p.pres.DND}
+			Stale: d.staleLocked(p), DND: p.pres.DND, Older: d.signedLocked() && older(p)}
 		for _, s := range p.pres.Sessions {
 			if s.ID == proto.CLISession {
 				continue // V1 daemons list their CLI, which only claims needed

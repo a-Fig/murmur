@@ -176,6 +176,10 @@ type Options struct {
 	// ListCollaborators lists GitHub collaborators for automatic rotation. Tests can supply
 	// a stand-in for the authenticated GitHub CLI.
 	ListCollaborators func(context.Context, string) ([]string, error)
+	// MeshSigning is, for tests, what a mesh this daemon makes has for "require signed messages"
+	// (signed.go): "" on, "off" off, and "older" as an owner from before the setting, which writes no
+	// value and never turns it on.
+	MeshSigning string
 	// Version, if set, is this binary's version and what is known of a newer release, for the
 	// page (#240). The daemon adds whether an installed update is waiting. The page calls for
 	// it every few seconds, so it must not reach the network.
@@ -664,14 +668,7 @@ type Daemon struct {
 	repoModeStamp atomic.Uint64 // synchronizes the send queue with encryption mode changes
 	teamReopen    bool          // restore lost keys from verified history on the next team read
 	unknownAt     map[string]unknownKey
-	// presenceUnread is the devices whose presence the last sync listed and couldn't read, and
-	// sealPassed, for each log, where its device's sealing began once a read has gone past it
-	// (signed.go). Under mu. startTip is this clone's tip of its own log when it started; signReady
-	// is closed once this device has chosen where its sealing begins.
-	presenceUnread map[string]bool
-	sealPassed     map[string]string
-	startTip       string
-	signReady      chan struct{}
+	signNoticed   map[string]time.Time // when each device's senders were last told their message was refused (signed.go); under mu
 
 	polls atomic.Int64 // the remote listings tried, so a test can see the rate
 
@@ -1156,11 +1153,6 @@ type state struct {
 	// Pins is each device's keys as this device first pinned them (keys.go), this device's own
 	// included, by device ID. A pin is never undone.
 	Pins map[string]*keyPin `json:"pins,omitempty"`
-	// SignsAfter is the commit of this device's log after which it seals every event it writes there,
-	// chosen once (signed.go). SignsFromLog says it is to be chosen from the log, as this state began
-	// without a state.json to go by.
-	SignsAfter   *string `json:"signsAfter,omitempty"`
-	SignsFromLog bool    `json:"signsFromLog,omitempty"`
 	// PresenceAt is the time this device's last presence was signed with, which the next one's must
 	// pass (see nextPresenceAtLocked).
 	PresenceAt time.Time `json:"presenceAt,omitzero"`
@@ -1541,7 +1533,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		threads: map[threadKey]t3db.State{}, threadRead: map[threadKey]time.Time{}, threadWarned: map[threadKey]bool{},
 		handedTo: map[threadKey][]handed{}, handing: map[handing]bool{}, quit: make(chan struct{}), msgIDs: map[string]bool{}, msgKeys: map[string]bool{}, idOwner: map[string]string{}, brackets: map[string]*bracket{},
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
-		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signReady: make(chan struct{}), teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
+		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signNoticed: map[string]time.Time{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	// A damaged state.json is kept before the identity can rewrite it (#1380).
 	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
@@ -1575,9 +1567,6 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		return nil, err
 	}
 	d.hasPerson.Store(d.st.Person != "")
-	if d.st.SignsAfter != nil {
-		close(d.signReady) // chosen before (signed.go)
-	}
 	d.pinSelfLocked() // nothing else runs yet
 	d.rereadTeamIfKeysLostLocked()
 	d.repoFiles = &fileSwitch{}
@@ -1625,7 +1614,6 @@ func (d *Daemon) restore(ctx context.Context) error {
 			}
 		}
 	}
-	d.startTip = d.ownTip // where this device's sealing may begin (signBase)
 	for ref, sha := range local {
 		if strings.HasPrefix(ref, brand.PresencePrefix) {
 			d.updatePeer(ctx, ref, sha)
@@ -1887,7 +1875,6 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
-		d.st.SignsFromLog = true // nothing to go by (signed.go)
 		return nil
 	}
 	if err != nil {
@@ -1907,7 +1894,7 @@ func (d *Daemon) loadState() error {
 				d.log.Printf("state.json unreadable, starting fresh; the damaged file is kept as %s: %v", kept, err)
 			}
 		}
-		d.st = state{SignsFromLog: true} // nothing to go by (signed.go)
+		d.st = state{}
 	}
 	if d.st.TeamPolicyV < teamPolicyVersion {
 		// The policy was cached by a daemon that didn't know every field, and dropped what it didn't

@@ -39,8 +39,10 @@ type Commit struct {
 	Oversize bool
 	// Tip is, for a commit Recent read, the tip of the log it is in.
 	Tip string
-	// Parent is the commit's first parent, "" for a root: what an event's seal is bound to.
+	// Parent is the commit's first parent, "" for a root: what an event's seal is bound to. Merge
+	// says it has more than one, which Murmur never writes.
 	Parent string
+	Merge  bool
 }
 
 // PushMode chooses how a push may move the remote ref.
@@ -749,19 +751,17 @@ func (r *Repo) LogListed(ctx context.Context, from, to string, max int64, listed
 	return r.readPaged(ctx, shas, n, max, page)
 }
 
-// After lists the newest limit commits of the log that ends at tip, by first parents, that aren't
-// base or before it: all of them if base isn't a commit here. A tip that isn't a commit here has none.
-func (r *Repo) After(ctx context.Context, tip, base string, limit int) ([]string, error) {
+// FirstParents lists the newest limit commits of the log that ends at tip, newest first, by first
+// parents alone, or all of them for a limit of 0. A tip that isn't a commit here has none.
+func (r *Repo) FirstParents(ctx context.Context, tip string, limit int) ([]string, error) {
 	if ok, err := r.IsCommit(ctx, tip); err != nil || !ok {
 		return nil, err
 	}
-	args := []string{"rev-list", "--first-parent", "-n", strconv.Itoa(limit), tip}
-	if ok, err := r.IsCommit(ctx, base); err != nil {
-		return nil, err
-	} else if ok {
-		args = append(args, "^"+base)
+	args := []string{"rev-list", "--first-parent", tip, "--"}
+	if limit > 0 {
+		args = append([]string{"rev-list", "-n", strconv.Itoa(limit)}, args[1:]...)
 	}
-	out, err := r.Git.Run(ctx, "", append(args, "--")...)
+	out, err := r.Git.Run(ctx, "", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -974,12 +974,12 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 		if o.Type != "commit" {
 			return nil, fmt.Errorf("unreadable commit %s", o.Name)
 		}
-		at, parent, message, ok := parseCommit(o.Data)
+		at, parent, merge, message, ok := parseCommit(o.Data)
 		if !ok {
 			byLog = append(byLog, o.Name)
 			continue
 		}
-		read[o.Name] = Commit{SHA: o.Name, Time: at, Message: message, Parent: parent}
+		read[o.Name] = Commit{SHA: o.Name, Time: at, Message: message, Parent: parent, Merge: merge}
 	}
 	if !kept {
 		byLog = small
@@ -997,8 +997,8 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 				continue
 			}
 			secs, _ := strconv.ParseInt(parts[1], 10, 64)
-			parent, _, _ := strings.Cut(parts[2], " ")
-			read[parts[0]] = Commit{SHA: parts[0], Time: time.Unix(secs, 0), Message: parts[3], Parent: parent}
+			parent, more, _ := strings.Cut(parts[2], " ")
+			read[parts[0]] = Commit{SHA: parts[0], Time: time.Unix(secs, 0), Message: parts[3], Parent: parent, Merge: more != ""}
 		}
 	}
 	commits := make([]Commit, 0, len(shas))
@@ -1029,18 +1029,21 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 // git log is asked for UTF-8 (--encoding), which is what it gives unless the user's
 // i18n.logOutputEncoding says otherwise: with that set to Latin-1, a message read by log came
 // converted to it, and one read here didn't.
-func parseCommit(raw []byte) (at time.Time, parent, message string, ok bool) {
+func parseCommit(raw []byte) (at time.Time, parent string, merge bool, message string, ok bool) {
 	if bytes.IndexByte(raw, 0) >= 0 || bytes.Contains(raw, []byte(recordSep)) {
-		return time.Time{}, "", "", false
+		return time.Time{}, "", false, "", false
 	}
 	head, body, _ := strings.Cut(string(raw), "\n\n")
 	var secs int64
 	for _, line := range strings.Split(head, "\n") {
 		if strings.HasPrefix(line, "encoding ") {
-			return time.Time{}, "", "", false
+			return time.Time{}, "", false, "", false
 		}
-		if p, found := strings.CutPrefix(line, "parent "); found && parent == "" {
-			parent = p // the first parent line is the first parent
+		if p, found := strings.CutPrefix(line, "parent "); found {
+			merge = parent != ""
+			if !merge {
+				parent = p // the first parent line is the first parent
+			}
 		}
 		if who, found := strings.CutPrefix(line, "committer "); found && secs == 0 {
 			// "Name <email> 1794789106 -0800", and a name can hold anything but '<', '>' and a newline.
@@ -1049,7 +1052,7 @@ func parseCommit(raw []byte) (at time.Time, parent, message string, ok bool) {
 			}
 		}
 	}
-	return time.Unix(secs, 0), parent, body, true
+	return time.Unix(secs, 0), parent, merge, body, true
 }
 
 // Roots returns the commits with no parent in sha's history that aren't in not's ("" for none).

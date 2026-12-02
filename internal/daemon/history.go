@@ -232,7 +232,7 @@ func historyEvent(c bus.Commit, dev string, keys bus.Keyring) (bus.Event, bool) 
 		return e, false
 	}
 	from, _ := bus.SplitAddr(e.From)
-	return e, from == dev
+	return e, from == dev && !signNotice(e)
 }
 
 // mergeMessagesLocked puts the events the page doesn't have among its messages, all of them in the

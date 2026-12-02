@@ -66,6 +66,7 @@ type RepoPolicyChange struct {
 	EncryptionMode string `json:"encryptionMode,omitempty"`
 	AllowFiles     *bool  `json:"allowFiles,omitempty"`
 	AutoRotate     *bool  `json:"autoRotate,omitempty"`
+	RequireSigned  *bool  `json:"requireSigned,omitempty"`
 }
 
 // ErrNoUpdate is Restart's answer when no installed update is waiting.
@@ -87,7 +88,8 @@ type State struct {
 	OwnsMesh       bool     `json:"ownsMesh,omitempty"`
 	EncryptionMode string   `json:"encryptionMode,omitempty"`
 	RepoFilesOff   bool     `json:"repoFilesOff,omitempty"`
-	AutoRotate     bool     `json:"autoRotate,omitempty"` // the owner's automatic team key rotation
+	AutoRotate     bool     `json:"autoRotate,omitempty"`    // the owner's automatic team key rotation
+	RequireSigned  bool     `json:"requireSigned,omitempty"` // the owner's "require signed messages" (#1430)
 	// Receipts is, for each of the person's recent messages, by its ID, how far it got with each of
 	// its recipients (#26). It changes after the message is sent, so it rides on the state, which
 	// the page asks for every few seconds, and not on the message.
@@ -224,6 +226,9 @@ type Device struct {
 	Picked bool `json:"picked,omitempty"`
 	// DND says the device is on do not disturb (Settings.Mode): its sessions get no message yet.
 	DND bool `json:"dnd,omitempty"`
+	// Older says the device is on a version from before signed messages while the repo requires
+	// them (#1430): what its sessions send isn't delivered.
+	Older bool `json:"older,omitempty"`
 }
 
 // Session is one agent session.

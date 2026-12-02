@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -58,10 +59,26 @@ type TeamRecord struct {
 // original defaults. Readers support additional values as they implement those behaviors.
 // AutoRotate is off unless the owner turns it on (#1285), so a policy written before it existed
 // reads as off.
+//
+// RequireSigned is "require signed messages" (#1430). It is nil in a policy written before it
+// existed, which an owner that knows it turns on, once. While it is on, a reader takes an event from
+// a device's log only if the device sealed it there, or it has no seal and is SignedTips' commit for
+// that log or one before it, by first parents: the logs' tips when it was turned on.
 type RepoPolicy struct {
-	EncryptionMode string `json:"encryptionMode"`
-	AllowFiles     bool   `json:"allowFiles"`
-	AutoRotate     bool   `json:"autoRotate,omitempty"`
+	EncryptionMode string            `json:"encryptionMode"`
+	AllowFiles     bool              `json:"allowFiles"`
+	AutoRotate     bool              `json:"autoRotate,omitempty"`
+	RequireSigned  *bool             `json:"requireSigned,omitempty"`
+	SignedTips     map[string]string `json:"signedTips,omitempty"`
+}
+
+// Signed says the policy requires signed messages.
+func (p RepoPolicy) Signed() bool { return p.RequireSigned != nil && *p.RequireSigned }
+
+// Same says p and q are the same settings.
+func (p RepoPolicy) Same(q RepoPolicy) bool {
+	return p.EncryptionMode == q.EncryptionMode && p.AllowFiles == q.AllowFiles && p.AutoRotate == q.AutoRotate &&
+		(p.RequireSigned == nil) == (q.RequireSigned == nil) && p.Signed() == q.Signed() && maps.Equal(p.SignedTips, q.SignedTips)
 }
 
 const (
