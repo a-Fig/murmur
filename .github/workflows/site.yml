@@ -1,7 +1,7 @@
 # Publishes the site at murmur.afig.dev when a push to main changes it (#914). Until then each merge
 # waited for someone to run `npx wrangler deploy` in site/ by hand, and #905 merged without going
 # live. The Worker also serves docs/agents/*.md (site/src/worker.js imports them), so those deploy
-# it too.
+# it too. It then deploys site/www, which redirects www.murmur.afig.dev to the site (#1449).
 #
 # It needs two repo secrets: CLOUDFLARE_API_TOKEN, a token with the "Edit Cloudflare Workers"
 # permissions for the account and the afig.dev zone, and CLOUDFLARE_ACCOUNT_ID. Without them the
@@ -85,3 +85,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node_modules/.bin/wrangler deploy
+      # The small Worker that redirects www.murmur.afig.dev to the site (#1449). Its failure only warns:
+      # a red run would move the migration check's base (the last successful run) no further, and a
+      # by-hand run after a migration couldn't succeed, so every later push would stop before deploying.
+      - if: env.HAS_TOKEN == 'true'
+        continue-on-error: true
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node_modules/.bin/wrangler deploy -c www/wrangler.jsonc

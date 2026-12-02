@@ -169,10 +169,10 @@ the names of the files changed to `scripts/ci-level.sh`, which answers with one 
 | Level | The change touches only | What runs |
 |---|---|---|
 | `none` | Markdown and images at the top of the repo, in `docs/` and in `.github/`, other than `README.md` and `docs/agents/` | nothing |
-| `site` | `site/`, and the above | `test-linux`, the site's tests alone |
+| `site` | `site/` and `.github/workflows/site.yml`, and the above | `test-linux`, the site's tests alone |
 | `page` | `internal/web/static`, and the above | `test-linux`, whole |
 | `go` | `internal/`, `cmd/`, `README.md` and `docs/agents/`, and the above | every job but the daemon shards and macOS's |
-| `full` | anything else; Go that differs per OS: a file named for one (`_windows.go`, `_darwin_arm64.go`, `_unix.go`, `_other.go`, ...), one with a `//go:build` line before or after the change, a change that adds or removes a `runtime.GOOS` line; `go.mod`, `go.sum`, the workflows and `scripts/` | every job but macOS's |
+| `full` | anything else; Go that differs per OS: a file named for one (`_windows.go`, `_darwin_arm64.go`, `_unix.go`, `_other.go`, ...), one with a `//go:build` line before or after the change, a change that adds or removes a `runtime.GOOS` line; `go.mod`, `go.sum`, the other workflows and `scripts/` | every job but macOS's |
 
 The page's files are built into the binary, so they need the Go tests, but CSS and JS don't behave
 differently per OS.

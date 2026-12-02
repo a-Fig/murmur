@@ -3,7 +3,7 @@
 # line on stdin, named from the top of the repo (run it there). Prints one word:
 #
 #   none  docs, templates and images: no check reads them
-#   site  site/ only: the site's own tests, which take seconds
+#   site  site/ and its deploy workflow only: the site's own tests, which take seconds
 #   page  the page's static files (internal/web/static): they are built into the binary, so the Go
 #         tests run, on Linux alone, since CSS and JS don't behave differently per OS
 #   go    Go and the files its tests read: every package on Linux, and on Windows every package
@@ -69,6 +69,8 @@ while IFS= read -r f || [ -n "$f" ]; do
   case "$f" in
     site/*) l=site ;;
     internal/web/static/*) l=page ;;
+    # The site's deploy, which no test job runs: the site's own tests are enough (#1451).
+    .github/workflows/site.yml) l=site ;;
     go.mod | go.sum | .github/workflows/* | scripts/*) l=full ;;
     internal/* | cmd/*) l=$(perOS "$f") ;;
     # The README a setup test reads, and the agent pages that test reads too
