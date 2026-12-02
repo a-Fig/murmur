@@ -390,8 +390,7 @@ function go(view) {
 }
 
 // Opens Settings on the tab that holds what was clicked, whichever was open before: "device" for
-// the account and availability, "all" for About. Where there is no All repos tab, This device has
-// About, and shows instead.
+// the account, availability and About.
 function goSettings(tab) {
   ui.settingsTab = tab;
   ui.repoModeChoice = null; // as choosing another tab does
