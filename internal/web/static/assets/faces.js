@@ -51,10 +51,33 @@ function personFace(name, cls) {
   return h("span", { class: cls + " avatar-person", "aria-hidden": "true" }, (name[0] || "?").toUpperCase());
 }
 
-// A session's ghost (#1447), mixed for its name. It has no tile of its own, so it sits on its
-// device's color.
+// A session's ghost, on its device's color, as it has no tile of its own. Its name picks it, so it
+// wears the same one everywhere. One name in four gets a classic ghost (#579): one of 16 ghosts
+// and one of 15 accessories or none, files scripts/ghosts.py drew, which these lists follow. The
+// rest get one mixed from the kit (#1447, ghosts.js). Tyler kept the classics beside the kit
+// (2026-12-02).
+const GHOSTS = ["murmur", "hush", "whisper", "mumble", "chatter", "babble", "rumor", "echo", "chirp", "coo", "hum", "psst", "sigh", "jabber", "natter", "buzz"];
+const GHOST_ACCESSORIES = ["", "bow", "glasses", "specs", "shades", "bubble", "headset", "beanie", "party", "crown", "halo", "flower", "sprout", "tophat", "cat", "propeller"];
+
+// The classic ghost a name gets, or null for one from the kit. Its bits are main's (#579), so a
+// session that keeps a classic keeps the one it had.
+function classicGhost(name) {
+  let n = 2166136261; // FNV-1a
+  for (const ch of name) n = Math.imul(n ^ ch.codePointAt(0), 16777619) >>> 0;
+  if ((n >>> 8) % 4) return null;
+  return { ghost: GHOSTS[n % 16], accessory: GHOST_ACCESSORIES[(n >>> 4) % 16] };
+}
+
 function ghostFace(name, cls) {
-  return h("span", { class: cls + " avatar-ghost", "aria-hidden": "true" }, h("img", { src: ghostImage(name), alt: "", draggable: "false" }));
+  const img = (src) => h("img", { src, alt: "", draggable: "false" });
+  const classic = classicGhost(name);
+  if (!classic) return h("span", { class: cls + " avatar-ghost", "aria-hidden": "true" }, img(ghostImage(name)));
+  return h(
+    "span",
+    { class: cls + " avatar-ghost", "aria-hidden": "true" },
+    img("/assets/ghosts/ghost-" + classic.ghost + ".svg"),
+    classic.accessory && img("/assets/ghosts/acc-" + classic.accessory + ".svg"),
+  );
 }
 
 // A device's color: one of twelve hues, the same on its faces and by its name in the sidebar. Its
