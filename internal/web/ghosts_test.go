@@ -53,14 +53,16 @@ const covers = (o, points) => {
   return points.some((p) => p[0] >= x && p[0] <= X && p[1] >= y && p[1] <= Y && inside(p, o));
 };
 // What is wrong with a drawing: a point that isn't a number or is outside the tile, or something on
-// top of the eyes or the mouth, which only eyewear may be.
+// top of the eyes or the mouth, which only eyewear may be. Only the bottom of a body's hem may run
+// off the tile, which cuts it there (HEM in ghostart.js).
 const wrong = (mix) => {
   const layers = art.drawGhost(mix), out = [];
   const features = layers.filter((l) => l.name === "face" || l.name === "tongue").flatMap((l) => outlines(l).flat());
   const face = layers.findIndex((l) => l.name === "face");
   layers.forEach((l, i) => {
     const os = outlines(l);
-    if (os.flat().some((p) => !(Math.hypot(p[0] - 120, p[1] - 120) <= 120))) out.push(l.name + " is outside the tile");
+    const off = (p) => !(Math.hypot(p[0] - 120, p[1] - 120) <= 120) && !(l.name === "body" && p[1] > 120);
+    if (os.flat().some(off)) out.push(l.name + " is outside the tile");
     if (i > face && l.item && art.PLACE[l.item] !== "eyes" && os.some((o) => covers(o, features))) out.push(l.name + " covers the face");
   });
   return out.map((w) => JSON.stringify(mix) + ": " + w);
@@ -84,10 +86,10 @@ console.log(bad.slice(0, 20).join("\n"));
 func TestGhostIsTheNames(t *testing.T) {
 	t.Parallel()
 	runGhosts(t, `
-const got = JSON.stringify(ghosts.ghostMix("quiet-mimi"));
-const want = '{"shape":"ball","flip":true,"body":"sky","face":"ooh","items":[{"item":"cowboy","main":"cr"},{"item":"bolt","main":"ye"}],"seed":1158888234}';
-if (got !== want) bad.push("quiet-mimi is " + got + ", want " + want);
-if (JSON.stringify(ghosts.ghostMix("quiet-mimi")) !== got) bad.push("quiet-mimi gets another ghost the second time");
+const got = JSON.stringify(ghosts.ghostMix("quiet-otter"));
+const want = '{"shape":"block","flip":false,"body":"white","face":"sleepy","items":[{"item":"glasses","main":"red"},{"item":"straw","main":"sk"}],"seed":4040167424}';
+if (got !== want) bad.push("quiet-otter is " + got + ", want " + want);
+if (JSON.stringify(ghosts.ghostMix("quiet-otter")) !== got) bad.push("quiet-otter gets another ghost the second time");
 `)
 }
 

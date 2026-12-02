@@ -161,6 +161,7 @@ mix & match"): 16 shapes, each facing either way, 9 body colours, 12 expressions
 for the head, eyes, neck, hand and belly. One ghost in ten has no accessory, four in ten have two,
 and the rest have one. It replaced 16 ghosts and 15 accessories, 256 faces in all. The style is the
 logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black ghost has a white face.
+Shapes, colours and expressions alone make 3,456 ghosts, before any accessory.
 
 - **The name picks the mix** (`ghostMix` in `ghosts.js`), so a session wears the same ghost
   everywhere. The new kit gave every session a new ghost, and so would changing the kit's lists.
@@ -176,7 +177,12 @@ logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black ghost
 - **They are drawn in the browser** (`ghostart.js`), because an accessory is fitted to the body it is
   on: art for each pair would be several megabytes. A ghost takes
   about 4 ms to draw in Node, and took 9 ms in a browser on a busy machine (2026-12-01). Each name's
-  is drawn once while the page is open, so a list with 150 new names paused that page for 1.3 s. Everything fits inside the round tile.
+  is drawn once while the page is open, so a list with 150 new names paused that page for 1.3 s.
+- **Each ghost is drawn as large as fits the round tile** (2026-12-02, Tyler: some were too small).
+  The bottom 8% of a body's hem may run off the tile and is cut there, so a wide or tall ghost
+  isn't shrunk to fit its corners (`HEM` in `ghostart.js`). Everything else stays inside.
+- **A session's name and its ghost are separate** (Tyler, 2026-12-02): the name is only hashed to
+  pick the mix. The names' words are the ones in `internal/names`, not the kit's ghosts' names.
 - **The site** (`site/ghosts/`) still has seven pieces of the old set, which `scripts/ghosts.py` drew
   until #1447.
 

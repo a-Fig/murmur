@@ -37,6 +37,9 @@ const PAINT = {
   nv: "#1b2f5e",
   crust: "#d98a3d",
 };
+// How much of a body's height, from the bottom of its hem, may run off the tile.
+const HEM = 0.08;
+
 const STRAW = "#ffe3a3"; // in place of cream on a white ghost
 
 // Each accessory by where it is worn, with every colour its parts are drawn in. The first is its
@@ -1048,10 +1051,14 @@ function drawGhost({ shape, flip, body: colour, face, items, seed }) {
   const tag = (L2) => L2.filter((l) => l.d.length), fl = tag([...cheeks, ...faceL]), fr = front.filter((l) => l.d.length);
   const layers = [...tag(body), ...mid.filter((l) => l.d.length), ...hide || has("glasses") ? [...tag(cheeks), ...fr, ...tag(faceL)] : [...fl, ...fr]];
   const pts = layers.flatMap((l) => l.d.flat());
+  // The size is set without the bottom of the hem, which may run off the tile and be cut there
+  // (ghosts.js), so a wide or tall ghost is drawn as large as a round one.
+  const own = new Set(tag(body).flatMap((l) => l.d.flat())), bys = [...own].map((p) => p[1]);
+  const hem = Math.max(...bys) - HEM * (Math.max(...bys) - Math.min(...bys)), fit = pts.filter((p) => p[1] <= hem || !own.has(p));
   const rim = Array.from({ length: 72 }, (_, i) => {
     const u = Math.cos(i * Math.PI / 36), v = Math.sin(i * Math.PI / 36);
     let b = -1e9, q;
-    for (const p of pts) {
+    for (const p of fit) {
       const d = p[0] * u + p[1] * v;
       if (d > b) {
         b = d;
@@ -1073,8 +1080,8 @@ function drawGhost({ shape, flip, body: colour, face, items, seed }) {
     R = Math.sqrt(b);
     c = [c[0] + (q[0] - c[0]) / (k + 2), c[1] + (q[1] - c[1]) / (k + 2)];
   }
-  const z = Math.min(1.12, 108 / R);
-  const ys = pts.map((p) => p[1]), lo = 120 - ((Math.min(...ys) + Math.max(...ys)) / 2 - c[1]) * z - 120, drop = Math.max(-7, Math.min(7, lo));
+  const z = 110 / R;
+  const ys = fit.map((p) => p[1]), lo = 120 - ((Math.min(...ys) + Math.max(...ys)) / 2 - c[1]) * z - 120, drop = Math.max(-7, Math.min(7, lo));
   for (const l of layers) l.d = l.d.map((P) => D(P.map(([x, y]) => [(x - c[0]) * z + 120, (y - c[1]) * z + 120 + drop]))).join("");
   return layers;
 }

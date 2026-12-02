@@ -32,7 +32,7 @@ function knownName(t) {
   return !!(findSession(t) || findPerson(t) || t === myName());
 }
 
-// Plain text from a message, with each name the page knows (quiet-mimi) made a nameButton.
+// Plain text from a message, with each name the page knows (quiet-otter) made a nameButton.
 function withNames(t, out) {
   // Not part of a path, an address or a longer word: what comes before is checked by hand, since a
   // lookbehind is a parse error in Safari before 16.4, and that would stop the whole page.

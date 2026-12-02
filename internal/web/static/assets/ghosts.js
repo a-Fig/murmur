@@ -21,7 +21,8 @@ function ghostImage(name) {
   let url = ghostURLs.get(name);
   if (!url) {
     const paths = drawGhost(ghostMix(name)).map((l) => '<path d="' + l.d + '" fill="' + l.fill + (l.rule ? '" fill-rule="' + l.rule : "") + '"/>');
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">' + paths.join("") + "</svg>";
+    // Cut to the round tile, which the bottom of a hem may run past (HEM in ghostart.js).
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><clipPath id="t"><circle cx="120" cy="120" r="120"/></clipPath><g clip-path="url(#t)">' + paths.join("") + "</g></svg>";
     url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     ghostURLs.set(name, url);
   }
