@@ -16,7 +16,7 @@ const ctx = {
   when: () => 0,
   ui: {
     state: {
-      account: { name: "tyler", addr: "laptop/human", left: ["group:wolf-pack"] },
+      account: { name: "tyler", addr: "laptop/human", left: ["group:wolf-pack"], groups: ["group:wolf-pack", "group:worker-bees"] },
       devices: [
         {
           id: "laptop",
@@ -55,7 +55,7 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(
   src +
-    "\nthis.groupMembers = groupMembers; this.groupIcon = groupIcon; this.waitLine = waitLine;",
+    "\nthis.groupMembers = groupMembers; this.groupIcon = groupIcon; this.targetOf = targetOf; this.waitLine = waitLine;",
   ctx,
 );
 
@@ -69,6 +69,13 @@ console.log("empty-icon: " + ico.attrs.class + " kids=" + ico.kids.map((k) => k.
 
 const note = ctx.waitLine(wolf);
 console.log("wait: " + (note ? note.kids.join("") : "none"));
+
+// A group the person posted in (in account.groups, not left) with 0 live sessions still counts 0
+// recipient sessions and shows the empty-group note above the composer (#1266).
+const bees = { key: "tag:group:worker-bees", kind: "group", title: "group:worker-bees", messages: [] };
+console.log("bees-count: " + ctx.targetOf(bees).count);
+const beesNote = ctx.waitLine(bees);
+console.log("bees-wait: " + (beesNote ? beesNote.kids.join("") : "none"));
 `
 
 // Emptied-group chrome: distinguish a running session that left from one that stopped, render a
@@ -83,5 +90,7 @@ func TestEmptiedGroupChrome(t *testing.T) {
 		"members: brisk-finch:left quiet-otter:stopped",
 		"empty-icon: g-grid g-grid-0 kids=tag",
 		"wait: No sessions are in group:wolf-pack right now, so nobody will get new messages.",
+		"bees-count: 0",
+		"bees-wait: No sessions are in group:worker-bees right now, so nobody will get new messages.",
 	})
 }

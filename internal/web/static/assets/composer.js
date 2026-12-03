@@ -89,7 +89,7 @@ function pendingIn(c) {
 function targetOf(c) {
   if (!me()) return null;
   if (c.kind === "all") return { to: "*", label: "everyone", count: sessionCount() };
-  if (c.kind === "group") return { to: c.title, label: c.title, count: groupMembers({ ...c, messages: [] }).length };
+  if (c.kind === "group") return { to: c.title, label: c.title, count: groupMembers({ ...c, messages: [] }).filter((r) => r.s).length };
   if (c.kind === "device") {
     const d = (ui.state?.devices || []).find((x) => x.id === c.title);
     return { to: c.title, label: groupName(c), count: d ? d.sessions.length : 0 };
