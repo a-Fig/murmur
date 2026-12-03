@@ -131,8 +131,13 @@ key replaced it.
     on a real older device's log, whose look is as long, and each such reader then spends a minute
     or so of git on it in the background (400,000 took under half a minute on a Linux box,
     2026-12-03; Windows starts git more slowly). Only that log's unsealed events wait meanwhile. A
-    device that joins shows on its page, and in `lookup`, any unsealed events at or before the tip
-    it passed over, while the setting is off. They aren't delivered to agents.
+    reader that passes over a log (when it joins, or after a rewrite of that log) before it has
+    taken one of that device's sealed events shows on its page and in `lookup` any unsealed events
+    at or before the tip it passed over, while the setting is off. They aren't delivered to agents.
+    With the setting off, a reader whose look found nothing sealed while the device was on an older
+    version still delivers an unsealed event appended (not rewritten) after that device updates but
+    before it sends a sealed event: protection with the setting off starts once a sealed event is
+    taken.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).
