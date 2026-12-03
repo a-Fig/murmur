@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -46,12 +47,14 @@ type logSeal struct {
 	tip    string // the log's tip when the setting went on, "" for none
 	old    int    // the index of that tip in this read's listing, or -1
 	before bool   // the read ends at that tip or before it
+	signs  bool   // this device has taken an event the device sealed on its log, before this one (Signs)
+	sealed string // the first such event, as kept in Signs
 	next   int    // the index of the next commit judged
 }
 
 // logSealLocked is the logSeal for reading dev's log. Caller holds mu.
 func (d *Daemon) logSealLocked(dev string) *logSeal {
-	ls := &logSeal{old: -1}
+	ls := &logSeal{old: -1, signs: d.st.Signs[dev] != "", sealed: d.st.Signs[dev]}
 	if pin := d.st.Pins[dev]; pin != nil {
 		ls.key = pin.Sign
 	}
@@ -64,12 +67,16 @@ func (d *Daemon) logSealLocked(dev string) *logSeal {
 // place finds the recorded tip in the listing of a read, oldest first. Where it isn't listed, every
 // commit of the read is after it, or not on its chain: the read starts past it, or the log was
 // rewound or rewritten since. Either way none of them is from before, unless the read ends at the
-// tip or before it (before, which only a given-up stretch asks git: onChain).
+// tip or before it (before, which only a given-up stretch asks git: onChain). The first sealed event
+// taken, listed, is where signs starts again: what comes before it was read before it.
 func (ls *logSeal) place(shas []string) error {
 	if ls.tip != "" {
 		if ls.old = slices.Index(shas, ls.tip); ls.old < 0 && ls.before {
 			ls.old = len(shas) - 1
 		}
+	}
+	if ls.sealed != "" && slices.Contains(shas, ls.sealed) {
+		ls.signs = false
 	}
 	return nil
 }
@@ -82,40 +89,57 @@ func onChain(ctx context.Context, repo *bus.Repo, tip, sha string, limit int) (b
 }
 
 // sealWhy says why commit c of dev's log, read from ref, isn't the device's to read, or "" if it
-// is. old says it is the recorded tip or before it; unsealed, that it was refused for having no seal.
-func sealWhy(c bus.Commit, dev, ref, key string, on, old bool) (why string, unsealed bool) {
+// is. old says it is the recorded tip or before it, and signs that an event the device sealed with
+// key came before it on the log. unsealed says it was refused for having no seal; sealed, that it
+// is the device's sealed event.
+//
+// Whatever the policy says, an unsealed event after one the device sealed is refused: a version that
+// seals seals everything, and a reader that hasn't read the policy that requires it, or was kept from
+// it, still knows that much of the device.
+func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why string, unsealed, sealed bool) {
 	state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent)
 	switch {
 	case state == bus.BadSeal:
-		return "its seal doesn't hold", false
+		return "its seal doesn't hold", false, false
 	case state == bus.Sealed && (seal.By != dev || key != "" && seal.Key != key):
-		return "it is sealed with a key that isn't " + dev + "'s", false
-	case !on:
-		return "", false
-	case c.Merge:
-		return "it is a merge", false
-	case state == bus.Sealed && key == "":
-		return "this device has no key for " + dev + " to check its seal with", false
-	case state == bus.Unsealed && !old:
-		return "it has no seal, and the repo requires signed messages", true
+		return "it is sealed with a key that isn't " + dev + "'s", false, false
+	case on && c.Merge:
+		return "it is a merge", false, false
+	case on && state == bus.Sealed && key == "":
+		return "this device has no key for " + dev + " to check its seal with", false, false
+	case state == bus.Unsealed && signs:
+		return "it has no seal, and " + dev + " seals its events", true, false
+	case on && state == bus.Unsealed && !old:
+		return "it has no seal, and the repo requires signed messages", true, false
 	}
-	return "", false
+	return "", false, state == bus.Sealed && key != ""
 }
 
 // sealedLocked says whether commit c of dev's log, read from ref, is the device's to read. Every
-// commit of the read is judged, in order, as the indexes go by the listing. Caller holds mu.
+// commit of the read is judged, in order, as the indexes go by the listing. The first event the
+// device sealed that this device takes is kept (Signs), so a restart still knows. Caller holds mu.
 func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) bool {
 	i := ls.next
 	ls.next++
-	why, unsealed := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old)
+	why, unsealed, sealed := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, ls.signs)
 	if why == "" {
+		if sealed && !ls.signs {
+			ls.signs = true
+			if d.st.Signs == nil {
+				d.st.Signs = map[string]string{}
+			}
+			if d.st.Signs[dev] == "" {
+				d.st.Signs[dev] = c.SHA
+				d.saveLocked()
+			}
+		}
 		return true
 	}
 	if t, ok := d.refused[ref]; !ok || time.Since(t) > time.Minute {
 		d.log.Printf("%s: ignoring %s, which claims to be from %s: %s", ref, short(c.SHA), dev, why)
 	}
 	d.refused[ref] = time.Now()
-	if unsealed {
+	if unsealed && ls.on {
 		d.signNoticeLocked(c, dev)
 	}
 	return false
@@ -124,13 +148,25 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) bool {
 // older says p's device is on a version from before "require signed messages".
 func older(p *peer) bool { return !teamAdminKnown(p) }
 
+// signNoticeCap is how many notices one device sends in signNoticeEvery, to all devices together.
+const signNoticeCap = 20
+
 // signNoticeLocked tells the sender of c, an unsealed message refused from dev's log, that the repo
-// needs a newer version, if dev's presence says it is on an older one and it hasn't been told within
-// signNoticeEvery. One device tells it: the online device on this version whose ID sorts first among
-// those that can read the message, so normally exactly one. Caller holds mu.
+// needs a newer version, if dev's presence, sealed with its pinned key, says it is on an older one
+// (or the policy recorded its log), and it hasn't been told within signNoticeEvery. One device tells
+// it: the online device on this version, with a sealed presence, whose ID sorts first among those
+// that can read the message, so normally exactly one. A presence anyone could have written, unsealed
+// or saying it is on this version, neither gets a notice nor stops one. Caller holds mu.
 func (d *Daemon) signNoticeLocked(c bus.Commit, dev string) {
-	p := d.peers[dev]
-	if p == nil || !older(p) || time.Since(d.signNoticed[dev]) < signNoticeEvery {
+	p, now := d.peers[dev], time.Now()
+	if p == nil || !older(p) || time.Since(d.signNoticed[dev]) < signNoticeEvery ||
+		!(p.sealed && d.st.Pins[dev] != nil) && d.st.TeamOwner.Policy.SignedTips[dev] == "" {
+		return
+	}
+	if now.Sub(d.signNoticeAt) > signNoticeEvery {
+		d.signNoticeAt, d.signNoticeN = now, 0
+	}
+	if d.signNoticeN >= signNoticeCap {
 		return
 	}
 	var raw bus.Event
@@ -148,7 +184,7 @@ func (d *Daemon) signNoticeLocked(c bus.Commit, dev string) {
 		return
 	}
 	for id, q := range d.peers {
-		if id < d.device && !d.staleLocked(q) && !older(q) && readers(id) {
+		if id < d.device && q.sealed && !d.staleLocked(q) && !older(q) && readers(id) {
 			return // that one tells it
 		}
 	}
@@ -165,7 +201,8 @@ func (d *Daemon) signNoticeLocked(c bus.Commit, dev string) {
 	if from, sess := bus.SplitAddr(e.From); from != dev || sess == signNoticeFrom {
 		return
 	}
-	d.signNoticed[dev] = time.Now()
+	d.signNoticed[dev] = now
+	d.signNoticeN++
 	to := "everyone"
 	switch {
 	case bus.IsGroup(e.To):
@@ -176,7 +213,7 @@ func (d *Daemon) signNoticeLocked(c bus.Commit, dev string) {
 		to = d.labelerLocked()(e.To)
 	}
 	notice := bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: bus.Addr(d.device, signNoticeFrom),
-		To: e.From, At: time.Now().UTC(), Subject: "Your message to " + to + " wasn't delivered",
+		To: e.From, At: now.UTC(), Subject: "Your message to " + to + " wasn't delivered",
 		Body: fmt.Sprintf("Your message %q to %s wasn't delivered: this repo needs %s %s or newer. Run `%s update`, then send it again.",
 			e.Subject, to, brand.Product, SignedVersion, brand.Command)}
 	d.log.Printf("telling %s that its message %s wasn't delivered, as the repo requires signed messages", e.From, e.ID)
@@ -194,14 +231,25 @@ func signNotice(e bus.Event) bool {
 	return e.Type == bus.Message && sess == signNoticeFrom
 }
 
-// signedTipsLocked is each device's log tip as this device last listed them: what the policy
-// records when the owner turns the setting on. Caller holds mu.
+// maxSignedTips caps the logs a policy records, so a policy stays far below the size a reader reads.
+const maxSignedTips = 1000
+
+// signedTipsLocked is the log tips the policy records when the owner turns the setting on: each
+// device's as this device last listed it, for this device and those whose keys it has pinned, the
+// ones seen most recently if there are more than maxSignedTips. A device that never published a
+// key, as only versions from before encryption do, has no messages anyone here can read. Caller
+// holds mu.
 func (d *Daemon) signedTipsLocked() map[string]string {
-	tips := map[string]string{}
+	var devs []string
 	for ref, sha := range d.known {
-		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && bus.ValidDevice(dev) && gitx.IsObjectName(sha) {
-			tips[dev] = sha
+		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && d.st.Pins[dev] != nil && gitx.IsObjectName(sha) {
+			devs = append(devs, dev)
 		}
+	}
+	slices.SortFunc(devs, func(a, b string) int { return d.st.Pins[b].Seen.Compare(d.st.Pins[a].Seen) })
+	tips := map[string]string{}
+	for _, dev := range devs[:min(len(devs), maxSignedTips)] {
+		tips[dev] = d.known[brand.MeshPrefix+dev]
 	}
 	if _, ok := tips[d.device]; !ok && d.ownTip != "" {
 		tips[d.device] = d.ownTip
@@ -210,17 +258,20 @@ func (d *Daemon) signedTipsLocked() map[string]string {
 }
 
 // historySeal judges what readHistory reads by the same rules as a sync: for each log's device, its
-// pinned key and recorded tip, and the commits from before that tip on each log.
+// pinned key, recorded tip and first sealed event this device took, and which commits of its log
+// come at or before that tip, or after that event.
 type historySeal struct {
-	on  bool
-	key map[string]string // device → pinned key
-	tip map[string]string // device → recorded tip
-	old map[string]bool   // commits at or before their log's recorded tip, by first parents
+	on    bool
+	key   map[string]string // device → pinned key
+	tip   map[string]string // device → recorded tip
+	signs map[string]string // device → first event it sealed that this device took (Signs)
+	old   map[string]bool   // device and commit → at or before the device's recorded tip, by first parents
+	after map[string]bool   // device and commit → after that sealed event
 }
 
 // historySealLocked is the historySeal for this daemon's pins and policy. Caller holds mu.
 func (d *Daemon) historySealLocked() *historySeal {
-	h := &historySeal{key: map[string]string{}, old: map[string]bool{}}
+	h := &historySeal{key: map[string]string{}, signs: maps.Clone(d.st.Signs), old: map[string]bool{}, after: map[string]bool{}}
 	for dev, pin := range d.st.Pins {
 		h.key[dev] = pin.Sign
 	}
@@ -230,18 +281,32 @@ func (d *Daemon) historySealLocked() *historySeal {
 	return h
 }
 
-// place lists, for each log tip whose device has a recorded tip, its newest limit commits by first
-// parents, and takes those from that tip on as from before; and where that tip isn't among them,
-// the log up to a cursor that is before it, as a sync that hasn't read past it yet leaves one.
-// Caller holds no lock.
+// place lists, for each log tip whose device has a recorded tip or a sealed event taken, its newest
+// limit commits by first parents. It takes those from the recorded tip on as from before, and where
+// that tip isn't among them, the log up to a cursor that is before it, as a sync that hasn't read
+// past it yet leaves one; and those newer than the sealed event as after it, all of them when it
+// isn't among them. Caller holds no lock.
 func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[string]string, limit int) error {
 	for tip, dev := range devOf {
-		if !h.on || h.tip[dev] == "" {
+		recorded := h.on && h.tip[dev] != ""
+		if !recorded && h.signs[dev] == "" {
 			continue
 		}
 		shas, err := repo.FirstParents(ctx, tip, limit)
 		if err != nil {
 			return err
+		}
+		if s := h.signs[dev]; s != "" {
+			j := slices.Index(shas, s)
+			if j < 0 {
+				j = len(shas)
+			}
+			for _, sha := range shas[:j] {
+				h.after[dev+"\x00"+sha] = true
+			}
+		}
+		if !recorded {
+			continue
 		}
 		i := slices.Index(shas, h.tip[dev])
 		if i < 0 {
@@ -253,7 +318,7 @@ func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[strin
 		}
 		if i >= 0 {
 			for _, sha := range shas[i:] {
-				h.old[sha] = true
+				h.old[dev+"\x00"+sha] = true
 			}
 		}
 	}
@@ -262,7 +327,8 @@ func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[strin
 
 // take says whether commit c, of dev's log, is the device's to show.
 func (h *historySeal) take(c bus.Commit, dev string) bool {
-	why, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[c.SHA])
+	k := dev + "\x00" + c.SHA
+	why, _, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[k], h.after[k])
 	return why == ""
 }
 

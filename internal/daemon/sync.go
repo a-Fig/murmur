@@ -1009,6 +1009,14 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 				return failed(err)
 			}
 		}
+		if ls.signs {
+			// Nor need its device have sealed anything yet when it was written.
+			before, err := onChain(ctx, d.repo, ls.sealed, to, 0)
+			if err != nil {
+				return failed(err)
+			}
+			ls.signs = !before
+		}
 		err := d.repo.LogListed(ctx, from, to, d.maxRecord, ls.place, func(commits []bus.Commit) error {
 			d.mu.Lock()
 			defer d.mu.Unlock()

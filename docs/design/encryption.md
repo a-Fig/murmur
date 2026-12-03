@@ -65,33 +65,50 @@ key replaced it.
     first time it signs a policy, so an existing mesh switches on when its owner updates. Turned
     off, it stays off.
   - *What readers take.* Turning it on records, in the same policy, each device's log tip as the
-    owner last fetched it (`signedTips`). While it is on, a reader takes an event from a device's log
-    only if the device sealed it there with the key the reader pinned for it, or it has no seal and
-    is that tip or before it on the tip's first-parent chain. A merge is refused, as Murmur never
+    owner last fetched it (`signedTips`): for itself and the devices whose keys it has pinned, at
+    most 1,000, the ones seen most recently. While it is on, a reader takes an event from a device's
+    log only if the device sealed it there with the key the reader pinned for it, or it has no seal
+    and is that tip or before it on the tip's first-parent chain. A merge is refused, as Murmur never
     writes one. A sync's read finds the tip in the listing it already makes; one that doesn't list
     it is wholly after it, or on a log rewritten since, and takes none unsealed. The page's history
     lists each log's first parents once per read (`Repo.FirstParents`). Turning it off and on again
     records the tips again. With it off, readers take what they did before this, but a seal that
     doesn't hold, or one with another key, is refused either way. Encrypted or not, an event is
     judged before it is opened. Refusals are logged at most once a minute for each log.
+  - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
+    device sealed on its log with the pinned key, it refuses an unsealed event after it there
+    (`state.json`'s `signs`, the first such event, so a restart keeps it). A version that seals
+    seals everything, so this costs a device on this version nothing, and it covers a reader that
+    hasn't read the policy that turns the setting on: one that was away, joins later, or is held on
+    an older copy of the team ref by someone who can push.
   - *Telling a refused sender.* A device on a version from before this (`teamAdmin` below 5) whose
     message is refused is told, by a message from `<device>/murmur` to the session that sent it:
     "Your message to X wasn't delivered: this repo needs Murmur vN or newer. Run `mur update`."
-    vN is `daemon.SignedVersion`, which the release sets. The online device on this version whose ID
-    sorts first among those that can read the message sends it: every device holding the team key
-    in Team and Off, and only the devices it is encrypted for in Private, whose recipients the box
-    lists. A device sends at most one notice an hour to each older device, and only for a message
-    under an hour old; in Private, where messages to different devices have different senders of
-    the notice, each of those can send one. The count is kept in memory. v0.5.6 delivers it as it delivers any message from another device, as a turn where it can
-    (checked against v0.5.6's own daemon, 2026-12-02); a message from `<device>/receipts`, Murmur's
-    other notices' sender, would reach the inbox but never start a turn. A device on this version
-    takes no notice. `mur who` and the page mark an older device while the setting is on.
-  - *Limits.* A repo whose owner never updates, or has left, isn't protected. An owner back on an
-    older version drops the setting when it signs a policy, and turns it on again, with new tips,
-    once it updates, even if it had turned it off. Unsealed events written before the setting went
-    on stay readable, whoever wrote them. A log rewound or rewritten after that loses its unsealed
-    history. A reader takes nothing sealed from a device whose key it hasn't pinned. A new device
-    with push access is a new device to everyone (#397).
+    vN is `daemon.SignedVersion`, which the release sets. Only a device whose presence is sealed
+    with its pinned key, or whose log the policy recorded, is told. The online device on this
+    version with a sealed presence whose ID sorts first among those that can read the message sends
+    it: every device holding the team key in Team and Off, and only the devices it is encrypted for
+    in Private, whose recipients the box lists. A device sends at most one notice an hour to each
+    older device, 20 an hour in all, and only for a message under an hour old; in Private, where
+    messages to different devices have different senders of the notice, each of those can send one.
+    The counts are kept in memory. v0.5.6 delivers it as it delivers any message from another
+    device, as a turn where it can (checked against v0.5.6's own daemon, 2026-12-02); a message from
+    `<device>/receipts`, Murmur's other notices' sender, would reach the inbox but never start a
+    turn. A device on this version takes no notice. `mur who` and the page mark an older device
+    while the setting is on.
+  - *Limits.* A repo whose owner never updates, or has left, isn't protected. A reader that has
+    never taken an event a device sealed, and hasn't read the policy that turns the setting on (it
+    was away, or the team ref it reads is held back), reads that device's log unchecked. A reader
+    reading the team history again from its root (after an upgrade, or a lost `state.json`) judges
+    logs by the policy as far as it has read, if that read is cut short. An owner back on an older
+    version drops the setting when it signs a policy, and turns it on again, with new tips, once it
+    updates, even if it had turned it off. Unsealed events written before the setting went on stay
+    readable, whoever wrote them. A log rewound or rewritten after that loses its unsealed history. A
+    device that goes back to an older version after sealing isn't heard by readers that took its
+    sealed events, whatever the setting. A reader shows a device's sealed events only once it has
+    its key, which it pins from the device's presence; a device that joins while another is away,
+    its presence gone, shows that device's messages once it is back. A new device with push access is
+    a new device to everyone (#397).
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).

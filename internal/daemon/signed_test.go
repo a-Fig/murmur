@@ -288,11 +288,14 @@ func TestRequireSignedOffAndOnAgain(t *testing.T) {
 	}
 	setSigned(t, a, r, false)
 	in := &inbox{d: r, sess: "rrrrrr"}
-	onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "while off"))
+	const old = "device-0a0a0a0a" // on a version that writes no seals
+	defer showNames(t, remote, old, nil, false)()
+	eventually(t, "r sees the older device", func() bool { return r.fresh(old) && a.fresh(old) })
+	onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "while off"))
 	eventually(t, "r takes it", func() bool { return in.has("while off") })
 	eventually(t, "a has read it", func() bool { return pageShows(a, "while off") })
 	setSigned(t, a, r, true)
-	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
+	fake := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "fake"))
 	send(t, a, "aaaaaa", rAddr, "after")
 	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
 	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
@@ -321,7 +324,10 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	eventually(t, "r sees w", func() bool { return r.fresh(w.self()) })
 	w.stop() // away until the setting is on
 	in := &inbox{d: r, sess: "rrrrrr"}
-	before := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "before"))
+	const old = "device-0a0a0a0a" // on a version that writes no seals
+	defer showNames(t, remote, old, nil, false)()
+	eventually(t, "r sees the older device", func() bool { return r.fresh(old) && a.fresh(old) })
+	before := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "before"))
 	eventually(t, "r takes it", func() bool { return in.has("before") })
 	if r.page().state().RequireSigned {
 		t.Fatal("an older owner's mesh requires signed messages")
@@ -332,10 +338,10 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	a.session("aaaaaa", "")
 	eventually(t, "r reads the setting, on", func() bool { return r.page().state().RequireSigned })
 	ps := policies(t, remote)
-	if tip := ps[len(ps)-1].SignedTips[a.self()]; tip == "" || !slices.Contains(strings.Fields(gitOK(remote, "rev-list", "--first-parent", tip)), before) {
-		t.Fatalf("the policy records %+v, want a's log at or after %s", ps[len(ps)-1], before)
+	if tip := ps[len(ps)-1].SignedTips[old]; tip == "" || !slices.Contains(strings.Fields(gitOK(remote, "rev-list", "--first-parent", tip)), before) {
+		t.Fatalf("the policy records %+v, want the older device's log at or after %s", ps[len(ps)-1], before)
 	}
-	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
+	fake := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "fake"))
 	send(t, a, "aaaaaa", rAddr, "after")
 	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
 	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
@@ -451,6 +457,14 @@ func TestARefusedSenderIsTold(t *testing.T) {
 				if resp := a.do(proto.Request{Op: proto.OpTransferOwner, To: old}); !strings.Contains(resp.Error, "update Murmur on") {
 					t.Fatalf("handing ownership to an older device: %+v", resp)
 				}
+				// A device whose presence anyone could have written, unsealed, gets no notice.
+				const made = "device-0f0f0f0f"
+				pres, _ := bus.Encode(bus.Presence{V: bus.Version, Device: made, Host: "made", At: time.Now().UTC(),
+					Sessions: []bus.SessionInfo{{ID: "s0", Agent: "test", Started: time.Now().UTC()}}}, bus.PresenceSubject)
+				commitOn(t, remote, brand.PresencePrefix+made, pres)
+				eventually(t, "r reads the made-up device", func() bool { return r.fresh(made) })
+				onLog(t, remote, made, unsealedFrom(t, made, "s0", rAddr, "from a made-up device"))
+				holds(t, "no notice for a device with an unsealed presence", 2*time.Second, func() bool { return len(notices()) == 1 })
 				// A notice, sealed by a on its log, for r's session.
 				ref := brand.MeshPrefix + a.self()
 				tip := gitOK(remote, "rev-parse", ref)
@@ -468,4 +482,49 @@ func TestARefusedSenderIsTold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Whatever the policy says, once a reader has taken an event a device sealed on its log, it refuses
+// an unsealed one after it there, after a restart too: here with the setting off, as a reader that
+// never read it on sees it.
+func TestASealedLogStaysSealedWithoutThePolicy(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	a, r := newDevice(t, remote), newDevice(t, remote)
+	a.session("aaaaaa", "")
+	rAddr, _ := r.session("rrrrrr", "")
+	eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
+	if r.page().state().RequireSigned {
+		t.Fatal("the test mesh requires signed messages")
+	}
+	in := &inbox{d: r, sess: "rrrrrr"}
+	send(t, a, "aaaaaa", rAddr, "sealed")
+	eventually(t, "r reads it", func() bool { return in.has("sealed") })
+	r.stop()
+	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
+	r.start()
+	r.session("rrrrrr", "")
+	send(t, a, "aaaaaa", rAddr, "after")
+	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
+	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
+	if in.has("fake") || pageShows(r, "fake") {
+		t.Fatal("r took the fake")
+	}
+}
+
+// A device that joins while another is away has no key for it, and can't show what it signed; once
+// that device is back and its key pinned, the page shows its messages, without a restart.
+func TestAPageShowsADeviceOnceItsKeyIsPinned(t *testing.T) {
+	t.Parallel()
+	remote, a, r, _ := signedRig(t, bus.EncryptionTeam)
+	aAddr := a.self() + "/aaaaaa"
+	send(t, r, "rrrrrr", aAddr, "from r")
+	eventually(t, "a reads it", func() bool { return (&inbox{d: a, sess: "aaaaaa"}).has("from r") })
+	r.stop()
+	n := newDevice(t, remote)
+	n.session("nnnnnn", "")
+	eventually(t, "n's page shows a's first", func() bool { return pageShows(n, "first") })
+	r.start()
+	r.session("rrrrrr", "")
+	eventually(t, "n's page shows r's, once r is back", func() bool { return pageShows(n, "from r") })
 }

@@ -669,6 +669,8 @@ type Daemon struct {
 	teamReopen    bool          // restore lost keys from verified history on the next team read
 	unknownAt     map[string]unknownKey
 	signNoticed   map[string]time.Time // when each device's senders were last told their message was refused (signed.go); under mu
+	signNoticeAt  time.Time            // when this hour of notices began, and how many were sent in it (signNoticeCap); under mu
+	signNoticeN   int
 
 	polls atomic.Int64 // the remote listings tried, so a test can see the rate
 
@@ -1153,6 +1155,9 @@ type state struct {
 	// Pins is each device's keys as this device first pinned them (keys.go), this device's own
 	// included, by device ID. A pin is never undone.
 	Pins map[string]*keyPin `json:"pins,omitempty"`
+	// Signs is, for each device, the first event on its log sealed with its pinned key that this
+	// device took: after it, an unsealed event there is refused whatever the policy says (signed.go).
+	Signs map[string]string `json:"signs,omitempty"`
 	// PresenceAt is the time this device's last presence was signed with, which the next one's must
 	// pass (see nextPresenceAtLocked).
 	PresenceAt time.Time `json:"presenceAt,omitzero"`
