@@ -344,48 +344,53 @@ func (d *Daemon) signedLocked() bool {
 	return o != nil && o.Policy.Signed()
 }
 
-// signsLook is how far back learnSigns looks along a log.
-const signsLook = 50
+// signsPage is how many commits learnSigns reads at a time.
+const signsPage = 50
 
 // learnSigns finds, for a device whose key this device has pinned but none of whose sealed events
-// it has taken (Signs), the newest of the last signsLook commits of its log up to tip that the
-// device sealed with that key, and keeps it as Signs: a log passed over unread (a first sync, a
-// rewrite) or read before the key was pinned, as after a lost state.json, then gets the same rule as
-// one read. It looks once for each device and key while this daemon runs, and never on an idle
-// sync. Caller holds no lock.
+// it has taken (Signs), a commit of its log up to tip that the device sealed with that key, and keeps
+// it as Signs: a log passed over unread (a first sync, a rewrite) or read before the key was pinned,
+// as after a lost state.json, then gets the same rule as one read. It reads the log newest first, a
+// page at a time, and keeps the oldest sealed commit of the first page that has one: for a device
+// on this version, that is its latest page, however many commits anyone else put on the log, and
+// for one on an older version, the whole log, once. It looks once for each device and key while
+// this daemon runs, again after a look that failed, and never on an idle sync. Caller holds no lock.
 func (d *Daemon) learnSigns(ctx context.Context, dev, tip string) {
 	d.mu.Lock()
 	pin := d.st.Pins[dev]
 	look := pin != nil && tip != "" && d.st.Signs[dev] == "" && d.signsLooked[dev] != pin.Sign
-	if look {
-		if d.signsLooked == nil {
-			d.signsLooked = map[string]string{} // a test's daemon, made without New
-		}
-		d.signsLooked[dev] = pin.Sign
-	}
 	d.mu.Unlock()
 	if !look {
 		return
 	}
-	shas, err := d.repo.FirstParents(ctx, tip, signsLook+1)
-	if err != nil || len(shas) == 0 {
-		return
-	}
-	from, ref, found := "", brand.MeshPrefix+dev, ""
-	if len(shas) > signsLook {
-		from = shas[signsLook]
-	}
-	err = d.repo.Log(ctx, from, tip, d.maxRecord, func(commits []bus.Commit) error {
-		for _, c := range commits {
-			if state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent); state == bus.Sealed && seal.By == dev && seal.Key == pin.Sign && !c.Merge {
-				found = c.SHA // oldest first, so the last found is the newest
-			}
+	ref, found := brand.MeshPrefix+dev, ""
+	shas, err := d.repo.FirstParents(ctx, tip, 0)
+	for end := 0; end < len(shas) && found == "" && err == nil; end += signsPage {
+		from := ""
+		if end+signsPage < len(shas) {
+			from = shas[end+signsPage]
 		}
-		return nil
-	})
+		err = d.repo.Log(ctx, from, shas[end], d.maxRecord, func(commits []bus.Commit) error {
+			for _, c := range commits { // oldest first
+				if state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent); found == "" && state == bus.Sealed &&
+					seal.By == dev && seal.Key == pin.Sign && !c.Merge {
+					found = c.SHA
+				}
+			}
+			return nil
+		})
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err != nil || found == "" || d.st.Signs[dev] != "" {
+	if err != nil {
+		d.log.Printf("looking along %s for its sealed events: %v", ref, err) // again when it next moves
+		return
+	}
+	if d.signsLooked == nil {
+		d.signsLooked = map[string]string{} // a test's daemon, made without New
+	}
+	d.signsLooked[dev] = pin.Sign
+	if found == "" || d.st.Signs[dev] != "" {
 		return
 	}
 	if d.st.Signs == nil {

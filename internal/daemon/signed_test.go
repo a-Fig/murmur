@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -531,25 +532,46 @@ func TestAPageShowsADeviceOnceItsKeyIsPinned(t *testing.T) {
 
 // A device that joins later passes over the logs' history unread, and still learns which of them seal:
 // with the setting off, as one held to an older copy of the team ref reads it, an unsealed event on a
-// sealing device's log is refused.
+// sealing device's log is refused, however many commits anyone put on the log after its last sealed one.
 func TestANewcomerLearnsWhichLogsSeal(t *testing.T) {
 	t.Parallel()
-	remote := newRemote(t)
-	a := newDevice(t, remote)
-	a.session("aaaaaa", "")
-	send(t, a, "aaaaaa", "*", "sealed")
-	n := newDevice(t, remote)
-	eventually(t, "n has read the logs, with no session to keep anything for", func() bool { return n.fresh(a.self()) })
-	time.Sleep(time.Second)
-	nAddr, _ := n.session("nnnnnn", "")
-	eventually(t, "a sees n", func() bool { return a.seesSession(nAddr) && n.fresh(a.self()) })
-	time.Sleep(time.Second) // a sync or two past the first
-	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", nAddr, "fake"))
-	send(t, a, "aaaaaa", nAddr, "after")
-	in := &inbox{d: n, sess: "nnnnnn"}
-	eventually(t, "n reads what a sent after", func() bool { return in.has("after") })
-	eventually(t, "n refuses the fake", func() bool { return refusedOn(n, fake) })
-	if in.has("fake") || pageShows(n, "fake") {
-		t.Fatal("n took the fake")
+	for _, pad := range []int{0, 120} {
+		t.Run(fmt.Sprintf("%d commits after", pad), func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a, b := newDevice(t, remote), newDevice(t, remote)
+			a.session("aaaaaa", "")
+			bAddr, _ := b.session("bbbbbb", "")
+			eventually(t, "a sees b", func() bool { return a.seesSession(bAddr) })
+			send(t, a, "aaaaaa", bAddr, "sealed")
+			eventually(t, "b reads it", func() bool { return (&inbox{d: b, sess: "bbbbbb"}).has("sealed") })
+			aID := a.self()
+			a.stop() // nothing sealed goes on a's log after the commits below
+			if pad > 0 {
+				ref := brand.MeshPrefix + aID
+				tree := strings.TrimSpace(gitIn(t, remote, "", "hash-object", "-w", "-t", "tree", "--stdin"))
+				tip := gitOK(remote, "rev-parse", ref)
+				for i := range pad {
+					tip = strings.TrimSpace(gitIn(t, remote, fmt.Sprintf("note %d\n", i), "-c", "user.name=t", "-c", "user.email=t@example.com",
+						"commit-tree", tree, "-p", tip, "-F", "-"))
+				}
+				git(t, remote, "update-ref", ref, tip)
+			}
+			n := newDevice(t, remote)
+			eventually(t, "n has read the logs, with no session to keep anything for", func() bool { return n.fresh(b.self()) })
+			time.Sleep(time.Second)
+			nAddr, _ := n.session("nnnnnn", "")
+			time.Sleep(time.Second) // a sync or two past the first
+			fake := onLog(t, remote, aID, unsealedFrom(t, aID, "aaaaaa", nAddr, "fake"))
+			in := &inbox{d: n, sess: "nnnnnn"}
+			eventually(t, "n refuses the fake", func() bool { return refusedOn(n, fake) })
+			log := n.tail.String()
+			if why, _, _ := strings.Cut(log[strings.Index(log, "ignoring "+fake[:12]):], "\n"); !strings.Contains(why, "seals its events") {
+				t.Fatalf("n refused the fake for another reason: %s", why)
+			}
+			if in.has("fake") || pageShows(n, "fake") {
+				t.Fatal("n took the fake")
+			}
+		})
 	}
 }
