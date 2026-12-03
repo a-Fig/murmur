@@ -190,9 +190,11 @@ func TestPersonsGroupHistorySurvivesRestartAndBusyTraffic(t *testing.T) {
 		return ok1 && ok2
 	})
 
-	// Upgrade path: an older daemon only logged ada's own posts to person-messages.jsonl, not bob's
-	// reply. Keep only ada's own lines in person-messages.jsonl, restart, and verify readHistory
-	// still recovers bob's reply from the fetched bus logs past PageMessages.
+	// Upgrade path: an older daemon only logged ada's own posts to person-messages.jsonl, with no
+	// group-messages.jsonl. Delete group-messages.jsonl, keep only ada's own lines in
+	// person-messages.jsonl, restart, and verify readHistory recovers bob's reply from the fetched
+	// bus logs AND persists it to group-messages.jsonl so it survives a second restart even after
+	// unrelated commits age it completely past historyDepth*PageMessages.
 	self := a.self()
 	a.stop()
 	path := filepath.Join(a.gitDir, brand.StateDir, "person-messages.jsonl")
@@ -213,6 +215,18 @@ func TestPersonsGroupHistorySurvivesRestartAndBusyTraffic(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(kept, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	_ = os.Remove(filepath.Join(a.gitDir, brand.StateDir, "group-messages.jsonl"))
+	// Also strip "groups" from state.json to simulate upgrading from a daemon before state.Groups existed.
+	statePath := filepath.Join(a.gitDir, brand.StateDir, "state.json")
+	if stRaw, err := os.ReadFile(statePath); err == nil {
+		var stMap map[string]any
+		if json.Unmarshal(stRaw, &stMap) == nil {
+			delete(stMap, "groups")
+			if out, err := json.Marshal(stMap); err == nil {
+				_ = os.WriteFile(statePath, out, 0o600)
+			}
+		}
+	}
 	a.start()
 	pa = a.page()
 	eventually(t, "readHistory recovers bob's reply past PageMessages", func() bool {
@@ -220,4 +234,24 @@ func TestPersonsGroupHistorySurvivesRestartAndBusyTraffic(t *testing.T) {
 		_, ok2 := pa.messageWith("bob replies in wolf-pack")
 		return ok1 && ok2
 	})
+
+	// Push more than historyDepth*PageMessages (8*4 = 32) unrelated messages so bob's reply is
+	// completely outside readHistory's commit scan, then restart a second time.
+	for i := range 36 {
+		b.send("bbbbbb", "*", fmt.Sprintf("later chatter %d", i), "")
+	}
+	eventually(t, "later chatter reached a's page", func() bool {
+		_, ok := pa.messageWith("later chatter 35")
+		return ok
+	})
+	a.restart()
+	pa = a.page()
+	eventually(t, "persisted group reply survives second restart past readHistory window", func() bool {
+		_, ok1 := pa.messageWith("ada starts wolf-pack")
+		_, ok2 := pa.messageWith("bob replies in wolf-pack")
+		return ok1 && ok2
+	})
+	if got := pa.state().Account.Groups; !reflect.DeepEqual(got, []string{"group:wolf-pack"}) {
+		t.Errorf("account.Groups = %q, want [group:wolf-pack]", got)
+	}
 }

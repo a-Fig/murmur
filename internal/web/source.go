@@ -170,6 +170,9 @@ type Account struct {
 	// Left is the group chats they have left (#1267): their posts there no longer make the chat
 	// theirs or them a member, until they write in it again.
 	Left []string `json:"left,omitempty"`
+	// Groups is the group chats they have posted in (#1266), least recently posted first: kept
+	// apart from the message log so a group stays theirs even after their own post ages out.
+	Groups []string `json:"groups,omitempty"`
 	// Offers are names and device nicknames this person chose in other joined clones on this
 	// machine (#1277), most recently active first. Empty once they pick a name here.
 	Offers []AccountOffer `json:"offers,omitempty"`

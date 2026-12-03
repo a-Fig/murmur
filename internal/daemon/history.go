@@ -154,7 +154,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	keys := d.keyringLocked()
 	want := d.opt.PageMessages
 	hasPerson := d.st.Person != ""
-	groups := maps.Clone(d.personGroups)
+	groups := d.personGroupSetLocked()
 	d.mu.Unlock()
 	sort.Strings(tips)
 
@@ -162,10 +162,13 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	var msgs []bus.Event
 	var acts []web.Activity
 	var olderGroups map[string][]bus.Event
-	others, own := 0, 0 // a person's own messages (including groups they posted in) are counted apart
+	others, direct, groupOwn := 0, 0, 0
+	needMore := func() bool {
+		return others < want || ((hasPerson || len(groups) > 0) && (direct < maxPersonLog || groupOwn < maxGroupLog))
+	}
 	missing, err := d.repo.Recent(ctx, tips, historyDepth*want, d.maxRecord, func(commits []bus.Commit) bool {
 		for _, c := range commits {
-			if others >= want && ((!hasPerson && len(groups) == 0) || own >= maxPersonLog) {
+			if !needMore() {
 				break // newest first: the rest are older than the page keeps
 			}
 			e, ok := historyEvent(c, devOf[c.Tip], keys)
@@ -180,28 +183,37 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 					}
 					groups[e.To] = true
 					for _, prev := range olderGroups[e.To] {
-						if own >= maxPersonLog {
+						if groupOwn >= maxGroupLog {
 							break
 						}
 						msgs = append(msgs, prev)
-						own++
+						groupOwn++
 					}
 					delete(olderGroups, e.To)
 				}
-				isOwn := e.From == person || e.To == person || (bus.IsGroup(e.To) && groups[e.To])
+				isDirect := e.From == person || e.To == person
+				isGroup := !isDirect && bus.IsGroup(e.To) && groups[e.To]
 				if others < want {
 					msgs = append(msgs, e)
-					if isOwn {
-						own++
-					} else {
+					switch {
+					case isDirect:
+						direct++
+					case isGroup:
+						groupOwn++
+					default:
 						others++
 					}
-				} else if isOwn {
-					if own < maxPersonLog {
+				} else if isDirect {
+					if direct < maxPersonLog {
 						msgs = append(msgs, e)
-						own++
+						direct++
 					}
-				} else if hasPerson && bus.IsGroup(e.To) && len(olderGroups[e.To]) < maxPersonLog {
+				} else if isGroup {
+					if groupOwn < maxGroupLog {
+						msgs = append(msgs, e)
+						groupOwn++
+					}
+				} else if hasPerson && bus.IsGroup(e.To) && len(olderGroups[e.To]) < maxGroupLog {
 					if olderGroups == nil {
 						olderGroups = map[string][]bus.Event{}
 					}
@@ -215,7 +227,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 				}
 			}
 		}
-		return others < want || ((hasPerson || len(groups) > 0) && own < maxPersonLog)
+		return needMore()
 	})
 	if err != nil {
 		return err
@@ -236,7 +248,19 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 			d.historyOwed[ref] = true
 		}
 	}
+	wasKeys := maps.Clone(d.msgKeys)
+	wasGroups := slices.Clone(d.st.Groups)
 	d.mergeMessagesLocked(msgs)
+	// Persist any group replies recovered from the bus that weren't on disk yet, so they survive
+	// later restarts even after unrelated commits age them past historyDepth*want (#1266).
+	for _, m := range d.msgs {
+		if !wasKeys[msgKey(m.e)] && d.groupPersonMsgLocked(m.e) {
+			d.logGroupLocked(m.e)
+		}
+	}
+	if !slices.Equal(d.st.Groups, wasGroups) {
+		d.saveLocked()
+	}
 	d.mergeActsLocked(acts)
 	return nil
 }
@@ -285,10 +309,12 @@ func (d *Daemon) mergeMessagesLocked(events []bus.Event) {
 		return
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].At.Before(all[j].At) })
-	was, wasIDs, wasKeys, wasOwn, wasSeq, wasGroups := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq, maps.Clone(d.personGroups)
-	d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs = nil, map[string]bool{}, map[string]bool{}, 0
+	was, wasIDs, wasKeys, wasOwn, wasGroupMsgs, wasSeq, wasGroups := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs, d.msgSeq, slices.Clone(d.st.Groups)
+	d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs = nil, map[string]bool{}, map[string]bool{}, 0, 0
 	for _, e := range all {
-		d.notePersonGroupLocked(e)
+		if e.From == d.personAddr() && bus.IsGroup(e.To) && !slices.Contains(d.st.Groups, e.To) && len(d.st.Groups) < maxPersonGroups {
+			d.notePersonGroupLocked(e)
+		}
 	}
 	for _, e := range all {
 		d.keepMessageLocked(e)
@@ -296,7 +322,7 @@ func (d *Daemon) mergeMessagesLocked(events []bus.Event) {
 	// Everything read back was older than what the page keeps: as it was, numbers and all, so no
 	// page is given again what it has.
 	if len(d.msgs) == len(was) && !slices.ContainsFunc(d.msgs, func(m pageMsg) bool { return !wasKeys[msgKey(m.e)] }) {
-		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq, d.personGroups = was, wasIDs, wasKeys, wasOwn, wasSeq, wasGroups
+		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs, d.msgSeq, d.st.Groups = was, wasIDs, wasKeys, wasOwn, wasGroupMsgs, wasSeq, wasGroups
 	}
 }
 

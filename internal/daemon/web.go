@@ -369,34 +369,44 @@ func (d *Daemon) pageIDOfLocked(e bus.Event) string {
 
 // recordMessageLocked keeps a message for the page. Every message this daemon reads goes in,
 // whoever it is for: every record is encrypted for the whole team, which could read them all
-// before encryption too. One to or from this device's person, or in a group chat they have posted
-// in, goes on disk too (#1266). Caller holds mu.
+// before encryption too. One directly to or from this device's person goes in person-messages.jsonl,
+// and another sender's message in a group chat they have posted in goes in group-messages.jsonl
+// (#1266). Caller holds mu.
 func (d *Daemon) recordMessageLocked(e bus.Event) {
 	if d.msgKeys[msgKey(e)] {
 		return
 	}
-	promoted := d.notePersonGroupLocked(e)
+	promoted, groupsChanged := d.notePersonGroupLocked(e)
 	d.keepMessageLocked(e)
 	for _, prev := range promoted {
-		d.logPersonLocked(prev)
+		d.logGroupLocked(prev)
 	}
-	if d.ownPersonMsgLocked(e) {
+	switch d.msgBucketLocked(e) {
+	case bucketDirect:
 		d.logPersonLocked(e)
+	case bucketGroup:
+		d.logGroupLocked(e)
+	}
+	if groupsChanged {
+		d.saveLocked()
 	}
 }
 
-// keepMessageLocked adds e to the page's messages, dropping the oldest once there are PageMessages.
-// A person's own messages (including every sender's in groups they have posted in) are counted
-// apart, up to maxPersonLog, so a busy repo doesn't push a person's conversations out from under
-// them. Caller holds mu.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// keepMessageLocked adds e to the page's messages, dropping the oldest once its bucket is full:
+// direct person messages up to maxPersonLog, other senders' messages in groups the person has
+// posted in up to maxGroupLog, and everything else up to PageMessages (#1266). Caller holds mu.
 func (d *Daemon) keepMessageLocked(e bus.Event) {
 	d.notePersonGroupLocked(e)
-	own := d.ownPersonMsgLocked(e)
-	if own {
-		d.ownMsgs++
-	}
-	drop := func(mine bool) bool {
-		i := slices.IndexFunc(d.msgs, func(m pageMsg) bool { return d.ownPersonMsgLocked(m.e) == mine })
+	b := d.msgBucketLocked(e)
+	drop := func(want msgBucket) bool {
+		i := slices.IndexFunc(d.msgs, func(m pageMsg) bool { return d.msgBucketLocked(m.e) == want })
 		if i < 0 {
 			return false
 		}
@@ -413,19 +423,29 @@ func (d *Daemon) keepMessageLocked(e bus.Event) {
 			}
 		}
 		d.msgs = slices.Delete(d.msgs, i, i+1)
-		if mine {
+		switch want {
+		case bucketDirect:
 			d.ownMsgs--
+		case bucketGroup:
+			d.groupMsgs--
 		}
 		return true
 	}
-	for d.ownMsgs > maxPersonLog && drop(true) {
+	for d.ownMsgs+boolInt(b == bucketDirect) > maxPersonLog && drop(bucketDirect) {
 	}
-	if !own && len(d.msgs)-d.ownMsgs >= d.opt.PageMessages {
-		drop(false)
+	for d.groupMsgs+boolInt(b == bucketGroup) > maxGroupLog && drop(bucketGroup) {
+	}
+	for (len(d.msgs)-d.ownMsgs-d.groupMsgs)+boolInt(b == bucketOther) > d.opt.PageMessages && drop(bucketOther) {
 	}
 	d.msgSeq++
 	id := d.pageIDLocked(e)
 	d.msgs = append(d.msgs, pageMsg{d.msgSeq, e, id})
+	switch b {
+	case bucketDirect:
+		d.ownMsgs++
+	case bucketGroup:
+		d.groupMsgs++
+	}
 	if d.msgKeys == nil {
 		d.msgKeys = map[string]bool{}
 	}

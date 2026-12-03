@@ -4,7 +4,7 @@
 
 import { when } from "./dom.js";
 import {
-  NAME, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, viewOf, NARROW, ui, devices,
+  NAME, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, MAX_GROUP_MESSAGES, viewOf, NARROW, ui, devices,
   named, learn, fromName, personNames, me, myName, personOnline, unreadCount,
 } from "./state.js";
 import { loadPreferences } from "./preferences.js";
@@ -200,25 +200,33 @@ async function fetchMessages(era) {
   }
 }
 
-// Drops the oldest of what is over each limit, so agents talking among themselves can't push out a
-// person's conversations (including other senders' messages in groups they posted in, #1266) or the
-// unread messages in them. It needs the account, so it runs once the state has come.
+// Drops the oldest of what is over each limit, with direct messages, other senders' messages in
+// the person's groups, and everything else each holding their own budget (#1266) so a busy group
+// cannot push out DMs or unread messages. It needs the account, so it runs once the state has come.
 function trimMessages() {
   const addr = me()?.addr;
-  const groups = new Set();
+  const groups = new Set(addr ? me()?.groups || [] : []);
   if (addr) {
     for (const m of ui.messages) if (m.fromAddr === addr && m.toKind === "group") groups.add(m.to);
   }
-  const own = (m) => !!addr && (m.fromAddr === addr || m.toAddr === addr || (m.toKind === "group" && groups.has(m.to)));
-  const ownCount = ui.messages.filter(own).length;
-  let overOwn = ownCount - MAX_OWN_MESSAGES;
-  let overRest = ui.messages.length - ownCount - MAX_MESSAGES;
-  if (overOwn <= 0 && overRest <= 0) return;
+  const bucket = (m) => {
+    if (!addr) return "rest";
+    if (m.fromAddr === addr || m.toAddr === addr) return "own";
+    if (m.toKind === "group" && groups.has(m.to)) return "group";
+    return "rest";
+  };
+  const counts = { own: 0, group: 0, rest: 0 };
+  for (const m of ui.messages) counts[bucket(m)]++;
+  const over = {
+    own: counts.own - MAX_OWN_MESSAGES,
+    group: counts.group - MAX_GROUP_MESSAGES,
+    rest: counts.rest - MAX_MESSAGES,
+  };
+  if (over.own <= 0 && over.group <= 0 && over.rest <= 0) return;
   ui.messages = ui.messages.filter((m) => {
-    const mine = own(m);
-    if ((mine ? overOwn : overRest) <= 0) return true;
-    if (mine) overOwn--;
-    else overRest--;
+    const b = bucket(m);
+    if (over[b] <= 0) return true;
+    over[b]--;
     ui.ids.delete(m.id);
     return false;
   });

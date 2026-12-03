@@ -44,6 +44,7 @@ function groupMembers(c) {
       rows.push({ name: s.name, d, s, posted: posted.get(s.name) || 0 });
     }
   }
+  if (c.kind === "group" && myName() && (me()?.groups || []).includes(c.title) && !posted.has(myName())) posted.set(myName(), 0);
   if (c.kind === "group" && hasLeft(c.title)) posted.delete(myName());
   for (const [name, n] of posted) {
     if (rows.some((r) => r.name === name)) continue;
@@ -682,8 +683,8 @@ function placeProfile() {
 // is in a group only by posting in it, as the page's members list has it.
 function sharedGroups(s) {
   if (!me() || !s) return [];
-  const mine = new Set();
-  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === myName()) mine.add(m.to);
+  const mine = new Set((me().groups || []).filter((g) => !hasLeft(g)));
+  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === myName() && !hasLeft(m.to)) mine.add(m.to);
   return tagsOf(s).names.filter((n) => isGroupTag(n) && mine.has(n));
 }
 
