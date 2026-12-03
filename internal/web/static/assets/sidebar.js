@@ -379,7 +379,7 @@ function updateInfo() {
   if (v.auto) return { kind: "auto", text: "Updating to " + v.latest, title: NAME + " installs it on its own." };
   // One this daemon can't install (#1217) is installed by hand, as Settings says.
   const how = v.install || v.stuck ? " Settings says how to install it." : " Settings can install it.";
-  return { kind: "manual", text: v.latest + " is out", title: (v.off ? "Updates are off here." : "The last update failed here.") + how, act: () => goSettings("all") };
+  return { kind: "manual", text: v.latest + " is out", title: (v.off ? "Updates are off here." : "The last update failed here.") + how, act: () => goSettings("device") };
 }
 
 function updateIcon(info) {
