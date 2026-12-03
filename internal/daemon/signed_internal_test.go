@@ -154,8 +154,9 @@ func TestALookGoesOnFromWhereItGotAndHoldsUnsealedEvents(t *testing.T) {
 }
 
 // A log passed over while its device's presence, sealed with the pinned key, says it is on this
-// version is taken to seal from the tip passed over to, with no look along it; a presence from an
-// older version, or one read before the key was pinned, gets a look.
+// version is taken to seal from the tip passed over to, with no look along it, even after an earlier
+// look found nothing sealed; a presence from an older version, or one read before the key was
+// pinned, gets a look.
 func TestAPresenceThatSealsSparesTheLook(t *testing.T) {
 	const dev, tip = "device-0a0a0a0a", "1111111111111111111111111111111111111111"
 	for _, c := range []struct {
@@ -163,15 +164,20 @@ func TestAPresenceThatSealsSparesTheLook(t *testing.T) {
 		sealed        bool
 		level         int
 		passed, looks bool
+		looked        bool // a look along the log is done already, and found nothing sealed
 	}{
-		{"this version", true, teamAdminLevel, true, false},
-		{"an older version", true, 0, true, true},
-		{"unsealed", false, teamAdminLevel, true, true},
-		{"read before the key", true, teamAdminLevel, false, true},
+		{"this version", true, teamAdminLevel, true, false, false},
+		{"an older version", true, 0, true, true, false},
+		{"unsealed", false, teamAdminLevel, true, true, false},
+		{"read before the key", true, teamAdminLevel, false, true, false},
+		{"looked along before", true, teamAdminLevel, true, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := &Daemon{dir: t.TempDir(), log: log.New(io.Discard, "", 0), st: state{Pins: map[string]*keyPin{dev: {Sign: "key"}}},
 				peers: map[string]*peer{dev: {sealed: c.sealed, pres: bus.Presence{TeamAdmin: c.level}}}}
+			if c.looked {
+				d.st.SignsLook = map[string]*signsLook{dev: {Key: "key"}}
+			}
 			d.learnSignsLocked(dev, tip, c.passed)
 			if looks := d.lookingLocked(dev); looks != c.looks || !looks && d.st.Signs[dev] != tip {
 				t.Fatalf("looks %v, signs %q; want looks %v", looks, d.st.Signs[dev], c.looks)

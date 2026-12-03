@@ -127,10 +127,12 @@ key replaced it.
     ones that use up a sender's 20 notices an hour, so that real older devices go untold. A look
     along a log costs a git call for each 500 commits, once for each reader that passes the log
     over or lost its `state.json`: anyone who can push can make up a device whose sealed presence
-    says it is on an older version and give it a log of a million commits with no seal, and each
-    such reader then spends a minute or so of git on it in the background (400,000 took under half
-    a minute on a Linux box, 2026-12-03; Windows starts git more slowly). Only that log's unsealed
-    events wait meanwhile.
+    says it is on an older version and give it a log of a million commits with no seal, or put them
+    on a real older device's log, whose look is as long, and each such reader then spends a minute
+    or so of git on it in the background (400,000 took under half a minute on a Linux box,
+    2026-12-03; Windows starts git more slowly). Only that log's unsealed events wait meanwhile. A
+    device that joins shows on its page, and in `lookup`, any unsealed events at or before the tip
+    it passed over, while the setting is off. They aren't delivered to agents.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).

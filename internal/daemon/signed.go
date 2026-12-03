@@ -386,9 +386,6 @@ func (d *Daemon) learnSignsLocked(dev, tip string, passed bool) {
 	if pin == nil || tip == "" || d.st.Signs[dev] != "" {
 		return
 	}
-	if l := d.st.SignsLook[dev]; l != nil && l.Key == pin.Sign {
-		return // looked, or looking
-	}
 	if p := d.peers[dev]; passed && p != nil && p.sealed && !older(p) {
 		if d.st.Signs == nil {
 			d.st.Signs = map[string]string{}
@@ -396,6 +393,9 @@ func (d *Daemon) learnSignsLocked(dev, tip string, passed bool) {
 		d.st.Signs[dev] = tip
 		d.saveLocked()
 		return
+	}
+	if l := d.st.SignsLook[dev]; l != nil && l.Key == pin.Sign {
+		return // looked, or looking
 	}
 	if d.st.SignsLook == nil {
 		d.st.SignsLook = map[string]*signsLook{}
