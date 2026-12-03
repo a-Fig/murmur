@@ -5047,8 +5047,8 @@ a.g-pr:hover {
   outline-offset: 3px;
 }
 
-/* A session's face (#579): a ghost, and maybe an accessory, over its device's color. Nothing clips
- * it: a hat or a speech bubble may reach past the round tile. */
+/* A session's face (#579, #1447): a ghost over its device's color, drawn to fit inside the round
+ * tile, hat and all (ghostart.js). */
 .avatar.avatar-ghost > img {
   position: absolute;
   inset: 0;
