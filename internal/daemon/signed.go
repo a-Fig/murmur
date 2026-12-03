@@ -50,11 +50,14 @@ type logSeal struct {
 	signs  bool   // this device has taken an event the device sealed on its log, before this one (Signs)
 	sealed string // the first such event, as kept in Signs
 	next   int    // the index of the next commit judged
+	// looking says this device is still looking along the log for the device's sealed events
+	// (learnSignsLocked), so an unsealed event waits; held, that one did.
+	looking, held bool
 }
 
 // logSealLocked is the logSeal for reading dev's log. Caller holds mu.
 func (d *Daemon) logSealLocked(dev string) *logSeal {
-	ls := &logSeal{old: -1, signs: d.st.Signs[dev] != "", sealed: d.st.Signs[dev]}
+	ls := &logSeal{old: -1, signs: d.st.Signs[dev] != "", sealed: d.st.Signs[dev], looking: d.lookingLocked(dev)}
 	if pin := d.st.Pins[dev]; pin != nil {
 		ls.key = pin.Sign
 	}
@@ -115,13 +118,21 @@ func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why strin
 	return "", false, state == bus.Sealed && key != ""
 }
 
-// sealedLocked says whether commit c of dev's log, read from ref, is the device's to read. Every
-// commit of the read is judged, in order, as the indexes go by the listing. The first event the
-// device sealed that this device takes is kept (Signs), so a restart still knows. Caller holds mu.
-func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) bool {
+// sealedLocked says whether commit c of dev's log, read from ref, is the device's to read, or, for an
+// unsealed one it would take while this device is still looking along the log (ls.looking), that it
+// is to wait. Every commit of the read is judged, in order, as the indexes go by the listing. The
+// first event the device sealed that this device takes is kept (Signs), so a restart still knows.
+// Caller holds mu.
+func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, wait bool) {
 	i := ls.next
 	ls.next++
 	why, unsealed, sealed := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, ls.signs)
+	if why == "" && ls.looking && !ls.signs {
+		if _, unsealed, _ := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, true); unsealed {
+			ls.held = true
+			return false, true
+		}
+	}
 	if why == "" {
 		if sealed && !ls.signs {
 			ls.signs = true
@@ -133,7 +144,7 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) bool {
 				d.saveLocked()
 			}
 		}
-		return true
+		return true, false
 	}
 	if t, ok := d.refused[ref]; !ok || time.Since(t) > time.Minute {
 		d.log.Printf("%s: ignoring %s, which claims to be from %s: %s", ref, short(c.SHA), dev, why)
@@ -142,7 +153,7 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) bool {
 	if unsealed && ls.on {
 		d.signNoticeLocked(c, dev)
 	}
-	return false
+	return false, false
 }
 
 // older says p's device is on a version from before "require signed messages".
@@ -273,13 +284,17 @@ type historySeal struct {
 	signs map[string]string // device → first event it sealed that this device took (Signs)
 	old   map[string]bool   // device and commit → at or before the device's recorded tip, by first parents
 	after map[string]bool   // device and commit → after that sealed event
+	// looking says this device is still looking along the device's log for its sealed events: its
+	// unsealed events aren't shown until it is done (learnSignsLocked).
+	looking map[string]bool
 }
 
 // historySealLocked is the historySeal for this daemon's pins and policy. Caller holds mu.
 func (d *Daemon) historySealLocked() *historySeal {
-	h := &historySeal{key: map[string]string{}, signs: maps.Clone(d.st.Signs), old: map[string]bool{}, after: map[string]bool{}}
+	h := &historySeal{key: map[string]string{}, signs: maps.Clone(d.st.Signs), old: map[string]bool{}, after: map[string]bool{}, looking: map[string]bool{}}
 	for dev, pin := range d.st.Pins {
 		h.key[dev] = pin.Sign
+		h.looking[dev] = d.lookingLocked(dev)
 	}
 	if o := d.st.TeamOwner; o != nil && o.Policy.Signed() {
 		h.on, h.tip = true, o.Policy.SignedTips
@@ -334,7 +349,7 @@ func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[strin
 // take says whether commit c, of dev's log, is the device's to show.
 func (h *historySeal) take(c bus.Commit, dev string) bool {
 	k := dev + "\x00" + c.SHA
-	why, _, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[k], h.after[k])
+	why, _, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[k], h.after[k] || h.looking[dev])
 	return why == ""
 }
 
@@ -344,58 +359,160 @@ func (d *Daemon) signedLocked() bool {
 	return o != nil && o.Policy.Signed()
 }
 
-// signsPage is how many commits learnSigns reads at a time.
-const signsPage = 50
+// signsPage is how many commits a look along a log reads at a time: a page of Log.
+const signsPage = bus.LogPage
 
-// learnSigns finds, for a device whose key this device has pinned but none of whose sealed events
-// it has taken (Signs), a commit of its log up to tip that the device sealed with that key, and keeps
-// it as Signs: a log passed over unread (a first sync, a rewrite) or read before the key was pinned,
-// as after a lost state.json, then gets the same rule as one read. It reads the log newest first, a
-// page at a time, and keeps the oldest sealed commit of the first page that has one: for a device
-// on this version, that is its latest page, however many commits anyone else put on the log, and
-// for one on an older version, the whole log, once. It looks once for each device and key while
-// this daemon runs, again after a look that failed, and never on an idle sync. Caller holds no lock.
-func (d *Daemon) learnSigns(ctx context.Context, dev, tip string) {
-	d.mu.Lock()
+// signsSaveEvery is how many pages a look reads between saves of how far it has got.
+const signsSaveEvery = 20
+
+// signsLook is how far a look along a device's log for its sealed events has got (learnSignsLocked).
+type signsLook struct {
+	Key  string `json:"key"`            // the device's pinned key, which the look looks for
+	Next string `json:"next,omitempty"` // the newest commit not read yet; "" once the look is done
+}
+
+// learnSignsLocked has this device find out whether dev seals its log up to tip, when it has pinned
+// dev's key but taken none of its sealed events (Signs): a log passed over unread (a first sync, a
+// rewrite, passed true) or read before the key was pinned, as after a lost state.json, then gets the
+// same rule as one read.
+//
+// For a log passed over, the device's presence can say it: sealed with the pinned key and from this
+// version, it says the device seals everything it writes from now on, which is all a reader reads of
+// that log, so tip itself is kept as Signs. Otherwise signsLoop looks along the log, outside the
+// syncs, and until it is done the log's unsealed events wait (lookingLocked): delivered once it
+// finds none sealed, refused once it finds one. Caller holds mu.
+func (d *Daemon) learnSignsLocked(dev, tip string, passed bool) {
 	pin := d.st.Pins[dev]
-	look := pin != nil && tip != "" && d.st.Signs[dev] == "" && d.signsLooked[dev] != pin.Sign
-	d.mu.Unlock()
-	if !look {
+	if pin == nil || tip == "" || d.st.Signs[dev] != "" {
 		return
 	}
-	ref, found := brand.MeshPrefix+dev, ""
-	shas, err := d.repo.FirstParents(ctx, tip, 0)
-	for end := 0; end < len(shas) && found == "" && err == nil; end += signsPage {
-		from := ""
-		if end+signsPage < len(shas) {
-			from = shas[end+signsPage]
+	if l := d.st.SignsLook[dev]; l != nil && l.Key == pin.Sign {
+		return // looked, or looking
+	}
+	if p := d.peers[dev]; passed && p != nil && p.sealed && !older(p) {
+		if d.st.Signs == nil {
+			d.st.Signs = map[string]string{}
 		}
-		err = d.repo.Log(ctx, from, shas[end], d.maxRecord, func(commits []bus.Commit) error {
+		d.st.Signs[dev] = tip
+		d.saveLocked()
+		return
+	}
+	if d.st.SignsLook == nil {
+		d.st.SignsLook = map[string]*signsLook{}
+	}
+	d.st.SignsLook[dev] = &signsLook{Key: pin.Sign, Next: tip}
+	d.saveLocked()
+	d.kickSigns()
+}
+
+// lookingLocked says a look along dev's log for its sealed events isn't done. Caller holds mu.
+func (d *Daemon) lookingLocked(dev string) bool {
+	l, pin := d.st.SignsLook[dev], d.st.Pins[dev]
+	return l != nil && l.Next != "" && pin != nil && l.Key == pin.Sign && d.st.Signs[dev] == ""
+}
+
+// kickSigns wakes signsLoop. Any lock may be held.
+func (d *Daemon) kickSigns() {
+	select {
+	case d.signsKick <- struct{}{}:
+	default:
+	}
+}
+
+// signsLoop looks along logs for their devices' sealed events (learnSignsLocked) when the daemon
+// starts, going on with the looks a restart cut short, and each time it is asked to, outside the
+// syncs, so a long log costs no sync any time.
+func (d *Daemon) signsLoop(ctx context.Context) {
+	for {
+		d.lookAlong(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.signsKick:
+		}
+	}
+}
+
+// lookAlong reads a page of each log still looked along in turn, newest first, until every look is
+// done, or has failed and waits for the next sync: a long log takes its turns and holds up no other.
+func (d *Daemon) lookAlong(ctx context.Context) {
+	failed := map[string]bool{}
+	for ctx.Err() == nil {
+		var devs []string
+		d.mu.Lock()
+		for dev := range d.st.SignsLook {
+			if d.lookingLocked(dev) && !failed[dev] {
+				devs = append(devs, dev)
+			}
+		}
+		d.mu.Unlock()
+		if len(devs) == 0 {
+			return
+		}
+		slices.Sort(devs)
+		for _, dev := range devs {
+			if err := d.lookPage(ctx, dev); err != nil {
+				if ctx.Err() == nil {
+					d.log.Printf("looking along %s for its sealed events: %v", brand.MeshPrefix+dev, err) // again after the next sync
+				}
+				failed[dev] = true
+			}
+		}
+	}
+}
+
+// lookPage reads the next page of dev's log for a commit the device sealed with its pinned key, and
+// keeps the oldest such one of the page as Signs: for a device on this version, that is in its
+// latest page, however many commits anyone else put on the log, and for one on an older version the
+// whole log is read, once. Where the look has got is saved, so a restart goes on from there.
+func (d *Daemon) lookPage(ctx context.Context, dev string) error {
+	d.mu.Lock()
+	l := d.st.SignsLook[dev]
+	key, next := l.Key, l.Next
+	d.mu.Unlock()
+	shas, err := d.repo.FirstParents(ctx, next, signsPage+1)
+	if err != nil {
+		return err
+	}
+	ref, from, found := brand.MeshPrefix+dev, "", ""
+	if len(shas) > signsPage {
+		from = shas[signsPage]
+	}
+	if len(shas) > 0 {
+		err = d.repo.Log(ctx, from, next, d.maxRecord, func(commits []bus.Commit) error {
 			for _, c := range commits { // oldest first
 				if state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent); found == "" && state == bus.Sealed &&
-					seal.By == dev && seal.Key == pin.Sign && !c.Merge {
+					seal.By == dev && seal.Key == key && !c.Merge {
 					found = c.SHA
 				}
 			}
 			return nil
 		})
+		if err != nil {
+			return err
+		}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err != nil {
-		d.log.Printf("looking along %s for its sealed events: %v", ref, err) // again when it next moves
-		return
+	if d.st.SignsLook[dev] != l || l.Next != next {
+		return nil // set up again meanwhile
 	}
-	if d.signsLooked == nil {
-		d.signsLooked = map[string]string{} // a test's daemon, made without New
+	l.Next = from
+	if found != "" {
+		l.Next = ""
+		if d.st.Signs == nil {
+			d.st.Signs = map[string]string{}
+		}
+		if d.st.Signs[dev] == "" {
+			d.st.Signs[dev] = found
+		}
 	}
-	d.signsLooked[dev] = pin.Sign
-	if found == "" || d.st.Signs[dev] != "" {
-		return
+	if d.signsPages++; l.Next == "" || d.signsPages%signsSaveEvery == 0 {
+		d.saveLocked()
 	}
-	if d.st.Signs == nil {
-		d.st.Signs = map[string]string{}
+	if l.Next == "" {
+		d.kickPoll()    // the log's events that waited for the look
+		d.kickHistory() // and the page's
 	}
-	d.st.Signs[dev] = found
-	d.saveLocked()
+	return nil
 }

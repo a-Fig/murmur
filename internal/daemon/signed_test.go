@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -573,5 +574,78 @@ func TestANewcomerLearnsWhichLogsSeal(t *testing.T) {
 				t.Fatal("n took the fake")
 			}
 		})
+	}
+}
+
+// longLogCommits is how long TestALongLogHoldsUpNoOtherLog's long log is. On Linux, where git starts
+// fast, 400,000: reading that much 50 commits to a git call inside a sync, as the look along a log
+// once did, held up the other logs for half a minute (2026-12-03). Elsewhere, where each git costs
+// more, a shorter one keeps the test short and still shows the other logs aren't held up.
+var longLogCommits = func() int {
+	if runtime.GOOS == "linux" {
+		return 400_000
+	}
+	return 50_000
+}()
+
+// longLog puts n commits with no event in them on dev's log on the remote, on its tip if it has one.
+func longLog(t *testing.T, remote, dev string, n int) {
+	t.Helper()
+	ref := brand.MeshPrefix + dev
+	tip := gitOK(remote, "rev-parse", "--verify", "-q", ref)
+	var b strings.Builder
+	for i := range n {
+		msg := fmt.Sprintf("note %d\n", i)
+		fmt.Fprintf(&b, "commit %s\ncommitter t <t@example.com> %d +0000\ndata %d\n%s", ref, 1700000000+i, len(msg), msg)
+		if i == 0 && tip != "" {
+			fmt.Fprintf(&b, "from %s\n", tip)
+		}
+		b.WriteString("\n")
+	}
+	gitIn(t, remote, b.String(), "fast-import", "--quiet", "--force")
+}
+
+// onLogIn puts msg on dev's log on the remote as a commit of its own, on the log's tip.
+func onLogIn(t *testing.T, remote, dev, msg string) string {
+	t.Helper()
+	ref := brand.MeshPrefix + dev
+	tree := strings.TrimSpace(gitIn(t, remote, "", "hash-object", "-w", "-t", "tree", "--stdin"))
+	sha := strings.TrimSpace(gitIn(t, remote, msg, "commit-tree", tree, "-p", gitOK(remote, "rev-parse", ref), "-F", "-"))
+	git(t, remote, "update-ref", ref, sha)
+	return sha
+}
+
+// A device that joins looks along a long log for its device's sealed events outside the syncs: the
+// other logs are read as usual meanwhile, and the long log's unsealed events wait for the look, which
+// here finds none, as for a device on a version from before seals.
+func TestALongLogHoldsUpNoOtherLog(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	b := newDevice(t, remote)
+	b.session("bbbbbb", "")
+	const old = "device-00000000" // its log is read before b's
+	longLog(t, remote, old, longLogCommits)
+	defer showNames(t, remote, old, nil, false)()
+	n := newDevice(t, remote)
+	nAddr, _ := n.session("nnnnnn", "")
+	eventually(t, "b sees n", func() bool { return b.seesSession(nAddr) })
+	in := &inbox{d: n, sess: "nnnnnn"}
+	onLogIn(t, remote, old, unsealedFrom(t, old, "s0", nAddr, "from the older device"))
+	promptly := func(subject string) {
+		t.Helper()
+		at := time.Now()
+		send(t, b, "bbbbbb", nAddr, subject)
+		eventually(t, "n reads "+subject, func() bool { return in.has(subject) })
+		if took := time.Since(at); took > 10*time.Second {
+			t.Fatalf("%s took %s to arrive", subject, took.Round(100*time.Millisecond))
+		}
+	}
+	promptly("first")
+	onLogIn(t, remote, old, "one more note\n") // the long log moves
+	promptly("second")
+	for end := time.Now().Add(5 * time.Minute); !in.has("from the older device"); time.Sleep(time.Second) {
+		if time.Now().After(end) {
+			t.Fatal("n never read the older device's message")
+		}
 	}
 }

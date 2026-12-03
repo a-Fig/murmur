@@ -351,6 +351,12 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	d.lastPollOK = polled
 	d.settleColorLocked(began)
 	d.kickTeam() // a device to grant the team keys to, or a team ref still empty
+	for dev := range d.st.SignsLook {
+		if d.lookingLocked(dev) {
+			d.kickSigns() // a look that failed is tried again, once a sync
+			break
+		}
+	}
 	switched := false
 	if d.mode != modeNormal && len(d.backlog) == 0 {
 		if d.mode == modeSkip {
@@ -750,9 +756,9 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		return
 	}
 	skipTo := func() {
-		// Passed over unread, so the log's signed events are looked for apart (signed.go).
-		d.learnSigns(ctx, strings.TrimPrefix(ref, brand.MeshPrefix), sha)
 		d.mu.Lock()
+		// Passed over unread, so whether the device seals is learnt apart (signed.go).
+		d.learnSignsLocked(strings.TrimPrefix(ref, brand.MeshPrefix), sha, true)
 		d.st.Processed[ref] = sha
 		delete(d.backlog, ref)
 		delete(d.st.Junked, ref)
@@ -804,8 +810,8 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	// to its last commit, so a read cut short goes on from there.
 	dev := strings.TrimPrefix(ref, brand.MeshPrefix)
 	stalled := false
-	d.learnSigns(ctx, dev, prev) // what was read before this device had the key, or passed over
 	d.mu.Lock()
+	d.learnSignsLocked(dev, prev, false) // what was read before this device had the key, or passed over
 	ls := d.logSealLocked(dev)
 	d.mu.Unlock()
 	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, ls.place, func(commits []bus.Commit) error {
@@ -824,8 +830,8 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		return nil
 	})
 	if stalled {
-		// The cursor stays at the record this device can't open yet. The log counts as read for the
-		// backlog: a grant, not time, is what it waits for.
+		// The cursor stays at the record this device can't open or judge yet. The log counts as read
+		// for the backlog: a grant or a look, not time, is what it waits for.
 		d.mu.Lock()
 		delete(d.backlog, ref)
 		d.mu.Unlock()
@@ -867,11 +873,16 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 		}
 		e, ok, wait := d.logEventWaitLocked(c, dev, ref, ls)
 		if wait {
-			// Encrypted for a team key this device will be granted: read on from here then.
-			if !d.waitWarned[ref] {
+			// Encrypted for a team key this device will be granted, or unsealed while this device is
+			// still looking along the log for its device's sealed events: read on from here then.
+			switch {
+			case d.waitWarned[ref]:
+			case ls.held:
+				d.log.Printf("%s: holding %s and what follows until this device has looked along the log for %s's sealed events", ref, short(c.SHA), dev)
+			default:
 				d.log.Printf("%s: waiting for a teammate to grant this device the team key to read on from %s", ref, short(c.SHA))
-				d.waitWarned[ref] = true
 			}
+			d.waitWarned[ref] = true
 			return i
 		}
 		if !ok {
@@ -923,8 +934,8 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 // key this device may yet be granted (openEventLocked). Caller holds mu.
 func (d *Daemon) logEventWaitLocked(c bus.Commit, dev, ref string, ls *logSeal) (bus.Event, bool, bool) {
 	var e bus.Event
-	if !d.sealedLocked(c, dev, ref, ls) {
-		return e, false, false // before it is opened: encrypted or not, it is the seal that says whose it is
+	if ok, wait := d.sealedLocked(c, dev, ref, ls); !ok {
+		return e, false, wait // before it is opened: encrypted or not, it is the seal that says whose it is
 	}
 	if bus.Decode(c.Message, &e) != nil {
 		return e, false, false

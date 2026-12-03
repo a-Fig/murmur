@@ -70,24 +70,27 @@ key replaced it.
     event from a device's log only if the device sealed it there with the key the reader pinned for
     it, or it has no seal and is that tip or before it on the tip's first-parent chain. A merge is
     refused, as Murmur never writes one. A sync's read finds the tip in the listing it already
-    makes; one that doesn't list
-    it is wholly after it, or on a log rewritten since, and takes none unsealed. The page's history
-    lists each log's first parents once per read (`Repo.FirstParents`). Turning it off and on again
-    records the tips again. With it off, readers take what they did before this, but a seal that
-    doesn't hold, or one with another key, is refused either way. Encrypted or not, an event is
-    judged before it is opened. Refusals are logged at most once a minute for each log.
+    makes; one that doesn't list it is wholly after it, or on a log rewritten since, and takes none
+    unsealed. The page's history lists each log's first parents once per read
+    (`Repo.FirstParents`). Turning it off and on again records the tips again. With it off, readers
+    take what they did before this, but a seal that doesn't hold, or one with another key, is
+    refused either way. Encrypted or not, an event is judged before it is opened. Refusals are
+    logged at most once a minute for each log.
   - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
     device sealed on its log with the pinned key, it refuses an unsealed event after it there
     (`state.json`'s `signs`, so a restart keeps it). A log it passes over unread (its first sync, a
-    rewrite) or read before it had the key, as after a lost `state.json`, is looked along instead,
-    newest first, 50 commits at a time: the oldest sealed commit of the first 50 that hold one
-    counts as taken, however many unsealed commits anyone put on the log after it. For a device on
-    this version that is one read; for one on an older version, the whole log. The look runs once
-    for each device and key while the daemon runs, again after one that failed, and only when the
-    log has moved. A version that seals seals everything, so this costs a device on this version
-    nothing, and it covers a reader that hasn't read the policy that turns the setting on: one that
-    was away, joins later, or is held on an older copy of the team ref by someone who can push, for
-    each device whose key it holds.
+    rewrite) while the device's presence, sealed with the pinned key, says it is on this version
+    counts as sealed from the tip passed over to: a version that seals seals everything it writes.
+    Otherwise, and for a log read before the reader had the key, as after a lost `state.json`, the
+    reader looks along the log, outside the syncs: newest first, 500 commits to a git call, a page
+    of each log looked along in turn. The oldest sealed commit of the first page that holds one
+    counts as taken; a log with none is read to its root. Where a look has got is saved
+    (`signsLook`), so a restart goes on from there, and one that fails is tried again after the
+    next sync. Until it is done, that log's unsealed events wait, and the page doesn't show them:
+    delivered if it finds nothing sealed, refused if it finds a seal. Every other log is read as
+    usual meanwhile. This covers a reader that hasn't read the policy that turns the setting on:
+    one that was away, joins later, or is held on an older copy of the team ref by someone who can
+    push, for each device whose key it holds.
   - *Telling a refused sender.* A device on a version from before this (`teamAdmin` below 5) whose
     message is refused is told, by a message from `<device>/murmur` to the session that sent it:
     "Your message to X wasn't delivered: this repo needs Murmur vN or newer. Run `mur update`."
@@ -106,22 +109,28 @@ key replaced it.
   - *Limits.* A repo whose owner never updates, or has left, isn't protected. A reader that hasn't
     read the policy that turns the setting on, and has no key for a device yet, reads that device's
     log unchecked: anyone who can push and holds the team ref back can have a device that joins
-    while another is away, its presence gone, take fakes on the absent device's log until it is back.
-    A reader reading the team history again from its root (after an upgrade, or a lost `state.json`)
-    judges
-    logs by the policy as far as it has read, if that read is cut short. An owner back on an older
-    version drops the setting when it signs a policy, and turns it on again, with new tips, once it
-    updates, even if it had turned it off. Unsealed events written before the setting went on stay
-    readable, whoever wrote them. A log rewound or rewritten after that loses its unsealed history. A
-    device that goes back to an older version after sealing isn't heard by readers that took its
-    sealed events, whatever the setting. A reader shows a device's sealed events only once it has
-    its key, which it pins from the device's presence; a device that joins while another is away,
-    its presence gone, shows that device's messages once it is back. A new device with push access is
-    a new device to everyone (#397). The policy records at most 1,000 logs, so 1,000 made-up devices
-    with fresh presences push out the logs of real devices that are offline, whose history from before
-    the switch then goes unread. Anyone who can push can make up a device with a sealed presence
-    that says it is on this version and sorts first, so that no notice is sent, or older ones that
-    use up a sender's 20 notices an hour, so that real older devices go untold.
+    while another is away, its presence gone, take fakes on the absent device's log until it is
+    back. A reader reading the team history again from its root (after an upgrade, or a lost
+    `state.json`) judges logs by the policy as far as it has read, if that read is cut short. An
+    owner back on an older version drops the setting when it signs a policy, and turns it on again,
+    with new tips, once it updates, even if it had turned it off. Unsealed events written before
+    the setting went on stay readable, whoever wrote them. A log rewound or rewritten after that
+    loses its unsealed history. A device that goes back to an older version after sealing isn't
+    heard by readers that took its sealed events, or passed over its log while its presence said it
+    seals, whatever the setting. A reader shows a device's sealed events only once it has its key,
+    which it pins from the device's presence; a device that joins while another is away, its
+    presence gone, shows that device's messages once it is back. A new device with push access is a
+    new device to everyone (#397). The policy records at most 1,000 logs, so 1,000 made-up devices
+    with fresh presences push out the logs of real devices that are offline, whose history from
+    before the switch then goes unread. Anyone who can push can make up a device with a sealed
+    presence that says it is on this version and sorts first, so that no notice is sent, or older
+    ones that use up a sender's 20 notices an hour, so that real older devices go untold. A look
+    along a log costs a git call for each 500 commits, once for each reader that passes the log
+    over or lost its `state.json`: anyone who can push can make up a device whose sealed presence
+    says it is on an older version and give it a log of a million commits with no seal, and each
+    such reader then spends a minute or so of git on it in the background (400,000 took under half
+    a minute on a Linux box, 2026-12-03; Windows starts git more slowly). Only that log's unsealed
+    events wait meanwhile.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).

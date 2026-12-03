@@ -671,7 +671,8 @@ type Daemon struct {
 	signNoticed   map[string]time.Time // when each device's senders were last told their message was refused (signed.go); under mu
 	signNoticeAt  time.Time            // when this hour of notices began, and how many were sent in it (signNoticeCap); under mu
 	signNoticeN   int
-	signsLooked   map[string]string // the key learnSigns last looked along each device's log with (signed.go); under mu
+	signsKick     chan struct{} // wakes signsLoop (signed.go)
+	signsPages    int           // pages signsLoop has read, so it saves how far it got every so many; under mu
 
 	polls atomic.Int64 // the remote listings tried, so a test can see the rate
 
@@ -1157,8 +1158,12 @@ type state struct {
 	// included, by device ID. A pin is never undone.
 	Pins map[string]*keyPin `json:"pins,omitempty"`
 	// Signs is, for each device, the first event on its log sealed with its pinned key that this
-	// device took: after it, an unsealed event there is refused whatever the policy says (signed.go).
+	// device took, or the tip it passed over to while the device's presence said it seals: after it, an
+	// unsealed event there is refused whatever the policy says (signed.go).
 	Signs map[string]string `json:"signs,omitempty"`
+	// SignsLook is, for each device whose log this device looks along for its sealed events, how far
+	// the look has got, so a restart goes on from there (signed.go).
+	SignsLook map[string]*signsLook `json:"signsLook,omitempty"`
 	// PresenceAt is the time this device's last presence was signed with, which the next one's must
 	// pass (see nextPresenceAtLocked).
 	PresenceAt time.Time `json:"presenceAt,omitzero"`
@@ -1344,6 +1349,11 @@ func Run(ctx context.Context, opt Options) error {
 	go func() {
 		defer d.bg.Done()
 		d.tidyLoop(ctx)
+	}()
+	d.bg.Add(1)
+	go func() {
+		defer d.bg.Done()
+		d.signsLoop(ctx) // looks along logs for their sealed events, outside the syncs (signed.go)
 	}()
 
 	// Sync once before sessions register (they wait for it), so whatever this sync finds was sent
@@ -1539,7 +1549,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		threads: map[threadKey]t3db.State{}, threadRead: map[threadKey]time.Time{}, threadWarned: map[threadKey]bool{},
 		handedTo: map[threadKey][]handed{}, handing: map[handing]bool{}, quit: make(chan struct{}), msgIDs: map[string]bool{}, msgKeys: map[string]bool{}, idOwner: map[string]string{}, brackets: map[string]*bracket{},
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
-		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signNoticed: map[string]time.Time{}, signsLooked: map[string]string{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
+		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signNoticed: map[string]time.Time{}, signsKick: make(chan struct{}, 1), teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	// A damaged state.json is kept before the identity can rewrite it (#1380).
 	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())
