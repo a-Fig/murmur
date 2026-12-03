@@ -161,6 +161,9 @@ function groupSummary(c) {
 // Up to four members' faces in a square, the last showing how many more there are.
 function groupIcon(c) {
   const { rows } = groupSummary(c);
+  if (!rows.length) {
+    return h("span", { class: "g-grid g-grid-0", "aria-hidden": "true" }, icon(c.kind === "all" ? "broadcast" : c.kind === "group" ? "tag" : "laptop"));
+  }
   const shown = rows.length > 4 ? rows.slice(0, 3) : rows.slice(0, 4);
   return h(
     "span",
