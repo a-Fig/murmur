@@ -29,8 +29,8 @@ import (
 
 // keyPin is what this device knows of a device's keys: the signing key it pinned on first sight,
 // the box key that device's latest sealed presence carried, the latest time a sealed presence of it
-// was signed with (At, a high-water mark: see newPresenceLocked), and when this daemon last took a
-// new one from it, by this machine's clock (Seen, see noteSeenLocked).
+// was signed with (At, a high-water mark: see newPresenceLocked), and, for this device's own pin
+// alone, when it was made (Seen).
 type keyPin struct {
 	Sign string    `json:"sign"`
 	Box  string    `json:"box"`

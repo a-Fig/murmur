@@ -66,7 +66,7 @@ key replaced it.
     off, it stays off.
   - *What readers take.* Turning it on records, in the same policy, each device's log tip as the
     owner last fetched it (`signedTips`): for itself and the devices whose keys it has pinned, at
-    most 1,000, the ones seen most recently. While it is on, a reader takes an event from a device's
+    most 1,000, those whose presence it saw change most recently. While it is on, a reader takes an event from a device's
     log only if the device sealed it there with the key the reader pinned for it, or it has no seal
     and is that tip or before it on the tip's first-parent chain. A merge is refused, as Murmur never
     writes one. A sync's read finds the tip in the listing it already makes; one that doesn't list
@@ -77,10 +77,14 @@ key replaced it.
     judged before it is opened. Refusals are logged at most once a minute for each log.
   - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
     device sealed on its log with the pinned key, it refuses an unsealed event after it there
-    (`state.json`'s `signs`, the first such event, so a restart keeps it). A version that seals
-    seals everything, so this costs a device on this version nothing, and it covers a reader that
-    hasn't read the policy that turns the setting on: one that was away, joins later, or is held on
-    an older copy of the team ref by someone who can push.
+    (`state.json`'s `signs`, so a restart keeps it). A log it passes over unread (its first sync, a
+    rewrite) or read before it had the key, as after a lost `state.json`, is looked along instead:
+    the newest of its last 50 commits that the device sealed counts as taken. That look runs once
+    for each device and key while the daemon runs, and only when the log has moved. A version that
+    seals seals everything, so this costs a device on this version nothing, and it covers a reader
+    that hasn't read the policy that turns the setting on: one that was away, joins later, or is held
+    on an older copy of the team ref by someone who can push, for each device whose key it holds and
+    that sealed something in its last 50 events.
   - *Telling a refused sender.* A device on a version from before this (`teamAdmin` below 5) whose
     message is refused is told, by a message from `<device>/murmur` to the session that sent it:
     "Your message to X wasn't delivered: this repo needs Murmur vN or newer. Run `mur update`."
@@ -96,9 +100,10 @@ key replaced it.
     `<device>/receipts`, Murmur's other notices' sender, would reach the inbox but never start a
     turn. A device on this version takes no notice. `mur who` and the page mark an older device
     while the setting is on.
-  - *Limits.* A repo whose owner never updates, or has left, isn't protected. A reader that has
-    never taken an event a device sealed, and hasn't read the policy that turns the setting on (it
-    was away, or the team ref it reads is held back), reads that device's log unchecked. A reader
+  - *Limits.* A repo whose owner never updates, or has left, isn't protected. A reader that hasn't
+    read the policy that turns the setting on (it was away, joined later, or the team ref it reads is
+    held back) reads a device's log unchecked if it has no key for the device yet, or found nothing
+    the device sealed among its last 50 events and took none since. A reader
     reading the team history again from its root (after an upgrade, or a lost `state.json`) judges
     logs by the policy as far as it has read, if that read is cut short. An owner back on an older
     version drops the setting when it signs a policy, and turns it on again, with new tips, once it
@@ -108,7 +113,9 @@ key replaced it.
     sealed events, whatever the setting. A reader shows a device's sealed events only once it has
     its key, which it pins from the device's presence; a device that joins while another is away,
     its presence gone, shows that device's messages once it is back. A new device with push access is
-    a new device to everyone (#397).
+    a new device to everyone (#397). Anyone who can push can make up a device with a sealed presence
+    that says it is on this version and sorts first, so that no notice is sent, or older ones that
+    use up a sender's 20 notices an hour, so that real older devices go untold.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).

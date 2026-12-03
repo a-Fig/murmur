@@ -235,10 +235,10 @@ func signNotice(e bus.Event) bool {
 const maxSignedTips = 1000
 
 // signedTipsLocked is the log tips the policy records when the owner turns the setting on: each
-// device's as this device last listed it, for this device and those whose keys it has pinned, the
-// ones seen most recently if there are more than maxSignedTips. A device that never published a
-// key, as only versions from before encryption do, has no messages anyone here can read. Caller
-// holds mu.
+// device's as this device last listed it, for this device and those whose keys it has pinned: if
+// there are more than maxSignedTips, those whose presence it saw change most recently. A device that
+// never published a key, as only versions from before encryption do, has no messages anyone here can
+// read. Caller holds mu.
 func (d *Daemon) signedTipsLocked() map[string]string {
 	var devs []string
 	for ref, sha := range d.known {
@@ -246,7 +246,13 @@ func (d *Daemon) signedTipsLocked() map[string]string {
 			devs = append(devs, dev)
 		}
 	}
-	slices.SortFunc(devs, func(a, b string) int { return d.st.Pins[b].Seen.Compare(d.st.Pins[a].Seen) })
+	seen := func(dev string) time.Time { // when this device saw its presence change, by this machine's clock
+		if p := d.peers[dev]; p != nil {
+			return p.lastChange
+		}
+		return time.Time{}
+	}
+	slices.SortFunc(devs, func(a, b string) int { return seen(b).Compare(seen(a)) })
 	tips := map[string]string{}
 	for _, dev := range devs[:min(len(devs), maxSignedTips)] {
 		tips[dev] = d.known[brand.MeshPrefix+dev]
@@ -336,4 +342,55 @@ func (h *historySeal) take(c bus.Commit, dev string) bool {
 func (d *Daemon) signedLocked() bool {
 	o := d.st.TeamOwner
 	return o != nil && o.Policy.Signed()
+}
+
+// signsLook is how far back learnSigns looks along a log.
+const signsLook = 50
+
+// learnSigns finds, for a device whose key this device has pinned but none of whose sealed events
+// it has taken (Signs), the newest of the last signsLook commits of its log up to tip that the
+// device sealed with that key, and keeps it as Signs: a log passed over unread (a first sync, a
+// rewrite) or read before the key was pinned, as after a lost state.json, then gets the same rule as
+// one read. It looks once for each device and key while this daemon runs, and never on an idle
+// sync. Caller holds no lock.
+func (d *Daemon) learnSigns(ctx context.Context, dev, tip string) {
+	d.mu.Lock()
+	pin := d.st.Pins[dev]
+	look := pin != nil && tip != "" && d.st.Signs[dev] == "" && d.signsLooked[dev] != pin.Sign
+	if look {
+		if d.signsLooked == nil {
+			d.signsLooked = map[string]string{} // a test's daemon, made without New
+		}
+		d.signsLooked[dev] = pin.Sign
+	}
+	d.mu.Unlock()
+	if !look {
+		return
+	}
+	shas, err := d.repo.FirstParents(ctx, tip, signsLook+1)
+	if err != nil || len(shas) == 0 {
+		return
+	}
+	from, ref, found := "", brand.MeshPrefix+dev, ""
+	if len(shas) > signsLook {
+		from = shas[signsLook]
+	}
+	err = d.repo.Log(ctx, from, tip, d.maxRecord, func(commits []bus.Commit) error {
+		for _, c := range commits {
+			if state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent); state == bus.Sealed && seal.By == dev && seal.Key == pin.Sign && !c.Merge {
+				found = c.SHA // oldest first, so the last found is the newest
+			}
+		}
+		return nil
+	})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil || found == "" || d.st.Signs[dev] != "" {
+		return
+	}
+	if d.st.Signs == nil {
+		d.st.Signs = map[string]string{}
+	}
+	d.st.Signs[dev] = found
+	d.saveLocked()
 }

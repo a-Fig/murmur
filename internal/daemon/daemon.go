@@ -671,6 +671,7 @@ type Daemon struct {
 	signNoticed   map[string]time.Time // when each device's senders were last told their message was refused (signed.go); under mu
 	signNoticeAt  time.Time            // when this hour of notices began, and how many were sent in it (signNoticeCap); under mu
 	signNoticeN   int
+	signsLooked   map[string]string // the key learnSigns last looked along each device's log with (signed.go); under mu
 
 	polls atomic.Int64 // the remote listings tried, so a test can see the rate
 
@@ -1538,7 +1539,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 		threads: map[threadKey]t3db.State{}, threadRead: map[threadKey]time.Time{}, threadWarned: map[threadKey]bool{},
 		handedTo: map[threadKey][]handed{}, handing: map[handing]bool{}, quit: make(chan struct{}), msgIDs: map[string]bool{}, msgKeys: map[string]bool{}, idOwner: map[string]string{}, brackets: map[string]*bracket{},
 		refused: map[string]time.Time{}, refusedSHA: map[string]string{},
-		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signNoticed: map[string]time.Time{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
+		waitWarned: map[string]bool{}, unknownAt: map[string]unknownKey{}, signNoticed: map[string]time.Time{}, signsLooked: map[string]string{}, teamChanged: make(chan struct{}), teamKick: make(chan struct{}, 1), rotateKick: make(chan struct{}, 1),
 	}
 	// A damaged state.json is kept before the identity can rewrite it (#1380).
 	kept, why, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now())

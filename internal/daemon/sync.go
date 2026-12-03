@@ -750,6 +750,8 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		return
 	}
 	skipTo := func() {
+		// Passed over unread, so the log's signed events are looked for apart (signed.go).
+		d.learnSigns(ctx, strings.TrimPrefix(ref, brand.MeshPrefix), sha)
 		d.mu.Lock()
 		d.st.Processed[ref] = sha
 		delete(d.backlog, ref)
@@ -802,6 +804,7 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	// to its last commit, so a read cut short goes on from there.
 	dev := strings.TrimPrefix(ref, brand.MeshPrefix)
 	stalled := false
+	d.learnSigns(ctx, dev, prev) // what was read before this device had the key, or passed over
 	d.mu.Lock()
 	ls := d.logSealLocked(dev)
 	d.mu.Unlock()

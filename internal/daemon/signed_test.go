@@ -528,3 +528,28 @@ func TestAPageShowsADeviceOnceItsKeyIsPinned(t *testing.T) {
 	r.session("rrrrrr", "")
 	eventually(t, "n's page shows r's, once r is back", func() bool { return pageShows(n, "from r") })
 }
+
+// A device that joins later passes over the logs' history unread, and still learns which of them seal:
+// with the setting off, as one held to an older copy of the team ref reads it, an unsealed event on a
+// sealing device's log is refused.
+func TestANewcomerLearnsWhichLogsSeal(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	a := newDevice(t, remote)
+	a.session("aaaaaa", "")
+	send(t, a, "aaaaaa", "*", "sealed")
+	n := newDevice(t, remote)
+	eventually(t, "n has read the logs, with no session to keep anything for", func() bool { return n.fresh(a.self()) })
+	time.Sleep(time.Second)
+	nAddr, _ := n.session("nnnnnn", "")
+	eventually(t, "a sees n", func() bool { return a.seesSession(nAddr) && n.fresh(a.self()) })
+	time.Sleep(time.Second) // a sync or two past the first
+	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", nAddr, "fake"))
+	send(t, a, "aaaaaa", nAddr, "after")
+	in := &inbox{d: n, sess: "nnnnnn"}
+	eventually(t, "n reads what a sent after", func() bool { return in.has("after") })
+	eventually(t, "n refuses the fake", func() bool { return refusedOn(n, fake) })
+	if in.has("fake") || pageShows(n, "fake") {
+		t.Fatal("n took the fake")
+	}
+}
