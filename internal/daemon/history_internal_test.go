@@ -314,6 +314,83 @@ func TestPersonGroupsBoundedAtRuntime(t *testing.T) {
 	}
 }
 
+// On a cold upgrade whose person-messages.jsonl already exceeds maxPersonLog, loadPersonLog still
+// seeds state.Groups from group posts older than the newest maxPersonLog lines (#1266).
+func TestColdUpgradeSeedsGroupFromOverflowedPersonLog(t *testing.T) {
+	d := historyDaemon(t, 4)
+	d.st.Inbox = map[string][]*inMsg{}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	oldPost := sentAt("0000000000000001", 1)
+	oldPost.From, oldPost.To, oldPost.Subject = d.personAddr(), "group:ancient", "old-group-post"
+	if !d.appendMsgLog(d.personLogPath(), oldPost, "test") {
+		t.Fatal("failed writing old post")
+	}
+	var lastID string
+	for i := range maxPersonLog + 5 {
+		lastID = fmt.Sprintf("%016x", i+2)
+		m := sentAt(lastID, 2+i)
+		m.To, m.Subject = d.personAddr(), fmt.Sprintf("dm-%04d", i)
+		if !d.appendMsgLog(d.personLogPath(), m, "test") {
+			t.Fatal("failed writing dm")
+		}
+	}
+	d.st.PersonLogged = lastID
+
+	d.loadPersonLog()
+	if !slices.Contains(d.st.Groups, "group:ancient") {
+		t.Fatalf("state.Groups = %q, want group:ancient seeded past maxPersonLog", d.st.Groups)
+	}
+	if d.msgKeys[msgKey(oldPost)] {
+		t.Fatal("expected old-group-post itself to be trimmed from the 2000-line direct window")
+	}
+}
+
+// Backfilling older group replies and promoting replies already in memory rewrites
+// group-messages.jsonl once in chronological order with no duplicates (#1266).
+func TestSyncGroupLogWritesChronologicalPromotedAndBackfilledReplies(t *testing.T) {
+	d := historyDaemon(t, 10)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	// reply1 arrives live before the group is known (lands in bucketOther, not on disk).
+	reply1 := sentAt("00000000000000a1", 1)
+	reply1.To, reply1.Subject = "group:wolf-pack", "reply-1"
+	d.recordMessageLocked(reply1)
+
+	// Group becomes known via addPersonGroupLocked (e.g. readHistory saw an aged-out post),
+	// reply3 arrives live and appends, then an older reply2 is backfilled by mergeMessagesLocked.
+	d.addPersonGroupLocked("group:wolf-pack")
+	reply3 := sentAt("00000000000000a3", 30)
+	reply3.To, reply3.Subject = "group:wolf-pack", "reply-3"
+	d.recordMessageLocked(reply3)
+
+	reply2 := sentAt("00000000000000a2", 15)
+	reply2.To, reply2.Subject = "group:wolf-pack", "reply-2"
+	d.mergeMessagesLocked([]bus.Event{reply2})
+	d.syncGroupLogLocked()
+
+	// Reload on a fresh daemon and verify order and completeness on disk.
+	raw, err := os.ReadFile(d.groupLogPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("group-messages.jsonl has %d lines, want 3:\n%s", len(lines), raw)
+	}
+	fresh := historyDaemon(t, 10)
+	fresh.dir = d.dir
+	fresh.st.Groups = []string{"group:wolf-pack"}
+	fresh.mu.Lock()
+	defer fresh.mu.Unlock()
+	fresh.loadGroupLog()
+	if got, _ := fresh.pageSubjects(); !slices.Equal(got, []string{"reply-1", "reply-2", "reply-3"}) {
+		t.Fatalf("reloaded group-messages.jsonl has %q, want chronological [reply-1 reply-2 reply-3]", got)
+	}
+}
+
 // The Recent view's activity merges the same way.
 func TestHistoryMergesActivity(t *testing.T) {
 	d := historyDaemon(t, 3)

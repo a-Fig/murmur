@@ -282,9 +282,7 @@ function waitLine(c) {
     // Only the page's own note: the daemon's for a group lists members the page already shows.
     const note = ui.notes.get(c.key);
     const last = c.messages[c.messages.length - 1];
-    if (note?.warn && last && fromName(last) === myName() && last.id === note.id) return h("p", { class: "wait-line wait-warn" }, note.text);
-    if (target.count === 0 && !pendingIn(c).length) return h("p", { class: "wait-line wait-warn" }, "No sessions are in " + c.title + " right now, so nobody will get new messages.");
-    return null;
+    return note?.warn && last && fromName(last) === myName() && last.id === note.id ? h("p", { class: "wait-line wait-warn" }, note.text) : null;
   }
   if (!target || c.kind !== "dm" || target.to === myName()) return null;
   const f = findSession(target.to);

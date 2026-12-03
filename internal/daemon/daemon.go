@@ -550,11 +550,13 @@ type Daemon struct {
 	// maxPersonLog), and groupMsgs is how many are other senders' messages in groups they have
 	// posted in (capped apart by maxGroupLog), neither counted against PageMessages (#1266).
 	// personLogLines and groupLogLines track the line counts of person-messages.jsonl and
-	// group-messages.jsonl so both can be cut back at runtime.
+	// group-messages.jsonl so both can be cut back at runtime; groupLogged tracks which retained
+	// group message keys have actually reached group-messages.jsonl.
 	ownMsgs        int
 	groupMsgs      int
 	personLogLines int
 	groupLogLines  int
+	groupLogged    map[string]bool
 	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
 	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
 	// them, and historyRead once they have been read for the first time, done or not; both are nil

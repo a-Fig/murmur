@@ -5115,18 +5115,6 @@ a.g-pr:hover {
   width: 2.25rem;
   height: 2.25rem;
 }
-.g-grid-0 {
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--secondary);
-  color: var(--muted-foreground);
-}
-.g-grid-0 svg {
-  width: 0.9375rem;
-  height: 0.9375rem;
-}
 .g-grid-1 {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;

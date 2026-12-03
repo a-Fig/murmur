@@ -206,9 +206,6 @@ async function fetchMessages(era) {
 function trimMessages() {
   const addr = me()?.addr;
   const groups = new Set(addr ? me()?.groups || [] : []);
-  if (addr) {
-    for (const m of ui.messages) if (m.fromAddr === addr && m.toKind === "group") groups.add(m.to);
-  }
   const bucket = (m) => {
     if (!addr) return "rest";
     if (m.fromAddr === addr || m.toAddr === addr) return "own";

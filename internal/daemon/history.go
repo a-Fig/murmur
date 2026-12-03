@@ -161,6 +161,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	person := d.personAddr()
 	var msgs []bus.Event
 	var acts []web.Activity
+	var discovered []string
 	var olderGroups map[string][]bus.Event
 	others, direct, groupOwn := 0, 0, 0
 	needMore := func() bool {
@@ -182,6 +183,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 						groups = map[string]bool{}
 					}
 					groups[e.To] = true
+					discovered = append(discovered, e.To)
 					for _, prev := range olderGroups[e.To] {
 						if groupOwn >= maxGroupLog {
 							break
@@ -235,6 +237,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	// Oldest first, so that two sent at the same moment stay in their log's order when sorted.
 	slices.Reverse(msgs)
 	slices.Reverse(acts)
+	slices.Reverse(discovered)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// A cursor at a commit that isn't here is a backlog given up on before it was fetched, by this
@@ -248,16 +251,16 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 			d.historyOwed[ref] = true
 		}
 	}
-	wasKeys := maps.Clone(d.msgKeys)
 	wasGroups := slices.Clone(d.st.Groups)
-	d.mergeMessagesLocked(msgs)
-	// Persist any group replies recovered from the bus that weren't on disk yet, so they survive
-	// later restarts even after unrelated commits age them past historyDepth*want (#1266).
-	for _, m := range d.msgs {
-		if !wasKeys[msgKey(m.e)] && d.groupPersonMsgLocked(m.e) {
-			d.logGroupLocked(m.e)
-		}
+	// Record groups discovered during the scan even if the person's own post did not fit in the
+	// direct budget, so their replies stay in bucketGroup instead of being evicted (#1266).
+	for _, g := range discovered {
+		d.addPersonGroupLocked(g)
 	}
+	d.mergeMessagesLocked(msgs)
+	// Rewrite group-messages.jsonl once in chronological order if any retained group reply hasn't
+	// reached disk yet (recovered from history, promoted from bucketOther, or failed earlier).
+	d.syncGroupLogLocked()
 	if !slices.Equal(d.st.Groups, wasGroups) {
 		d.saveLocked()
 	}

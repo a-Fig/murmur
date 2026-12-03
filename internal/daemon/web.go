@@ -378,8 +378,9 @@ func (d *Daemon) recordMessageLocked(e bus.Event) {
 	}
 	promoted, groupsChanged := d.notePersonGroupLocked(e)
 	d.keepMessageLocked(e)
-	for _, prev := range promoted {
-		d.logGroupLocked(prev)
+	if promoted {
+		// Promoted replies predate newer group messages on disk: rewrite once in chronological order.
+		d.rewriteGroupLogLocked()
 	}
 	switch d.msgBucketLocked(e) {
 	case bucketDirect:
