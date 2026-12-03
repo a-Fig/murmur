@@ -153,16 +153,19 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	}
 	keys := d.keyringLocked()
 	want := d.opt.PageMessages
+	hasPerson := d.st.Person != ""
+	groups := maps.Clone(d.personGroups)
 	d.mu.Unlock()
 	sort.Strings(tips)
 
 	person := d.personAddr()
 	var msgs []bus.Event
 	var acts []web.Activity
-	others := 0 // a person's own messages are counted apart, as keepMessageLocked does
+	var olderGroups map[string][]bus.Event
+	others, own := 0, 0 // a person's own messages (including groups they posted in) are counted apart
 	missing, err := d.repo.Recent(ctx, tips, historyDepth*want, d.maxRecord, func(commits []bus.Commit) bool {
 		for _, c := range commits {
-			if others >= want {
+			if others >= want && ((!hasPerson && len(groups) == 0) || own >= maxPersonLog) {
 				break // newest first: the rest are older than the page keeps
 			}
 			e, ok := historyEvent(c, devOf[c.Tip], keys)
@@ -171,17 +174,48 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 			}
 			switch e.Type {
 			case bus.Message:
-				msgs = append(msgs, e)
-				if e.From != person && e.To != person {
-					others++
+				if e.From == person && bus.IsGroup(e.To) && !groups[e.To] {
+					if groups == nil {
+						groups = map[string]bool{}
+					}
+					groups[e.To] = true
+					for _, prev := range olderGroups[e.To] {
+						if own >= maxPersonLog {
+							break
+						}
+						msgs = append(msgs, prev)
+						own++
+					}
+					delete(olderGroups, e.To)
+				}
+				isOwn := e.From == person || e.To == person || (bus.IsGroup(e.To) && groups[e.To])
+				if others < want {
+					msgs = append(msgs, e)
+					if isOwn {
+						own++
+					} else {
+						others++
+					}
+				} else if isOwn {
+					if own < maxPersonLog {
+						msgs = append(msgs, e)
+						own++
+					}
+				} else if hasPerson && bus.IsGroup(e.To) && len(olderGroups[e.To]) < maxPersonLog {
+					if olderGroups == nil {
+						olderGroups = map[string][]bus.Event{}
+					}
+					olderGroups[e.To] = append(olderGroups[e.To], e)
 				}
 			case bus.SessionStarted, bus.SessionStopped:
-				if a, ok := sessionAct(e); ok {
-					acts = append(acts, a)
+				if others < want {
+					if a, ok := sessionAct(e); ok {
+						acts = append(acts, a)
+					}
 				}
 			}
 		}
-		return others < want
+		return others < want || ((hasPerson || len(groups) > 0) && own < maxPersonLog)
 	})
 	if err != nil {
 		return err
@@ -251,15 +285,18 @@ func (d *Daemon) mergeMessagesLocked(events []bus.Event) {
 		return
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].At.Before(all[j].At) })
-	was, wasIDs, wasKeys, wasOwn, wasSeq := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq
+	was, wasIDs, wasKeys, wasOwn, wasSeq, wasGroups := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq, maps.Clone(d.personGroups)
 	d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs = nil, map[string]bool{}, map[string]bool{}, 0
+	for _, e := range all {
+		d.notePersonGroupLocked(e)
+	}
 	for _, e := range all {
 		d.keepMessageLocked(e)
 	}
 	// Everything read back was older than what the page keeps: as it was, numbers and all, so no
 	// page is given again what it has.
 	if len(d.msgs) == len(was) && !slices.ContainsFunc(d.msgs, func(m pageMsg) bool { return !wasKeys[msgKey(m.e)] }) {
-		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq = was, wasIDs, wasKeys, wasOwn, wasSeq
+		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq, d.personGroups = was, wasIDs, wasKeys, wasOwn, wasSeq, wasGroups
 	}
 }
 

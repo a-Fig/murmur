@@ -155,7 +155,9 @@ free-form, Tyler chose the smaller thing: any tag that starts with `group:` is a
   page counts them a member, and the chat theirs, by their posts. Leave group, at the foot of its
   members, stops that: their daemon keeps the groups they left (`state.json`, at most 100) and the
   page leaves their posts there out, until they write in it again. Others' pages still count them by
-  their posts, since nothing on the bus carries the leave.
+  their posts, since nothing on the bus carries the leave. Leaving takes the chat out of "Only
+  conversations you're in", while the chat and every sender's past messages stay reachable in All
+  conversations even once every member has left (#1266).
 - **A device is a group** (#463, Tyler, 2026-11-12; built 2026-11-15): every agent's session on a
   device has `group:device-<its ID>`, so there is one way to name several sessions. An ID that
   starts with `device-` already, as those made since #330 do, gives `group:<its ID>`, which starts

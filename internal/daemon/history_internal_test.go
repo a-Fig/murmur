@@ -175,6 +175,42 @@ func TestHistoryCountsAPersonsMessagesApart(t *testing.T) {
 	}
 }
 
+// Other senders' messages in a group the person has posted in stay with the person's own instead
+// of being evicted by PageMessages — both when sent after the person's post and when sent before
+// it (#1266).
+func TestHistoryKeepsOtherSendersInPersonsGroup(t *testing.T) {
+	d := historyDaemon(2)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	agentBefore := sentAt("agent-before", 1)
+	agentBefore.To = "group:wolf-pack"
+	personPost := sentAt("person-post", 2)
+	personPost.From, personPost.To = d.personAddr(), "group:wolf-pack"
+	agentAfter := sentAt("agent-after", 3)
+	agentAfter.To = "group:wolf-pack"
+	otherGroup := sentAt("other-group", 4)
+	otherGroup.To = "group:unrelated"
+
+	// Live arrival: agent posts first, person posts second, agent replies third, then busy traffic.
+	for _, e := range []bus.Event{agentBefore, personPost, agentAfter, otherGroup, sentAt("noise1", 5), sentAt("noise2", 6)} {
+		d.recordMessageLocked(e)
+	}
+	want := []string{"agent-before", "person-post", "agent-after", "noise1", "noise2"}
+	if got, _ := d.pageSubjects(); !slices.Equal(got, want) || d.ownMsgs != 3 {
+		t.Fatalf("live: page holds %q with ownMsgs=%d, want %q with ownMsgs=3", got, d.ownMsgs, want)
+	}
+
+	// Merge from history in chronological order: all three group:wolf-pack messages survive past PageMessages=2.
+	fresh := historyDaemon(2)
+	fresh.mu.Lock()
+	defer fresh.mu.Unlock()
+	fresh.mergeMessagesLocked([]bus.Event{agentBefore, personPost, agentAfter, otherGroup, sentAt("noise1", 5), sentAt("noise2", 6)})
+	if got, _ := fresh.pageSubjects(); !slices.Equal(got, want) || fresh.ownMsgs != 3 {
+		t.Fatalf("merge: page holds %q with ownMsgs=%d, want %q with ownMsgs=3", got, fresh.ownMsgs, want)
+	}
+}
+
 // The Recent view's activity merges the same way.
 func TestHistoryMergesActivity(t *testing.T) {
 	d := historyDaemon(3)

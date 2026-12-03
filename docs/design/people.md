@@ -46,8 +46,9 @@ own session.
   message does, since a long line on every message is noise. What each session has been told is kept
   in `state.json` by its name, so it outlasts restarts, and a message counts once it reached the
   session.
-- **What the person keeps.** Messages to and from them go to `.git/murmur/person-messages.jsonl`,
-  the last 2,000, apart from the page's 500, so a conversation outlasts a daemon restart. Unread is
+- **What the person keeps.** Messages to and from them — and every sender's messages in group
+  chats they have posted in (#1266) — go to `.git/murmur/person-messages.jsonl`, the last 2,000,
+  apart from the page's 500, so a conversation outlasts a daemon restart and busy traffic. Unread is
   the person's inbox, which holds direct messages only: counting broadcasts would keep the badge lit
   in a busy repo. Their inbox also takes what was sent while the daemon was down, since a person's
   daemon exits soon after their page closes and an agent may answer hours later.

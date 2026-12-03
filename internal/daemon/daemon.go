@@ -546,9 +546,10 @@ type Daemon struct {
 	// since it was. idGone is the IDs whose owner was dropped, oldest first (pageIDLocked).
 	idOwner map[string]string
 	idGone  []string
-	// ownMsgs is how many of msgs are to or from this device's person, which PageMessages doesn't
-	// count (see keepMessageLocked).
-	ownMsgs int
+	// ownMsgs is how many of msgs are to or from this device's person, or in a group chat they
+	// have posted in (personGroups), which PageMessages doesn't count (see keepMessageLocked).
+	ownMsgs      int
+	personGroups map[string]bool
 	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
 	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
 	// them, and historyRead once they have been read for the first time, done or not; both are nil

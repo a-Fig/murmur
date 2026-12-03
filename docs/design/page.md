@@ -54,7 +54,9 @@ from it is in [a person on the page](people.md).
   holds (`internal/daemon/history.go`).
   - *Why not a file.* A daemon never reads what it passes over, so a file would keep the hole, and
     it would be a second copy of every message, in the clear, to keep in step with the bus. A
-    person's own messages stay in their file, which goes back further than the page's 500.
+    person's own messages — including every sender's messages in group chats they have posted in
+    (#1266) — stay in their file, which goes back further than the page's 500, and history walks
+    past the newest 500 (within the 4,000 commits read) to recover them from the fetched logs.
   - *What it costs.* Four git commands for up to 4,000 commits, about 0.2 s each on the Windows
     laptop (2026-11-12), and no request to the remote. It runs in the background, first when a page
     or `lookup` asks, since most daemons are started by a session and never show the page, and again

@@ -369,29 +369,36 @@ func (d *Daemon) pageIDOfLocked(e bus.Event) string {
 
 // recordMessageLocked keeps a message for the page. Every message this daemon reads goes in,
 // whoever it is for: every record is encrypted for the whole team, which could read them all
-// before encryption too. One to or from this device's person goes on disk too. Caller holds mu.
+// before encryption too. One to or from this device's person, or in a group chat they have posted
+// in, goes on disk too (#1266). Caller holds mu.
 func (d *Daemon) recordMessageLocked(e bus.Event) {
 	if d.msgKeys[msgKey(e)] {
 		return
 	}
+	promoted := d.notePersonGroupLocked(e)
 	d.keepMessageLocked(e)
+	for _, prev := range promoted {
+		d.logPersonLocked(prev)
+	}
 	if d.ownPersonMsgLocked(e) {
 		d.logPersonLocked(e)
 	}
 }
 
 // keepMessageLocked adds e to the page's messages, dropping the oldest once there are PageMessages.
-// A person's own messages are counted apart, up to maxPersonLog, so a busy repo doesn't push a
-// person's conversations out from under them. Caller holds mu.
+// A person's own messages (including every sender's in groups they have posted in) are counted
+// apart, up to maxPersonLog, so a busy repo doesn't push a person's conversations out from under
+// them. Caller holds mu.
 func (d *Daemon) keepMessageLocked(e bus.Event) {
+	d.notePersonGroupLocked(e)
 	own := d.ownPersonMsgLocked(e)
 	if own {
 		d.ownMsgs++
 	}
-	drop := func(mine bool) {
+	drop := func(mine bool) bool {
 		i := slices.IndexFunc(d.msgs, func(m pageMsg) bool { return d.ownPersonMsgLocked(m.e) == mine })
 		if i < 0 {
-			return
+			return false
 		}
 		delete(d.msgIDs, d.msgs[i].id)
 		delete(d.msgKeys, msgKey(d.msgs[i].e))
@@ -409,9 +416,9 @@ func (d *Daemon) keepMessageLocked(e bus.Event) {
 		if mine {
 			d.ownMsgs--
 		}
+		return true
 	}
-	if d.ownMsgs > maxPersonLog {
-		drop(true)
+	for d.ownMsgs > maxPersonLog && drop(true) {
 	}
 	if !own && len(d.msgs)-d.ownMsgs >= d.opt.PageMessages {
 		drop(false)

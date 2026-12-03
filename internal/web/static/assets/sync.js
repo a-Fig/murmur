@@ -201,11 +201,15 @@ async function fetchMessages(era) {
 }
 
 // Drops the oldest of what is over each limit, so agents talking among themselves can't push out a
-// person's conversations or the unread messages in them. It needs the account, so it runs once the
-// state has come.
+// person's conversations (including other senders' messages in groups they posted in, #1266) or the
+// unread messages in them. It needs the account, so it runs once the state has come.
 function trimMessages() {
   const addr = me()?.addr;
-  const own = (m) => !!addr && (m.fromAddr === addr || m.toAddr === addr);
+  const groups = new Set();
+  if (addr) {
+    for (const m of ui.messages) if (m.fromAddr === addr && m.toKind === "group") groups.add(m.to);
+  }
+  const own = (m) => !!addr && (m.fromAddr === addr || m.toAddr === addr || (m.toKind === "group" && groups.has(m.to)));
   const ownCount = ui.messages.filter(own).length;
   let overOwn = ownCount - MAX_OWN_MESSAGES;
   let overRest = ui.messages.length - ownCount - MAX_MESSAGES;

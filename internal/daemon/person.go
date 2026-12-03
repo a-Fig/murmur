@@ -35,10 +35,34 @@ const maxPersonLog = 2000
 
 func (d *Daemon) personAddr() string { return bus.Addr(d.device, bus.PersonSession) }
 
-// ownPersonMsgLocked says e is to or from this device's person. Caller holds mu.
+// ownPersonMsgLocked says e is to or from this device's person, or in a group chat they have
+// posted in (#1266). Caller holds mu.
 func (d *Daemon) ownPersonMsgLocked(e bus.Event) bool {
 	addr := d.personAddr()
-	return e.From == addr || e.To == addr
+	return e.From == addr || e.To == addr || (bus.IsGroup(e.To) && d.personGroups[e.To])
+}
+
+// notePersonGroupLocked notes a group chat this device's person has posted in, so every sender's
+// messages in that group stay with the person's own rather than falling out of PageMessages
+// (#1266). Any messages already in memory for that group are counted as the person's now and
+// returned so recordMessageLocked can log them beside the person's post. Caller holds mu.
+func (d *Daemon) notePersonGroupLocked(e bus.Event) []bus.Event {
+	addr := d.personAddr()
+	if e.From != addr || !bus.IsGroup(e.To) || d.personGroups[e.To] {
+		return nil
+	}
+	if d.personGroups == nil {
+		d.personGroups = map[string]bool{}
+	}
+	d.personGroups[e.To] = true
+	var promoted []bus.Event
+	for _, m := range d.msgs {
+		if m.e.To == e.To && m.e.From != addr {
+			d.ownMsgs++
+			promoted = append(promoted, m.e)
+		}
+	}
+	return promoted
 }
 
 // resolvePersonLocked finds who is called name: whoever claimed it in the names registry (#268), then
@@ -201,6 +225,9 @@ func (d *Daemon) loadPersonLog() {
 	f.Close() // before rewritePersonLog: Windows won't rename over a file that is open
 	long := len(events) > 2*maxPersonLog
 	events = events[max(len(events)-maxPersonLog, 0):]
+	for _, e := range events {
+		d.notePersonGroupLocked(e)
+	}
 	for _, e := range events {
 		if !d.msgKeys[msgKey(e)] { // a line written twice is one message
 			d.keepMessageLocked(e)
