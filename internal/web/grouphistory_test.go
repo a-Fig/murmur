@@ -175,3 +175,55 @@ func TestAccountGroupsSurvivePostEviction(t *testing.T) {
 		"members-after-leave: quiet-otter",
 	})
 }
+
+const firstPollSnapshotHarness = `
+const vm = require("vm");
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const ctx = {
+  ui: {
+    // /api/state returned before readHistory discovered group:wolf-pack (stale account.groups).
+    state: { account: { name: "tyler", addr: "laptop/human", groups: [] } },
+    messages: [],
+    ids: new Set(),
+    cursor: "",
+  },
+  MAX_MESSAGES: 2,
+  MAX_OWN_MESSAGES: 2,
+  MAX_GROUP_MESSAGES: 5,
+  tokenEra: 1,
+  arrivedAt: 0,
+  personNames: new Set(),
+  learn: () => {},
+  when: () => 1000,
+  api: async () => ({
+    cursor: "run-5",
+    groups: ["group:wolf-pack"], // /api/messages snapshot after readHistory
+    messages: [
+      { id: "r1", from: "quiet-otter", fromAddr: "laptop/aaaaaa", toKind: "group", to: "group:wolf-pack" },
+      { id: "r2", from: "brisk-finch", fromAddr: "laptop/bbbbbb", toKind: "group", to: "group:wolf-pack" },
+      { id: "n1", from: "quiet-otter", fromAddr: "laptop/aaaaaa", toKind: "all", to: "*" },
+      { id: "n2", from: "quiet-otter", fromAddr: "laptop/aaaaaa", toKind: "all", to: "*" },
+      { id: "n3", from: "quiet-otter", fromAddr: "laptop/aaaaaa", toKind: "all", to: "*" },
+    ],
+  }),
+};
+vm.createContext(ctx);
+vm.runInContext(src + "\nthis.fetchMessages = fetchMessages; this.trimMessages = trimMessages;", ctx);
+(async () => {
+  const msgGroups = await ctx.fetchMessages(1);
+  ctx.trimMessages(msgGroups);
+  console.log("groups: " + msgGroups.join(","));
+  console.log("kept: " + ctx.ui.messages.map((m) => m.id).join(","));
+})();
+`
+
+// Even when /api/state finishes before readHistory and returns stale account.groups, trimming
+// against the groups snapshot returned by /api/messages keeps recovered group replies (#1266).
+func TestFirstPollTrimsAgainstMessagesGroupSnapshot(t *testing.T) {
+	got := runPage(t, firstPollSnapshotHarness, "me", "fetchMessages", "trimMessages")
+	wantLines(t, got, []string{
+		"groups: group:wolf-pack",
+		"kept: r1,r2,n2,n3",
+	})
+}

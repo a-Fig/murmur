@@ -635,18 +635,18 @@ func (f *fixtures) SetColor(ctx context.Context, color int) (web.Account, error)
 }
 
 // Messages uses the count of messages seen as its cursor.
-func (f *fixtures) Messages(ctx context.Context, cursor string) ([]web.Message, string, error) {
+func (f *fixtures) Messages(ctx context.Context, cursor string) ([]web.Message, string, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	from := 0
 	if cursor != "" {
 		n, err := strconv.Atoi(cursor)
 		if err != nil || n < 0 || n > len(f.messages) {
-			return nil, "", errors.New("bad cursor")
+			return nil, "", nil, errors.New("bad cursor")
 		}
 		from = n
 	}
-	return append([]web.Message(nil), f.messages[from:]...), strconv.Itoa(len(f.messages)), nil
+	return append([]web.Message(nil), f.messages[from:]...), strconv.Itoa(len(f.messages)), nil, nil
 }
 
 // SetNick takes a nickname the way the daemon does, refusing another device's ID or person.

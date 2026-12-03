@@ -421,7 +421,7 @@ func (d *Daemon) rewriteMsgLog(path string, events []bus.Event, what string) boo
 		}
 	}
 	tmp := path + ".tmp"
-	err := os.WriteFile(tmp, []byte(b.String()), 0o600)
+	err := writeSynced(tmp, []byte(b.String()))
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}

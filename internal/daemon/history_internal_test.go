@@ -100,7 +100,7 @@ func TestHistoryIsGivenToAPageThatHoldsACursor(t *testing.T) {
 	ctx := context.Background()
 	call := func(cursor string) ([]string, string) {
 		t.Helper()
-		msgs, next, err := src.Messages(ctx, cursor)
+		msgs, next, _, err := src.Messages(ctx, cursor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -369,7 +369,17 @@ func TestSyncGroupLogWritesChronologicalPromotedAndBackfilledReplies(t *testing.
 	reply2 := sentAt("00000000000000a2", 15)
 	reply2.To, reply2.Subject = "group:wolf-pack", "reply-2"
 	d.mergeMessagesLocked([]bus.Event{reply2})
+	synced := 0
+	wasSync := syncFile
+	syncFile = func(f *os.File) error {
+		synced++
+		return wasSync(f)
+	}
+	defer func() { syncFile = wasSync }()
 	d.syncGroupLogLocked()
+	if synced == 0 {
+		t.Fatal("rewriteMsgLog didn't flush via writeSynced")
+	}
 
 	// Reload on a fresh daemon and verify order and completeness on disk.
 	raw, err := os.ReadFile(d.groupLogPath())

@@ -481,11 +481,11 @@ func (d *Daemon) cursorSeq(cursor string) (uint64, error) {
 // by the senders' clocks. Once earlier ones are read back from the logs (history.go), all the page
 // has are in the order of their senders' clocks, as what is read back has no order of arrival; the
 // page sorts what it shows.
-func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message, string, error) {
+func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message, string, []string, error) {
 	d := s.d
 	after, err := d.cursorSeq(cursor)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	d.awaitHistory(ctx)
 	d.mu.Lock()
@@ -522,7 +522,7 @@ func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message,
 		}
 		out = append(out, msg)
 	}
-	return out, d.cursor(d.msgSeq), nil
+	return out, d.cursor(d.msgSeq), slices.Clone(d.st.Groups), nil
 }
 
 // pageSettings is what settings.json holds: the human's choices, and nothing the daemon works out.

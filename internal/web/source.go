@@ -16,7 +16,7 @@ type Source interface {
 	State(ctx context.Context) (State, error)
 	// Messages returns the messages after cursor, oldest first, and the cursor to pass next
 	// time. An empty cursor asks for the most recent ones, as many as the source keeps.
-	Messages(ctx context.Context, cursor string) (msgs []Message, next string, err error)
+	Messages(ctx context.Context, cursor string) (msgs []Message, next string, groups []string, err error)
 	// Activity returns what sessions did, other than send messages, after cursor, oldest first,
 	// and the cursor to pass next time (#448). An empty cursor asks for as much as the source keeps.
 	Activity(ctx context.Context, cursor string) (acts []Activity, next string, err error)
