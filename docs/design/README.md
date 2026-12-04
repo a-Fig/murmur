@@ -54,8 +54,8 @@ you change one. The rest is in the files it links to.
   every session.
 - **A record keeps the protection of the mode in effect when it was written:** events and presence
   go out encrypted in Team and Private, in the clear in Off ([encryption](encryption.md) says who
-  can read them). Messages, the text in their files, status lines and titles are checked for
-  secrets first, since the bus keeps everything ([VISION](../VISION.md), "Leaked secrets"); not all
+  can read them). Messages, the text read from their files (not what is compressed, such as a zip),
+  status lines and titles are checked for secrets first, since the bus keeps everything ([VISION](../VISION.md), "Leaked secrets"); not all
   of presence is, such as a branch name from git.
 
 ## Which test to write

@@ -28,8 +28,9 @@ Returning to Team creates a fresh team key for new traffic.
 
 Tyler's decision (2026-11-10), made before there were other modes: **every device that can push,
 and has published its key, reads everything ever sent on the bus**, direct messages and history
-included. In Team mode now, a published key earns a grant, and the grant opens what was written
-with the team keys in it; earlier Private and Off records stay [as written](#repo-encryption-modes).
+included. In Team mode now, a device whose signed presence names the current epoch is granted the
+keys it lacks by a device that holds that epoch's key, and the grant opens what was written with the
+team keys in it; earlier Private and Off records stay [as written](#repo-encryption-modes).
 #257's first design
 encrypted each record for the devices seen in the last 6 minutes, so a laptop closed overnight came
 back to a gap it could never fill, and a new device could read nothing from before it joined. A team
@@ -176,8 +177,8 @@ key replaced it.
   encrypts neither events nor presence. The team public key is readable by anyone, so a device can
   write before it holds any private half. An encrypted event's whole content goes inside the box.
   An encrypted presence keeps readable its device ID, time, box key, format version, admin
-  capability (`teamAdmin`) and the session names and IDs the registry holds (see "The name registry
-  stays in the clear" below). Commit subjects are `event` and `presence`; they used to repeat the
+  capability (`teamAdmin`) and its sessions' names and IDs (see "The name registry stays in the
+  clear" below). Commit subjects are `event` and `presence`; they used to repeat the
   content.
 - **A device waiting for a grant** can send at once. Reading a log stops at the first record for an
   epoch it hasn't been granted, and goes on from there once it is, so nothing is missed. A box for a
@@ -224,7 +225,8 @@ key replaced it.
 - **The name registry stays in the clear, and unsealed.** It holds random names, device IDs and
   random session IDs, and a device must read it before it can name a session, which may be before it
   holds the team key. For the same reason an encrypted presence carries its sessions' names and IDs
-  beside the box, which exposes nothing the registry doesn't.
+  beside the box. That is what the registry shows, except that a session that took a name set aside
+  shows in presence before its assignment lands ([session names](session-names.md)).
 - **What anyone who can read a public repo still sees:** device IDs (since #330 a new one says
   nothing of the machine, but one made before begins with a slug of its hostname); when each device
   writes, how many records and how large; the team key IDs each record is encrypted for; which
