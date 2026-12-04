@@ -191,12 +191,15 @@ key replaced it.
   shows in presence before its assignment lands ([session names](session-names.md)).
 - **What anyone who can read a public repo still sees:** device IDs (since #330 a new one says
   nothing of the machine, but one made before begins with a slug of its hostname); when each device
-  writes, how many records and how large; the team key IDs each record is encrypted for; which
-  devices each team key was granted to, and when; each device's public keys; the name registry,
-  with each clone's commit fingerprint ([counting](counting.md), #1244), which shows which devices
-  commit as one email;
+  writes, how many records and how large; the key IDs each record is encrypted for (team key IDs in
+  Team mode, and recipient device IDs in Private mode); which devices each team key was granted to,
+  and when; each device's public keys; the name registry, with each clone's commit fingerprint
+  ([counting](counting.md), #1244), which shows which devices commit as one email;
   `refs/murmur/reported`; and that some message carried files, with about how large they were
-  together ([files](files.md)). Not messages, subjects, who sent what to whom, statuses, branches,
+  together ([files](files.md)). In Private mode, each boxed message lists its recipient device IDs
+  in the clear on the sender's log and each receipt names the original sender's device, so anyone
+  reading a public repo can see which device wrote to which, when, and roughly how much. Not
+  messages, subjects, which sessions spoke (or who wrote to whom in Team mode), statuses, branches,
   tags, hosts, owners, agents, rosters, or a file's name, size or contents.
 - **Open, for Tyler** (#156): whether the census (#199) should keep anything readable, such as
   `owner` or an event's kind (since #550 it estimates messages and sessions instead; [counting
