@@ -358,17 +358,84 @@ func (s *sendRoots) openAntigravityTemp(home string) (sendRoot, bool, bool) {
 	return root, true, true
 }
 
-// add adds root, unless it is one already, or is the git directory or inside it: a registration an
+// hasGitComponent reports whether any path component of path is ".git" regardless of case,
+// splitting only on the host OS's path separators.
+func hasGitComponent(path string) bool {
+	for _, part := range strings.FieldsFunc(path, func(r rune) bool {
+		return r == filepath.Separator || (runtime.GOOS == "windows" && r == '/')
+	}) {
+		if strings.EqualFold(part, ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+// isGitHead reports whether a HEAD entry is a regular file or a symlink whose target starts with
+// "refs/", without following the link.
+func isGitHead(info os.FileInfo, readlink func() (string, error)) bool {
+	if info.Mode().IsRegular() {
+		return true
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := readlink()
+		// Windows stores and reads back a link's target with backslashes.
+		return err == nil && strings.HasPrefix(filepath.ToSlash(target), "refs/")
+	}
+	return false
+}
+
+// isGitDirRoot reports whether r looks like a git directory by its contents: a HEAD file or
+// refs/ symlink alongside either an objects directory or a regular commondir file.
+func isGitDirRoot(r *os.Root) bool {
+	if r == nil {
+		return false
+	}
+	head, err := r.Lstat("HEAD")
+	if err != nil || !isGitHead(head, func() (string, error) { return r.Readlink("HEAD") }) {
+		return false
+	}
+	if obj, err := r.Lstat("objects"); err == nil && obj.IsDir() {
+		return true
+	}
+	cd, err := r.Lstat("commondir")
+	return err == nil && cd.Mode().IsRegular()
+}
+
+// isGitDirPath reports whether dir is this clone's git directory, has a ".git" component, or has
+// git directory contents (HEAD + objects/ or commondir).
+func (s *sendRoots) isGitDirPath(dir string) bool {
+	if hasGitComponent(dir) {
+		return true
+	}
+	if s.git != nil {
+		if info, err := s.stat(dir); err == nil && os.SameFile(info, s.git) {
+			return true
+		}
+	}
+	headPath := filepath.Join(dir, "HEAD")
+	head, err := s.stat(headPath)
+	if err != nil || !isGitHead(head, func() (string, error) { return s.readlink(headPath) }) {
+		return false
+	}
+	if obj, err := s.stat(filepath.Join(dir, "objects")); err == nil && obj.IsDir() {
+		return true
+	}
+	cd, err := s.stat(filepath.Join(dir, "commondir"))
+	return err == nil && cd.Mode().IsRegular()
+}
+
+// add adds root, unless it is one already, or is a git directory or inside one: a registration an
 // agent wrote can name the git directory as a worktree.
 func (s *sendRoots) add(root sendRoot) bool {
 	if slices.ContainsFunc(s.roots, func(r sendRoot) bool { return os.SameFile(r.id, root.id) }) {
 		return false
 	}
-	if s.git != nil && os.SameFile(root.id, s.git) {
+	if s.git != nil && os.SameFile(root.id, s.git) || isGitDirRoot(root.r) || rootPathHasGitComponent(root.r) {
 		return false // its handle, though its path was swapped since it was looked at
 	}
 	for dir := root.path; ; dir = filepath.Dir(dir) {
-		if info, err := s.stat(dir); err == nil && os.SameFile(info, s.git) {
+		if s.isGitDirPath(dir) {
 			return false
 		}
 		if filepath.Dir(dir) == dir {
@@ -656,11 +723,16 @@ func (s *sendRoots) openSend(path string) (*os.File, error) {
 		}
 		rest = append([]string{filepath.Base(dir)}, rest...)
 	}
-	// Nor is a root inside the git directory, however it got there since it was added (#773).
-	for up := dir; filepath.Dir(up) != up; {
-		up = filepath.Dir(up)
-		if info, err := s.stat(up); err == nil && s.git != nil && os.SameFile(info, s.git) {
+	// Nor is a root a git directory or inside one, however it got there since it was added (#773).
+	if isGitDirRoot(root.r) || rootPathHasGitComponent(root.r) {
+		return nil, errOutside
+	}
+	for up := dir; ; up = filepath.Dir(up) {
+		if s.isGitDirPath(up) {
 			return nil, errOutside
+		}
+		if filepath.Dir(up) == up {
+			break
 		}
 	}
 	if len(rest) == 0 {

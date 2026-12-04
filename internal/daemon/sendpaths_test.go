@@ -198,3 +198,175 @@ func TestSendTakesTempByItsShortName(t *testing.T) {
 		}
 	}
 }
+
+func TestSendRefusesAnyGitFolder(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	clone := filepath.Dir(a.gitDir)
+
+	nested := filepath.Join(clone, "nested")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, nested, "init", "-q")
+	nestedConfig := filepath.Join(nested, ".git", "config")
+	nestedOrdinary := putFile(t, filepath.Join(nested, "notes.txt"))
+
+	tempGit := putFile(t, filepath.Join(temp, ".Git", "config"))
+	tempUpperGit := putFile(t, filepath.Join(temp, "other", ".GIT", "config"))
+
+	bare := filepath.Join(temp, "bare.git")
+	git(t, temp, "init", "-q", "--bare", bare)
+	bareConfig := filepath.Join(bare, "config")
+
+	// A git directory under a non-.git name (such as a Windows 8.3 alias like GIT~1 or a separate
+	// git dir) is still refused by its git directory contents (HEAD + objects/ or commondir).
+	aliasDir := filepath.Join(temp, "GIT~1")
+	putFile(t, filepath.Join(aliasDir, "HEAD"))
+	if err := os.MkdirAll(filepath.Join(aliasDir, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasConfig := putFile(t, filepath.Join(aliasDir, "config"))
+
+	wtDir := filepath.Join(temp, "wtmeta")
+	putFile(t, filepath.Join(wtDir, "HEAD"))
+	putFile(t, filepath.Join(wtDir, "commondir"))
+	wtConfig := putFile(t, filepath.Join(wtDir, "config"))
+
+	// Ordinary files, including directories with only HEAD or only objects/, still send.
+	tempOrdinary := putFile(t, filepath.Join(temp, "plain.txt"))
+	putFile(t, filepath.Join(temp, "only-head", "HEAD"))
+	onlyHeadFile := putFile(t, filepath.Join(temp, "only-head", "notes.txt"))
+	if err := os.MkdirAll(filepath.Join(temp, "only-objects", "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	onlyObjectsFile := putFile(t, filepath.Join(temp, "only-objects", "notes.txt"))
+
+	refused := map[string]string{
+		"nested repo .git/config":          nestedConfig,
+		"temp .Git/config":                 tempGit,
+		"temp other/.GIT/config":           tempUpperGit,
+		"bare repo config":                 bareConfig,
+		"aliased git dir config":           aliasConfig,
+		"worktree git dir (commondir) cfg": wtConfig,
+	}
+	for what, path := range refused {
+		if err := sendOne(a, "aaaaaa", path); !strings.Contains(err, refusedSend) {
+			t.Errorf("%s: %q, want it refused", what, err)
+		}
+	}
+	for what, path := range map[string]string{
+		"ordinary file in nested repo": nestedOrdinary,
+		"ordinary file in temp":        tempOrdinary,
+		"folder with only HEAD":        onlyHeadFile,
+		"folder with only objects/":    onlyObjectsFile,
+	} {
+		if err := sendOne(a, "aaaaaa", path); err != "" {
+			t.Errorf("%s: %s", what, err)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		// On Unix, backslash is a legal filename character, so build\.git is not a .git component.
+		backslashFile := putFile(t, filepath.Join(temp, `build\.git`))
+		if err := sendOne(a, "aaaaaa", backslashFile); err != "" {
+			t.Errorf("unix filename containing backslash before .git: %s", err)
+		}
+		backslashDirFile := putFile(t, filepath.Join(temp, `dir\.git`, "notes.txt"))
+		if err := sendOne(a, "aaaaaa", backslashDirFile); err != "" {
+			t.Errorf("unix dir containing backslash before .git: %s", err)
+		}
+	}
+
+	// Send roots placed inside a .git folder or a bare git directory are refused too.
+	for what, rootDir := range map[string]string{
+		"temp root inside nested .git": filepath.Join(nested, ".git", "hooks"),
+		"temp root inside bare repo":   filepath.Join(bare, "hooks"),
+	} {
+		inside := putFile(t, filepath.Join(rootDir, "sample.txt"))
+		b := newDeviceWith(t, remote, func(d *device) { d.tempDir = rootDir })
+		b.session("bbbbbb", "")
+		if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
+			t.Errorf("%s: %q, want it refused", what, err)
+		}
+	}
+}
+
+func TestSendRefusesSymlinkHeadGitDir(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	symlinkGit := filepath.Join(temp, "legacy-git-dir")
+	if err := os.MkdirAll(filepath.Join(symlinkGit, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("refs/heads/main", filepath.Join(symlinkGit, "HEAD")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks require privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+	cfg := putFile(t, filepath.Join(symlinkGit, "config"))
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	if err := sendOne(a, "aaaaaa", cfg); !strings.Contains(err, refusedSend) {
+		t.Errorf("git dir with symlink HEAD -> refs/heads/main: %q, want it refused", err)
+	}
+	// Also refused when a send root sits inside it.
+	hooks := filepath.Join(symlinkGit, "hooks")
+	inside := putFile(t, filepath.Join(hooks, "sample.txt"))
+	b := newDeviceWith(t, remote, func(d *device) { d.tempDir = hooks })
+	b.session("bbbbbb", "")
+	if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
+		t.Errorf("temp root inside symlink-HEAD git dir: %q, want it refused", err)
+	}
+}
+
+func TestSendRefusesGitFolderByShortName(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("short names are Windows'")
+	}
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	clone := filepath.Dir(a.gitDir)
+
+	nested := filepath.Join(clone, "nested")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, nested, "init", "-q")
+	nestedGit := filepath.Join(nested, ".git")
+	tempGit := filepath.Join(temp, ".Git")
+	putFile(t, filepath.Join(tempGit, "config"))
+	tempGitSub := filepath.Join(tempGit, "sub")
+	putFile(t, filepath.Join(tempGitSub, "sample.txt"))
+
+	shortNested := shortName(nestedGit)
+	shortTemp := shortName(tempGit)
+	nestedAliased := shortNested != "" && !strings.EqualFold(filepath.Base(shortNested), ".git")
+	tempAliased := shortTemp != "" && !strings.EqualFold(filepath.Base(shortTemp), ".git")
+	if !nestedAliased && !tempAliased {
+		t.Skipf("8.3 short names for .git are not available on this volume: %q, %q", shortNested, shortTemp)
+	}
+	if nestedAliased {
+		if err := sendOne(a, "aaaaaa", filepath.Join(shortNested, "config")); !strings.Contains(err, refusedSend) {
+			t.Errorf("windows 8.3 alias of nested .git (%s): %q, want it refused", shortNested, err)
+		}
+	}
+	if tempAliased {
+		if err := sendOne(a, "aaaaaa", filepath.Join(shortTemp, "config")); !strings.Contains(err, refusedSend) {
+			t.Errorf("windows 8.3 alias of temp .Git (%s): %q, want it refused", shortTemp, err)
+		}
+		shortRoot := filepath.Join(shortTemp, "sub")
+		b := newDeviceWith(t, remote, func(d *device) { d.tempDir = shortRoot })
+		b.session("bbbbbb", "")
+		if err := sendOne(b, "bbbbbb", filepath.Join(shortRoot, "sample.txt")); !strings.Contains(err, refusedSend) {
+			t.Errorf("temp root via 8.3 alias of .Git (%s): %q, want it refused", shortRoot, err)
+		}
+	}
+}

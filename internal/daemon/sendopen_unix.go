@@ -5,6 +5,7 @@ package daemon
 import (
 	"errors"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -14,7 +15,8 @@ import (
 // between a look and the opening can't get past them: O_NOFOLLOW refuses a link, and O_NONBLOCK keeps
 // a named pipe from holding the open until something writes to it, past any cancellation, as
 // os.Root's opening would (Sol's reviews of #773). What was opened is then looked at through its
-// handle: a folder for each part but the last, never the git directory, and a file for the last.
+// handle: a folder for each part but the last, never the git directory or any .git component
+// regardless of case, and a file for the last.
 func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 	cur, err := root.r.Open(".")
 	if err != nil {
@@ -22,6 +24,9 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 	}
 	defer func() { cur.Close() }()
 	for i, part := range rest {
+		if strings.EqualFold(part, ".git") {
+			return nil, errOutside
+		}
 		if sendRace != nil {
 			sendRace(part)
 		}
@@ -51,7 +56,7 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 				return nil, errNotFile
 			}
 			return f, nil
-		case !info.IsDir() || s.git != nil && os.SameFile(info, s.git):
+		case !info.IsDir() || s.git != nil && os.SameFile(info, s.git) || isGitDirFD(int(f.Fd())):
 			f.Close()
 			return nil, errOutside
 		}
@@ -59,4 +64,28 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 		cur = f
 	}
 	return nil, errNotFile
+}
+
+// isGitDirFD reports whether the open directory fd looks like a git directory by its contents:
+// a HEAD file or refs/ symlink alongside either an objects directory or a regular commondir file.
+func isGitDirFD(fd int) bool {
+	var st unix.Stat_t
+	if err := unix.Fstatat(fd, "HEAD", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return false
+	}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFLNK:
+		buf := make([]byte, 256)
+		n, err := unix.Readlinkat(fd, "HEAD", buf)
+		if err != nil || !strings.HasPrefix(string(buf[:n]), "refs/") {
+			return false
+		}
+	default:
+		return false
+	}
+	if err := unix.Fstatat(fd, "objects", &st, unix.AT_SYMLINK_NOFOLLOW); err == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+		return true
+	}
+	return unix.Fstatat(fd, "commondir", &st, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG
 }
