@@ -180,6 +180,8 @@ Tyler, 2026-11-10, #399. A leave can't remove the per-user entries, because one 
 repo the user joined and a leave can't tell whether its repo was the last. Uninstall can, because it
 reads the record of this machine's clones (`internal/clones`).
 
+- It refuses while a clone on the record owns its repo's mesh, unless `--owner-ok` is passed
+  ([mesh owner](encryption.md#mesh-owner)).
 - It refuses while a clone on the record is still joined, or with `--leave` leaves each first. It
   then takes out what join wrote per user in every agent configuration join registers in, T3's
   instances included, by join's rules: links written through, JSON re-parsed before it is written, a

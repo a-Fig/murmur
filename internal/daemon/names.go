@@ -197,7 +197,7 @@ func (d *Daemon) nameOnOthersLocked(name, addr string) bool {
 // Anyone with push access can write any ref, so the tip may be junk, or a history that no longer
 // holds what this daemon read before. Nothing read is ever forgotten; but the registry then no
 // longer holds every name for daemons that join later, so the next commit this daemon writes there
-// is a new root with a snapshot of every used name (see attemptName), and one is written without
+// is a new root with a snapshot of every used name (see pushNames), and one is written without
 // waiting for a session to need a name, if the registry is missing any. A presence showing a name
 // never seen here has the registry read again from its start, to see whether it lost the name
 // (see notePresenceNameLocked).
@@ -220,7 +220,7 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if sha == "" && good != "" {
 		// A registry this daemon has read or written, and a listing that says it isn't there. A
 		// sync lists the remote before it takes advMu, so the listing can be older than this
-		// daemon's own push of the registry, which attemptName records under advMu: the first
+		// daemon's own push of the registry, which pushNames records under advMu: the first
 		// name, pushed and recorded while the sync waited for the lock. That is no deletion, and
 		// taking it for one sets the registry to be repaired, which replaces its history with a
 		// snapshot (#80). A listing that shows an older tip is mended by the fetch that follows

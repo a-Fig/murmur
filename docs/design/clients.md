@@ -116,9 +116,10 @@ since it wasn't installed). The details, and where each came from, are in the co
     where the socket is a named pipe opened by OpenCode's runtime, Bun.
 - **`opencode run` without `--attach`**, in either version, exits when its turn ends, so what the
   hook hands over at the turn's end is marked read and never acted on.
-- **Titles and approval.** Outside T3 no title is read for these agents. OpenCode and Grok have a
-  rule for tool approval, which join writes; Muse and Pi have none, so in T3 outside full-access
-  mode they ask before each call.
+- **Titles and approval.** Outside T3 a title is read for Pi, from its session file
+  ([presence](presence.md)), and none for the others here. OpenCode and Grok have a rule for tool
+  approval, which join writes; Muse and Pi have none, so in T3 outside full-access mode they ask
+  before each call.
 
 ## Claude Code's hook is per user
 

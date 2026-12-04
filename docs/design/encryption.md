@@ -26,8 +26,9 @@ Returning to Team creates a fresh team key for new traffic.
 
 ## Team keys and records
 
-Tyler's decision (2026-11-10): **every device that can push, and has published its key, reads
-everything ever sent on the bus**, direct messages and history included. #257's first design
+Tyler's decision (2026-11-10), which Team mode follows: **every device that can push, and has
+published its key, reads everything ever sent on the bus**, direct messages and history included.
+#257's first design
 encrypted each record for the devices seen in the last 6 minutes, so a laptop closed overnight came
 back to a gap it could never fill, and a new device could read nothing from before it joined. A team
 key replaced it.
@@ -163,14 +164,16 @@ key replaced it.
   - Granted keys are kept in `.git/murmur/team-keys` (0600), which only grows, so a rewritten team
     ref takes nothing away. If that file is lost and `state.json` stays, the daemon reads the team
     ref again and gets its keys back with no teammate around.
-- **Records.** Each event and presence is encrypted once, with a fresh content key wrapped the way
-  age does it (an ephemeral X25519 key, HKDF-SHA256 and AES-256-GCM, all Go standard library;
-  `internal/bus/box.go`). A presence is encrypted for the current team key; an event also for its
-  writer's device, which reads its own log to queue a message between two of its sessions and would
-  otherwise stop there until granted. The team public key is readable by anyone, so a device can
-  write before it holds any private half. An event's whole content goes inside the box. A presence
-  keeps its device ID, time and box key readable. Commit subjects are `event` and `presence`; they
-  used to repeat the content.
+- **Records.** An encrypted event or presence is encrypted once, with a fresh content key wrapped
+  the way age does it (an ephemeral X25519 key, HKDF-SHA256 and AES-256-GCM, all Go standard
+  library; `internal/bus/box.go`). In Team mode a presence is encrypted for the current team key;
+  an event also for its writer's device, which reads its own log to queue a message between two of
+  its sessions and would otherwise stop there until granted. Private encrypts messages, group adds
+  and receipts for devices instead ([the modes](#repo-encryption-modes)) and everything else as
+  Team does; Off encrypts neither events nor presence. The team public key is readable by anyone,
+  so a device can write before it holds any private half. An encrypted event's whole content goes
+  inside the box. An encrypted presence keeps its device ID, time and box key readable. Commit
+  subjects are `event` and `presence`; they used to repeat the content.
 - **A device waiting for a grant** can send at once. Reading a log stops at the first record for an
   epoch it hasn't been granted, and goes on from there once it is, so nothing is missed. A box for a
   key the team ref doesn't show waits one full read of the team ref, since a rotation's first
@@ -185,8 +188,8 @@ key replaced it.
   if anyone on the current roster is gone (read access counts as gone) or it can read no roster;
   `--force` always does. When someone has only joined, it rewrites the roster with no new key.
   **Someone who joined and left between two runs was never on a roster, so their leaving isn't
-  seen**; only `--force` covers that. When rotation should run by itself is open (Tyler, 2026-11-10:
-  the structure first).
+  seen**; only `--force` covers that. The owner can also have rotation run by itself
+  ([automatic rotation](#automatic-rotation)).
 - **Missing keys.** In Team and Private a daemon refuses a message that needs an unavailable
   recipient key. A device can publish plaintext when the owner has chosen Off.
 - **Older daemons.** A daemon from before encryption passes over `box` events and sees an updated
@@ -228,7 +231,7 @@ key replaced it.
   tags, hosts, owners, agents, rosters, or a file's name, size or contents.
 - **Open, for Tyler** (#156): whether the census (#199) should keep anything readable, such as
   `owner` or an event's kind (since #550 it estimates messages and sessions instead; [counting
-  use](counting.md)); and when a rotation should happen without anyone running `mur rotate`.
+  use](counting.md)).
 
 ## Mesh owner
 

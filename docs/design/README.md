@@ -21,8 +21,8 @@ you change one. The rest is in the files it links to.
 
 ## Who owns which state
 
-- **Messages:** the sender's own log, `refs/murmur/mesh/<deviceId>`, encrypted.
-  [delivery](delivery.md), [encryption](encryption.md)
+- **Messages:** the sender's own log, `refs/murmur/mesh/<deviceId>`, encrypted unless the repo's
+  mode is Off. [delivery](delivery.md), [encryption](encryption.md)
 - **Who is on, and what they're doing:** each device's `refs/murmur/presence/<deviceId>`.
   [presence](presence.md)
 - **Session names:** `refs/murmur/names`, shared by every device. [session names](session-names.md)
@@ -52,9 +52,9 @@ you change one. The rest is in the files it links to.
   writes to the device's log and the team key. A function whose name ends in `Locked` expects its
   caller to hold `mu`. Git calls and process starts happen outside it, so a slow one can't stall
   every session.
-- **What goes on the bus is encrypted** ([encryption](encryption.md)), and every text is checked
-  for secrets before it is sent, since the bus keeps everything ([VISION](../VISION.md), "Leaked
-  secrets").
+- **Events and presence are encrypted unless the repo's mode is Off**
+  ([encryption](encryption.md) says who can read them), and every text is checked for secrets
+  before it is sent, since the bus keeps everything ([VISION](../VISION.md), "Leaked secrets").
 
 ## Which test to write
 

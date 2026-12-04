@@ -58,14 +58,16 @@ Setup:
                                 CLAUDE.md that invites agents to join, as a commit pushed to the default
                                 branch; --refs-only makes only Murmur's refs; --no-push only edits the
                                 files here and pushes nothing, so join refuses until a pushing init runs
-  mur join [--leave]            join Murmur in this repo, after the user agreed (an agent runs this); needs
+  mur join [--leave] [--outside-home]
+                                join Murmur in this repo, after the user agreed (an agent runs this); needs
                                 the ref mur init makes; the agent's session joins too, even one that
-                                started outside the repo; --leave undoes it
-  mur uninstall [--leave] [--owner-ok]
+                                started outside the repo; --leave undoes it; --outside-home writes agent
+                                settings outside a home in the temporary folder, left alone otherwise
+  mur uninstall [--leave] [--owner-ok] [--outside-home]
                                 remove Murmur from this machine for you: its server, hooks and skills from
                                 every agent, its daemons, its folder in your config directory; refuses
                                 while a repo here is joined, unless --leave leaves each first, and while
-                                a clone here owns its mesh, unless --owner-ok
+                                a clone here owns its mesh, unless --owner-ok; --outside-home as for join
 
 For humans:
   mur ui [--no-open]            open the page in a browser, to see sessions and messages and to message
