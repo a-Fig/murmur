@@ -322,7 +322,7 @@ type pageMsg struct {
 }
 
 // msgKey says which message e is, for the page's list: its ID, who sent it and when. The ID
-// alone used to (#603). An honest ID is 32 random bits and rarely repeats, but a device can
+// alone used to (#603). An honest ID is 32 random bits, but a device can
 // write any ID it likes, and a second message with an ID the list held was dropped without a
 // word: a device could hide its own later message from every page, and after a restart, when
 // the list is read back in the order of the senders' clocks, put a message of its own in the

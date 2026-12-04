@@ -5,8 +5,8 @@ shared Team history without exchanging keys by hand. The mesh owner can change t
 
 ## Repo encryption modes
 
-- **Team.** Messages use the shared team key. Devices that receive grants can read Team history,
-  including earlier conversations between other teammates.
+- **Team.** Messages use the shared team key. Devices that receive grants can read history written
+  with the team keys they received, including earlier conversations between other teammates.
 - **Private.** Each message and its attachments are readable by the sender's device and the
   recipient devices selected when the message is sent. Group messages and broadcasts use the
   devices addressed at that moment. A later join gives a device no extra access to earlier Private
@@ -26,8 +26,10 @@ Returning to Team creates a fresh team key for new traffic.
 
 ## Team keys and records
 
-Tyler's decision (2026-11-10), which Team mode follows: **every device that can push, and has
-published its key, reads everything ever sent on the bus**, direct messages and history included.
+Tyler's decision (2026-11-10), made before there were other modes: **every device that can push,
+and has published its key, reads everything ever sent on the bus**, direct messages and history
+included. In Team mode now, a published key earns a grant, and the grant opens what was written
+with the team keys in it; earlier Private and Off records stay [as written](#repo-encryption-modes).
 #257's first design
 encrypted each record for the devices seen in the last 6 minutes, so a laptop closed overnight came
 back to a gap it could never fill, and a new device could read nothing from before it joined. A team
@@ -166,14 +168,17 @@ key replaced it.
     ref again and gets its keys back with no teammate around.
 - **Records.** An encrypted event or presence is encrypted once, with a fresh content key wrapped
   the way age does it (an ephemeral X25519 key, HKDF-SHA256 and AES-256-GCM, all Go standard
-  library; `internal/bus/box.go`). In Team mode a presence is encrypted for the current team key;
-  an event also for its writer's device, which reads its own log to queue a message between two of
-  its sessions and would otherwise stop there until granted. Private encrypts messages, group adds
-  and receipts for devices instead ([the modes](#repo-encryption-modes)) and everything else as
-  Team does; Off encrypts neither events nor presence. The team public key is readable by anyone,
-  so a device can write before it holds any private half. An encrypted event's whole content goes
-  inside the box. An encrypted presence keeps its device ID, time and box key readable. Commit
-  subjects are `event` and `presence`; they used to repeat the content.
+  library; `internal/bus/box.go`). In Team mode a presence is encrypted for the current team key,
+  or before the first epoch for its own device alone; an event is encrypted for the team key and
+  its writer's device, which reads its own log to queue a message between two of its sessions and
+  would otherwise stop there until granted. Private encrypts messages, group adds and receipts for
+  devices instead ([the modes](#repo-encryption-modes)) and everything else as Team does; Off
+  encrypts neither events nor presence. The team public key is readable by anyone, so a device can
+  write before it holds any private half. An encrypted event's whole content goes inside the box.
+  An encrypted presence keeps readable its device ID, time, box key, format version, admin
+  capability (`teamAdmin`) and the session names and IDs the registry holds (see "The name registry
+  stays in the clear" below). Commit subjects are `event` and `presence`; they used to repeat the
+  content.
 - **A device waiting for a grant** can send at once. Reading a log stops at the first record for an
   epoch it hasn't been granted, and goes on from there once it is, so nothing is missed. A box for a
   key the team ref doesn't show waits one full read of the team ref, since a rotation's first
