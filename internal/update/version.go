@@ -2,6 +2,12 @@ package update
 
 import "strings"
 
+// StableVersion reports whether v is a plain release version with no prerelease or build suffix.
+func StableVersion(v string) bool {
+	_, pre, ok := version(v)
+	return ok && pre == "" && !strings.Contains(v, "+")
+}
+
 // newer accepts release versions only. Numeric strings avoid overflow and order
 // prerelease identifiers numerically (rc.10 follows rc.2).
 func newer(a, b string) bool {

@@ -205,8 +205,9 @@ func (d *Daemon) kickTeam() {
 }
 
 // processTeam reads the team ref up to sha. Rewritten legacy refs are read again from the root.
-// Owned refs can only rewind as far as the last verified owner action. Caller holds advMu.
-func (d *Daemon) processTeam(ctx context.Context, sha string) {
+// Owned refs can only rewind as far as the last verified owner action. It reports whether the
+// read finished or rejected a rewind and kept the verified history. Caller holds advMu.
+func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 	d.mu.Lock()
 	tip := d.st.TeamTip
 	modeStamp := d.repoModeStamp.Load()
@@ -224,7 +225,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 	if reopen {
 		if err := d.restoreTeamKeys(ctx, tip); err != nil {
 			d.log.Printf("reading %s again for team keys: %v", brand.TeamRef, err)
-			return
+			return false
 		}
 		d.mu.Lock()
 		d.teamReopen = false
@@ -236,7 +237,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 		ok, err := d.teamContinues(ctx, replayThrough, sha)
 		if err != nil {
 			d.log.Printf("checking ownership on %s: %v", brand.TeamRef, err)
-			return
+			return false
 		}
 		if !ok {
 			sha = replayThrough
@@ -252,7 +253,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 			d.saveLocked()
 			d.mu.Unlock()
 		}
-		return
+		return true
 	}
 	from := tip
 	if checkOwner {
@@ -267,18 +268,18 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 		}
 		if err != nil && (!owned || ctx.Err() != nil) {
 			d.log.Printf("reading %s: %v", brand.TeamRef, err)
-			return
+			return false
 		}
 		if !ok || err != nil {
 			if owned {
 				ok, err := d.teamContinues(ctx, ownerTip, sha)
 				if err != nil {
 					d.log.Printf("reading %s after owner action %s: %v", brand.TeamRef, short(ownerTip), err)
-					return
+					return false
 				}
 				if !ok {
 					d.log.Printf("%s was rewritten before %s; keeping the verified team history", brand.TeamRef, short(ownerTip))
-					return
+					return true
 				}
 				from = ownerTip
 			} else {
@@ -323,7 +324,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 	})
 	if err != nil {
 		d.log.Printf("reading %s: %v", brand.TeamRef, err)
-		return
+		return false
 	}
 	d.mu.Lock()
 	if d.st.TeamTip != sha || d.st.TeamReplayThrough != "" {
@@ -339,6 +340,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) {
 		d.kickPresence()
 	}
 	d.kickTeam()
+	return true
 }
 
 // applyTeamLocked takes one record of the team ref. Only a record sealed for the team ref, by a
@@ -619,8 +621,8 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			d.mu.Unlock()
 			return "", false, err
 		}
-	} else if o := d.st.TeamOwner; o != nil && o.Policy.RequireSigned == nil && d.isOwnerLocked() && d.opt.MeshSigning != "older" {
-		// A policy from before "require signed messages": this owner turns it on, once (signed.go).
+	} else if o := d.st.TeamOwner; o != nil && o.Policy.RequireSigned == nil && d.isOwnerLocked() && d.defaultSigning() {
+		// A stable owner turns on signing when the policy has no setting yet.
 		if policy, err := d.nextRepoPolicyLocked(repoPolicyChange{}); err == nil {
 			nextPolicy = &policy
 		}
@@ -673,7 +675,7 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			// (acceptTeamAdminLocked). Alone, it was a second push right after this one, which went
 			// to the remote ahead of a starting session's presence (TestSessionStartPushesPresenceFirst).
 			policy := bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
-			if on := d.opt.MeshSigning == ""; d.opt.MeshSigning != "older" {
+			if on := d.defaultSigning(); on || d.opt.MeshSigning == "off" {
 				policy.RequireSigned = &on
 				if on {
 					policy.SignedTips = d.signedTipsLocked()

@@ -277,6 +277,39 @@ func (d *Daemon) personWakesLocked(id string, wake pageSettings) bool {
 func (d *Daemon) personLogPath() string { return filepath.Join(d.dir, "person-messages.jsonl") }
 func (d *Daemon) groupLogPath() string  { return filepath.Join(d.dir, "group-messages.jsonl") }
 
+func (d *Daemon) personGroupsPath() string { return filepath.Join(d.dir, "person-groups.json") }
+
+// Older daemons leave person-groups.json alone. When both files have membership, use the one
+// saved more recently in case the other write failed.
+func (d *Daemon) loadPersonGroups(stateWritten time.Time) {
+	var groups []string
+	b, err := os.ReadFile(d.personGroupsPath())
+	if err == nil {
+		err = json.Unmarshal(b, &groups)
+	}
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			d.log.Printf("reading a person's groups: %v", err)
+		}
+		return
+	}
+	d.savedGroups = slices.Clone(groups)
+	if info, err := os.Stat(d.personGroupsPath()); len(d.st.Groups) == 0 || err == nil && !info.ModTime().Before(stateWritten) {
+		d.st.Groups = groups
+	}
+}
+
+func (d *Daemon) savePersonGroupsLocked() {
+	if slices.Equal(d.savedGroups, d.st.Groups) {
+		return
+	}
+	if err := writeJSON(d.personGroupsPath(), d.st.Groups); err != nil {
+		d.log.Printf("saving a person's groups: %v", err)
+		return
+	}
+	d.savedGroups = slices.Clone(d.st.Groups)
+}
+
 // readMsgLog reads the newest limit message events from a JSONL log, bounding memory while
 // scanning and returning the total valid lines seen so oversized files can be cut back. If onEvent
 // is non-nil, it is called for every valid event in file order before older events are trimmed.
@@ -371,9 +404,10 @@ func (d *Daemon) loadGroupLog() {
 		d.groupLogged = map[string]bool{}
 	}
 	for _, e := range events {
-		if d.groupPersonMsgLocked(e) && !d.msgKeys[msgKey(e)] {
+		key := msgKey(e)
+		d.groupLogged[key] = true
+		if d.groupPersonMsgLocked(e) && !d.msgKeys[key] {
 			d.keepMessageLocked(e)
-			d.groupLogged[msgKey(e)] = true
 		}
 	}
 	if total > 2*maxGroupLog && d.rewriteGroupLogLocked() {
@@ -481,15 +515,28 @@ func (d *Daemon) logPersonLocked(e bus.Event) {
 // rewriteGroupLogLocked writes the deduplicated, time-ordered retained group messages in one
 // atomic replacement and refreshes groupLogged to match what reached disk (#1266). Caller holds mu.
 func (d *Daemon) rewriteGroupLogLocked() bool {
-	kept := d.retainedBucketLocked(bucketGroup)
-	if !d.rewriteMsgLog(d.groupLogPath(), kept, "group messages") {
+	path := d.groupLogPath()
+	// Retained replies still count toward the log's budget if membership was lost or aged out.
+	saved, _, _ := d.readMsgLog(path, maxGroupLog, "group messages", nil)
+	var kept []bus.Event
+	logged := make(map[string]bool, len(saved))
+	for _, e := range append(saved, d.retainedBucketLocked(bucketGroup)...) {
+		if key := msgKey(e); !logged[key] {
+			kept = append(kept, e)
+			logged[key] = true
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b bus.Event) int { return a.At.Compare(b.At) })
+	if len(kept) > maxGroupLog {
+		for _, e := range kept[:len(kept)-maxGroupLog] {
+			delete(logged, msgKey(e))
+		}
+		kept = kept[len(kept)-maxGroupLog:]
+	}
+	if !d.rewriteMsgLog(path, kept, "group messages") {
 		return false
 	}
 	d.groupLogLines = len(kept)
-	logged := make(map[string]bool, len(kept))
-	for _, e := range kept {
-		logged[msgKey(e)] = true
-	}
 	d.groupLogged = logged
 	return true
 }

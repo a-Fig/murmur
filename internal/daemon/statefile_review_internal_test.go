@@ -50,7 +50,7 @@ func lostKeysClone(t *testing.T) (gitDir, dir string, damaged []byte) {
 func TestADamagedStateIsKeptBeforeTheIdentityRewritesIt(t *testing.T) {
 	t.Parallel()
 	gitDir, dir, damaged := lostKeysClone(t)
-	if _, err := InitialTeamRecord(context.Background(), gitDir); err != nil {
+	if _, err := InitialTeamRecord(context.Background(), gitDir, ""); err != nil {
 		t.Fatal(err)
 	}
 	kept := badStates(t, dir)
@@ -73,7 +73,7 @@ func TestADamagedStateThatCantBeKeptStopsBeforeTheIdentity(t *testing.T) {
 	was := writeBadState
 	writeBadState = func(string, []byte) error { return errors.New("disk full") }
 	defer func() { writeBadState = was }()
-	if _, err := InitialTeamRecord(context.Background(), gitDir); err == nil || !strings.Contains(err.Error(), "disk full") {
+	if _, err := InitialTeamRecord(context.Background(), gitDir, ""); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("err %v, want the copy's failure", err)
 	}
 	if read(t, filepath.Join(dir, "state.json")) != string(damaged) || read(t, filepath.Join(dir, "device")) != device {

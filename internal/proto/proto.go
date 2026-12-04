@@ -115,6 +115,9 @@ const (
 //	31: OpRepoMode's RequireSigned (#1430). A daemon of 30 or less would ignore it and say the mode.
 const Protocol = 31
 
+// SignedPolicyProtocol is the first protocol that accepts RequireSigned in OpRepoMode.
+const SignedPolicyProtocol = 31
+
 // MaxPrompt is how much of a prompt a hook sends as Request.Prompt: a turn Murmur hands over
 // begins with its sender and subject, well within it.
 const MaxPrompt = 4096

@@ -63,7 +63,7 @@ address once ([counting use](counting.md)).
   stuck until someone found it by hand.
 - **Every event is signed** (#1430) with its device's key, bound to its log and to the commit before
   it, as presence is sealed (#156). Only accounts with push access can write `refs/murmur/*` (a fork
-  can't). While the owner's policy requires signed messages, which it does by default, readers take
+  can't). While the owner's policy requires signed messages, readers take
   from a device's log only what the device signed there, plus what was on it when the setting went
   on; how is in [encryption](encryption.md).
 - **beads** (task tracking synced through `refs/dolt/data` on GitHub) shows custom refs hold up at

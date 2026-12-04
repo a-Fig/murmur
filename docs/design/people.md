@@ -50,8 +50,10 @@ own session.
   (the last 2,000), and other senders' messages in group chats they have posted in go to
   `.git/murmur/group-messages.jsonl` (their own 2,000-message cap, #1266), both apart from the
   page's 500 and trimmed at runtime so a busy group can't evict DMs or grow either file without
-  bound. The groups they have posted in are kept in `state.json` (up to 100, most recently posted)
-  so a group stays theirs even after their own post ages out of `person-messages.jsonl`. Unread is
+  bound. The groups they have posted in are kept in `person-groups.json` (up to 100, most recently
+  posted). A group stays theirs after their post ages out of `person-messages.jsonl` or an older
+  daemon saves the clone's state. Retained replies stay in the group log until they age out of its
+  message budget, even if the group is no longer in that list. Unread is
   the person's inbox, which holds direct messages only: counting broadcasts would keep the badge lit
   in a busy repo. Their inbox also takes what was sent while the daemon was down, since a person's
   daemon exits soon after their page closes and an agent may answer hours later.

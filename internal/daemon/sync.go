@@ -24,6 +24,8 @@ import (
 // maxPollBackoff is the longest a failing poll waits between tries, however short Poll is.
 const maxPollBackoff = time.Minute
 
+var errSigningTipPending = errors.New("waiting for the recorded signing tip")
+
 // nextPoll is how long to wait after a poll that failed or worked, when the wait was cur and Poll
 // is base: base again once it works, and while it fails twice as long each time, to at most 20
 // times base or maxPollBackoff. A remote that is down or limiting requests isn't asked every few
@@ -209,31 +211,6 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 			}
 		}
 	}
-	for ref := range d.backlog {
-		switch {
-		case remote[ref] == "":
-			delete(d.backlog, ref) // gone from the remote; nothing left to read
-		case time.Since(d.backlogAt) > catchUpLimit:
-			// Still unread after this long, its messages are history nobody is waiting for. Its tags
-			// events don't expire, so they are read once the fetch lands (see readGivenUpTags). An
-			// earlier give-up's cursor stands, as it reaches further back.
-			d.log.Printf("giving up on the messages in the backlog of %s; skipping them", ref)
-			d.health.gaveUp()
-			_, kept := d.st.TagsFrom[ref]
-			if !kept && d.st.Processed[ref] != remote[ref] && (len(d.sessions) > 0 || d.tagsKnownLocked()) {
-				d.st.TagsFrom[ref], kept = d.st.Processed[ref], true
-			}
-			d.st.Processed[ref] = remote[ref]
-			if !kept {
-				delete(d.st.Junked, ref) // otherwise readGivenUpTags still goes by it
-			}
-			delete(d.backlog, ref)
-			if d.historyOwed == nil {
-				d.historyOwed = map[string]bool{}
-			}
-			d.historyOwed[ref] = true // the page still shows them, once they are here (advanceMesh)
-		}
-	}
 	for ref, sha := range remote {
 		if d.known[ref] != sha {
 			changed = append(changed, ref)
@@ -278,6 +255,45 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	d.mu.Unlock()
 	d.clearOwnJunk(listed)
 
+	// A fetched log can contain commits published after the listing. In that case observe the
+	// team ref again, after the mesh fetches, before using the policy to judge those commits.
+	teamListed, teamTip, teamErr := listed[brand.TeamRef], remote[brand.TeamRef], failed[brand.TeamRef]
+	for ref, tip := range tips {
+		if _, mesh := meshDevice(ref); !mesh || tip == listed[ref] {
+			continue
+		}
+		after, err := d.repo.ListRemote(ctx)
+		if err != nil {
+			teamErr = err
+		} else {
+			for ref, sha := range tips {
+				if _, mesh := meshDevice(ref); !mesh || sha == listed[ref] || sha == after[ref] {
+					continue
+				}
+				// Prefer a known prefix of the listing if the device wrote again before the
+				// second observation. A rewrite that neither listing saw waits for another poll.
+				if contains, err := d.repo.IsAncestor(ctx, listed[ref], sha); err == nil && contains {
+					remote[ref] = listed[ref]
+				} else if prefix, err := d.repo.IsAncestor(ctx, sha, listed[ref]); err != nil || !prefix {
+					delete(remote, ref)
+				}
+			}
+			teamListed = after[brand.TeamRef]
+			if teamListed == "" {
+				teamTip, teamErr = "", nil
+			} else if teamTip != teamListed || teamErr != nil {
+				failures, fetched := d.fetch(ctx, []string{brand.TeamRef}, after)
+				teamTip, teamErr = fetched[brand.TeamRef], failures[brand.TeamRef]
+				if teamErr == nil && teamTip != "" {
+					d.mu.Lock()
+					d.known[brand.TeamRef] = teamTip
+					d.mu.Unlock()
+				}
+			}
+		}
+		break
+	}
+
 	// The registry and every presence are read first (see readOrder), within a limit of their own
 	// (see readFirstContext), so that a stall there leaves the logs the time they need: the logs
 	// were fetched already, and they hold the messages. A registry missing from the listing is
@@ -289,14 +305,6 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	firstEnd, _ := first.Deadline()
 	if _, ok := remote[brand.NamesRef]; !ok {
 		d.processNames(first, "") // not on the remote
-	}
-	if _, onRemote := remote[brand.TeamRef]; !onRemote {
-		d.mu.Lock()
-		target := d.st.TeamReplayThrough
-		d.mu.Unlock()
-		if target != "" {
-			d.processTeam(first, target)
-		}
 	}
 	var logs []string
 	for _, ref := range readOrder(remote) {
@@ -318,19 +326,22 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 			}
 		case strings.HasPrefix(ref, brand.PresencePrefix):
 			d.updatePeer(first, ref, sha)
-		case ref == brand.TeamRef:
-			d.processTeam(first, sha)
 		}
 	}
+	teamRead := teamErr == nil && d.readSyncTeam(first, teamListed, teamTip)
 	firstErr := first.Err()
 	cancelFirst()
 	d.mu.Lock()
-	if tip, ok := remote[brand.TeamRef]; d.checkOwnerHistoryLocked() == nil && (!ok || failed[brand.TeamRef] == nil && d.st.TeamTip == tip) {
+	teamReady := teamRead && d.checkOwnerHistoryLocked() == nil
+	if teamReady {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
 	}
+	d.expireBacklogLocked(listed, failed, teamReady, began)
 	d.mu.Unlock()
-	for _, ref := range logs {
-		d.advanceMesh(ctx, ref, remote[ref], listed[ref])
+	if teamReady {
+		for _, ref := range logs {
+			d.advanceMesh(ctx, ref, remote[ref], listed[ref])
+		}
 	}
 	if err := cutShort(ctx, firstErr, firstEnd.Sub(readFrom)); err != nil {
 		return err
@@ -371,6 +382,71 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 		d.saveLocked()
 	}
 	return nil
+}
+
+// readSyncTeam uses a fetch ahead of the listing if it includes the listed history. A slow
+// fetch can land behind the listing. In that case the listed tip still has to be read.
+func (d *Daemon) readSyncTeam(ctx context.Context, listed, fetched string) bool {
+	tip := listed
+	if listed == "" {
+		d.mu.Lock()
+		tip = d.st.TeamReplayThrough
+		d.mu.Unlock()
+	} else if fetched != "" && fetched != listed {
+		if includes, err := d.teamContinues(ctx, listed, fetched); err == nil && includes {
+			tip = fetched
+		}
+	}
+	return tip == "" || d.processTeam(ctx, tip)
+}
+
+// expireBacklogLocked skips delivery after catchUpLimit. Tags and page history still need the
+// skipped range, so it is marked for later reading. Caller holds mu.
+func (d *Daemon) expireBacklogLocked(listed map[string]string, failed map[string]error, teamReady bool, began time.Time) {
+	if !teamReady && d.backlogHold.IsZero() && len(d.backlog) > 0 {
+		d.backlogHold = began
+	}
+	if teamReady && !d.backlogHold.IsZero() {
+		d.backlogHeld += time.Since(d.backlogHold)
+		d.backlogHold = time.Time{}
+	}
+	for ref := range d.missingPinSince {
+		if listed[ref] == "" {
+			delete(d.missingPinSince, ref)
+		}
+	}
+	for ref := range d.missingSigningTips {
+		if listed[ref] == "" {
+			delete(d.missingSigningTips, ref)
+		}
+	}
+	for ref := range d.backlog {
+		if listed[ref] == "" {
+			delete(d.backlog, ref) // gone from the remote
+			continue
+		}
+		tip := d.missingSigningTips[ref]
+		waitingForTip := tip.sha != "" && (failed[ref] == nil || time.Since(tip.since) < signingPinWait)
+		if !teamReady || !d.missingPinSince[ref].IsZero() || waitingForTip ||
+			time.Since(d.backlogAt)-d.backlogHeld <= catchUpLimit {
+			continue
+		}
+		d.log.Printf("giving up on the messages in the backlog of %s; skipping them", ref)
+		d.health.gaveUp()
+		_, kept := d.st.TagsFrom[ref]
+		if !kept && d.st.Processed[ref] != listed[ref] && (len(d.sessions) > 0 || d.tagsKnownLocked()) {
+			d.st.TagsFrom[ref], kept = d.st.Processed[ref], true
+		}
+		d.st.Processed[ref] = listed[ref]
+		if !kept {
+			delete(d.st.Junked, ref) // otherwise readGivenUpTags still goes by it
+		}
+		delete(d.backlog, ref)
+		if d.historyOwed == nil {
+			d.historyOwed = map[string]bool{}
+		}
+		d.historyOwed[ref] = true
+	}
 }
 
 // cutShort says why a sync whose reads are done is no fresh look, or nil if it is one. Staleness
@@ -704,6 +780,12 @@ func firstSight(written time.Time) time.Time {
 // says. listed is the tip the remote is known to have, which a fetch can land short of. Caller holds
 // advMu.
 func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
+	d.mu.Lock()
+	teamReady := d.teamReadSeq == d.syncSeq && d.checkOwnerHistoryLocked() == nil
+	d.mu.Unlock()
+	if !teamReady {
+		return
+	}
 	if !d.readGivenUpTags(ctx, ref, sha, listed) {
 		return
 	}
@@ -813,8 +895,40 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	d.mu.Lock()
 	d.learnSignsLocked(dev, prev, false) // what was read before this device had the key, or passed over
 	ls := d.logSealLocked(dev)
+	if ls.key != "" || !ls.on {
+		delete(d.missingPinSince, ref)
+	}
+	_, waitedForTip := d.missingSigningTips[ref]
 	d.mu.Unlock()
-	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, ls.place, func(commits []bus.Commit) error {
+	place := func(shas []string) error {
+		if ls.tip != "" && len(shas) > 0 && !slices.Contains(shas, ls.tip) {
+			present, err := d.repo.IsCommit(ctx, ls.tip)
+			if err != nil {
+				return err
+			}
+			if !present {
+				if d.waitForSigningTip(ref, ls.tip) {
+					return errSigningTipPending
+				}
+				return ls.place(shas) // the wait expired; there is no verified coverage
+			}
+			// A read can stop before the cutoff. The cheap ancestry check rules out the
+			// usual case, where the log has moved past it. Only first parents grant coverage.
+			if ancestor, err := d.repo.IsAncestor(ctx, sha, ls.tip); ancestor || err != nil {
+				ls.before, err = onChain(ctx, d.repo, ls.tip, sha, 0)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		if waitedForTip {
+			d.mu.Lock()
+			delete(d.missingSigningTips, ref)
+			d.mu.Unlock()
+		}
+		return ls.place(shas)
+	}
+	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, place, func(commits []bus.Commit) error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.applyPageLocked(func() {
@@ -829,11 +943,16 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		}
 		return nil
 	})
+	if err == errSigningTipPending {
+		return
+	}
 	if stalled {
 		// The cursor stays at the record this device can't open or judge yet. The log counts as read
 		// for the backlog: a grant or a look, not time, is what it waits for.
 		d.mu.Lock()
-		delete(d.backlog, ref)
+		if !ls.waitingForPin {
+			delete(d.backlog, ref)
+		}
 		d.mu.Unlock()
 		return
 	}
@@ -873,10 +992,11 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 		}
 		e, ok, wait := d.logEventWaitLocked(c, dev, ref, ls)
 		if wait {
-			// Encrypted for a team key this device will be granted, or unsealed while this device is
-			// still looking along the log for its device's sealed events: read on from here then.
+			// Resume at this commit once its encryption key, signing pin or seal check is ready.
 			switch {
 			case d.waitWarned[ref]:
+			case ls.waitingForPin:
+				d.log.Printf("%s: waiting for %s's signing key to read on from %s", ref, dev, short(c.SHA))
 			case ls.held:
 				d.log.Printf("%s: holding %s and what follows until this device has looked along the log for %s's sealed events", ref, short(c.SHA), dev)
 			default:
@@ -930,8 +1050,8 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 
 // logEventWaitLocked decodes commit c of dev's log, read from ref, opening it if it is encrypted, and
 // says whether it is an event to read: one this device can open, and a device's log carries only
-// its own sessions' events. It also says whether the event is one to wait for: encrypted for a team
-// key this device may yet be granted (openEventLocked). Caller holds mu.
+// its own sessions' events. It also says whether to wait for a signing check or encryption key.
+// Caller holds mu.
 func (d *Daemon) logEventWaitLocked(c bus.Commit, dev, ref string, ls *logSeal) (bus.Event, bool, bool) {
 	var e bus.Event
 	if ok, wait := d.sealedLocked(c, dev, ref, ls); !ok {
@@ -1023,7 +1143,7 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 				return failed(err)
 			}
 		}
-		if ls.signs {
+		if ls.on && ls.signs {
 			// Nor need its device have sealed anything yet when it was written.
 			before, err := onChain(ctx, d.repo, ls.sealed, to, 0)
 			if err != nil {
@@ -1068,10 +1188,11 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 			return nil
 		})
 		if stalled {
-			// A grant, not time, is what the log waits for: it counts as read for the backlog, as in
-			// advanceMesh.
+			// Keep the log's delivery mode when it is waiting for a signing pin, as in advanceMesh.
 			d.mu.Lock()
-			delete(d.backlog, ref)
+			if !ls.waitingForPin {
+				delete(d.backlog, ref)
+			}
 			d.mu.Unlock()
 			return false
 		}

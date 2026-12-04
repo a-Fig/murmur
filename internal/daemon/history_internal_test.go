@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,82 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/web"
 )
+
+func TestGroupHistorySurvivesOlderStateSave(t *testing.T) {
+	d := historyDaemon(t, 2)
+	post := sentAt("0000000000000001", 1)
+	post.From, post.To = d.personAddr(), "group:wolf-pack"
+	reply := sentAt("0000000000000002", 2)
+	reply.To = post.To
+	d.recordMessageLocked(post)
+	d.recordMessageLocked(reply)
+	if err := os.Remove(d.personLogPath()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the older writer dropping the membership after the person's post aged out.
+	b, err := os.ReadFile(d.statePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]json.RawMessage
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	delete(saved, "groups")
+	if err := writeJSON(d.statePath(), saved); err != nil {
+		t.Fatal(err)
+	}
+	unknown := sentAt("0000000000000003", 3)
+	unknown.To = "group:previous"
+	if !d.appendMsgLog(d.groupLogPath(), unknown, "test") {
+		t.Fatal("failed writing the previously retained reply")
+	}
+
+	fresh := historyDaemon(t, 2)
+	fresh.dir = d.dir
+	if err := fresh.loadState(); err != nil {
+		t.Fatal(err)
+	}
+	fresh.loadPersonLog()
+	fresh.loadGroupLog()
+	if !slices.Equal(fresh.st.Groups, []string{post.To}) || !fresh.msgKeys[msgKey(reply)] {
+		t.Errorf("the person's group and reply should survive the older daemon's save, groups %q", fresh.st.Groups)
+	}
+	if !fresh.rewriteGroupLogLocked() {
+		t.Fatal("could not rewrite the group log")
+	}
+	events, _, _ := fresh.readMsgLog(fresh.groupLogPath(), maxGroupLog, "group messages", nil)
+	if len(events) != 2 || events[0].ID != reply.ID || events[1].ID != unknown.ID {
+		t.Errorf("rewriting the group log should keep both retained replies, got %+v", events)
+	}
+}
+
+func TestGroupMembershipUsesNewerSuccessfulSave(t *testing.T) {
+	for _, sideNewer := range []bool{false, true} {
+		d := historyDaemon(t, 2)
+		stateGroups, sideGroups := []string{"group:state"}, []string{"group:side"}
+		if err := writeJSON(d.statePath(), state{Groups: stateGroups}); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSON(d.personGroupsPath(), sideGroups); err != nil {
+			t.Fatal(err)
+		}
+		older, want := d.personGroupsPath(), stateGroups
+		if sideNewer {
+			older, want = d.statePath(), sideGroups
+		}
+		then := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(older, then, then); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.loadState(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(d.st.Groups, want) {
+			t.Errorf("loaded membership %q, want %q from the newer file", d.st.Groups, want)
+		}
+	}
+}
 
 func historyDaemon(t *testing.T, pageMessages int) *Daemon {
 	t.Helper()

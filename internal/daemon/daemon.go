@@ -176,9 +176,10 @@ type Options struct {
 	// ListCollaborators lists GitHub collaborators for automatic rotation. Tests can supply
 	// a stand-in for the authenticated GitHub CLI.
 	ListCollaborators func(context.Context, string) ([]string, error)
-	// MeshSigning is, for tests, what a mesh this daemon makes has for "require signed messages"
-	// (signed.go): "" on, "off" off, and "older" as an owner from before the setting, which writes no
-	// value and never turns it on.
+	// BinaryVersion is the running binary's version. Only stable releases enable signing by default.
+	BinaryVersion string
+	// MeshSigning overrides the signing default in tests: "on", "off", or "older" for an owner
+	// that writes no setting. An empty value uses BinaryVersion.
 	MeshSigning string
 	// Version, if set, is this binary's version and what is known of a newer release, for the
 	// page (#240). The daemon adds whether an installed update is waiting. The page calls for
@@ -483,9 +484,11 @@ type Daemon struct {
 	// backlog lists the mesh refs the first listing showed that haven't been read yet: they are
 	// read under the mode the daemon started in, and the mode turns normal once all have been.
 	// nil until that listing.
-	backlog   map[string]bool
-	backlogAt time.Time            // when the backlog was taken
-	unfetched map[string]fetchFail // refs whose fetch failed, and when
+	backlog     map[string]bool
+	backlogAt   time.Time     // when the backlog was taken
+	backlogHold time.Time     // when the backlog began waiting for team history
+	backlogHeld time.Duration // time already spent waiting for team history
+	unfetched   map[string]fetchFail
 	// slowRef is the ref being fetched outside the syncs, "" if none, and slowCancel stops that fetch.
 	slowRef    string
 	slowCancel context.CancelFunc
@@ -561,6 +564,7 @@ type Daemon struct {
 	personLogLines int
 	groupLogLines  int
 	groupLogged    map[string]bool
+	savedGroups    []string // last membership saved to person-groups.json
 	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
 	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
 	// them, and historyRead once they have been read for the first time, done or not; both are nil
@@ -652,13 +656,16 @@ type Daemon struct {
 	// The team key (team.go). teamKeys is the team private keys this device holds, by TeamID;
 	// teamChanged is closed and replaced when an epoch is read. Under mu. teamMu serializes the team
 	// ref's writes; teamKick wakes teamLoop.
-	teamKeys    bus.Keyring
-	teamChanged chan struct{}
-	teamMu      sync.Mutex
-	rotationMu  sync.Mutex // one collaborator comparison and rotation at a time
-	teamKick    chan struct{}
-	rotateKick  chan struct{}   // wakes autoRotate when the owner or its AutoRotate setting changes
-	waitWarned  map[string]bool // logs already said to be waiting for the team key; under mu
+	teamKeys        bus.Keyring
+	teamChanged     chan struct{}
+	teamMu          sync.Mutex
+	rotationMu      sync.Mutex // one collaborator comparison and rotation at a time
+	teamKick        chan struct{}
+	rotateKick      chan struct{}        // wakes autoRotate when the owner or its AutoRotate setting changes
+	waitWarned      map[string]bool      // logs already said to be waiting for a key or signing check; under mu
+	missingPinSince map[string]time.Time // first wait for a missing signing pin, by log ref; under mu
+
+	missingSigningTips map[string]missingSigningTip // by log ref; under mu
 	// What the automatic check (auto_rotate.go) runs by, under mu: autoRev counts changes of owner,
 	// mode and AutoRotate, and autoCancel stops the collaborator lookup in flight. autoWaitVerify
 	// says a check was put off while the team history was being verified, and autoWaitKeys that one
@@ -1049,8 +1056,7 @@ type state struct {
 	// most maxLeft. Writing to one again takes it off.
 	Left []string `json:"left,omitempty"`
 	// Groups is the group chats this device's person has posted in (#1266), least recently posted
-	// first, at most maxPersonGroups. Kept in state.json so a group stays known even after the
-	// person's own post ages out of person-messages.jsonl.
+	// first, at most maxPersonGroups. Also saved in person-groups.json for older-daemon round trips.
 	Groups      []string          `json:"groups,omitempty"`
 	PersonSince time.Time         `json:"personSince,omitzero"`
 	People      map[string]string `json:"people,omitempty"`
@@ -1190,10 +1196,9 @@ type state struct {
 	Epochs            []teamEpoch          `json:"epochs,omitempty"`
 	TeamGranted       map[string][]string  `json:"teamGranted,omitempty"`
 	GrantMark         map[string]time.Time `json:"grantMark,omitempty"`
-	// TeamPolicyV is the RepoPolicy fields TeamOwner was cached with (teamPolicyVersion). A daemon
-	// from before a field drops it, and this, when it saves, so the next one reads the team history
-	// again for the signed value instead of trusting a cache that lost it.
-	TeamPolicyV int `json:"teamPolicyV,omitempty"`
+	// TeamPolicyV is the RepoPolicy schema TeamOwner was cached with. Older writers drop this
+	// marker when they save, so the next startup verifies the cached policy against team history.
+	TeamPolicyV int `json:"teamPolicyCacheV,omitempty"`
 	// Explained is, for each of this device's sessions, by its name as Tags is, the people whose
 	// first message to it said in full that they see only what the session sends (#345); their
 	// later messages end with the line an agent's do (see explained.go).
@@ -1606,6 +1611,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
 	d.loadGroupLog()
+	d.savePersonGroupsLocked()
 	wall := now.Round(0)
 	if !d.st.Initialized || wall.Sub(d.st.LastSync) > catchUpLimit {
 		d.mode = modeSkip
@@ -1904,6 +1910,7 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
+		d.loadPersonGroups(written)
 		return nil
 	}
 	if err != nil {
@@ -1941,6 +1948,7 @@ func (d *Daemon) loadState() error {
 		// waited on "still verifying the team history" for good (Sol's re-review of #1289).
 		d.st.TeamReplayThrough = d.st.TeamTip
 	}
+	d.loadPersonGroups(written)
 	defer d.stopKilledLocked(written) // once the maps below are there
 	if d.st.Processed == nil {
 		d.st.Processed = map[string]string{}
@@ -2020,6 +2028,7 @@ func (d *Daemon) saveLocked() {
 	if d.savesHeld {
 		return
 	}
+	d.savePersonGroupsLocked()
 	if err := writeJSON(d.statePath(), d.st); err != nil {
 		d.log.Printf("saving state: %v", err)
 	}

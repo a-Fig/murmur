@@ -335,7 +335,7 @@ func TestAllReposSettingsDoNotOverrideTheOwnersPolicy(t *testing.T) {
 	remote := newRemote(t)
 	clone := filepath.Join(t.TempDir(), "owner")
 	git(t, filepath.Dir(clone), "clone", "-q", remote, clone)
-	if _, err := setup.RefsOnly(t.Context(), clone); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), clone, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Two machines: each has a clones directory of its own.
