@@ -112,8 +112,10 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	r := newGiveUpRig(t)
 	r.signingPolicy(true)
 	r.sync()
+	const recipient = "bbbbbb"
+	r.d.sessions[recipient] = &session{id: recipient, started: time.Now()}
 	e := r.message("waiting for presence")
-	e.To = bus.Addr(r.d.device, proto.CLISession)
+	e.To = bus.Addr(r.d.device, recipient)
 	key := bus.NewSignKey()
 	sealed, err := bus.EncodeSealedEvent(e, e.Line(), key, giveUpPeer, giveUpRef, "")
 	if err != nil {
@@ -121,7 +123,7 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	}
 	tip := r.pushRecord(giveUpRef, sealed)
 	r.sync()
-	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[proto.CLISession]) != 0 {
+	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[recipient]) != 0 {
 		t.Error("the sync should hold the message while the signing key is missing")
 	}
 
@@ -133,7 +135,7 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	r.pushPresence(presence)
 	r.sync()
 	r.sync()
-	if got := r.d.st.Inbox[proto.CLISession]; r.d.st.Processed[giveUpRef] != tip || len(got) != 1 || got[0].Event.ID != e.ID {
+	if got := r.d.st.Inbox[recipient]; r.d.st.Processed[giveUpRef] != tip || len(got) != 1 || got[0].Event.ID != e.ID {
 		t.Fatalf("inbox has %d messages after pinning the sender, want the signed message once", len(got))
 	}
 }

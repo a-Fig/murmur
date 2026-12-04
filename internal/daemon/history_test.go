@@ -216,6 +216,7 @@ func TestPersonsGroupHistorySurvivesRestartAndBusyTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.Remove(filepath.Join(a.gitDir, brand.StateDir, "group-messages.jsonl"))
+	_ = os.Remove(filepath.Join(a.gitDir, brand.StateDir, "person-groups.json"))
 	// Also strip "groups" from state.json to simulate upgrading from a daemon before state.Groups existed.
 	statePath := filepath.Join(a.gitDir, brand.StateDir, "state.json")
 	if stRaw, err := os.ReadFile(statePath); err == nil {

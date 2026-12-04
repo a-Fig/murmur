@@ -1050,8 +1050,7 @@ type state struct {
 	// most maxLeft. Writing to one again takes it off.
 	Left []string `json:"left,omitempty"`
 	// Groups is the group chats this device's person has posted in (#1266), least recently posted
-	// first, at most maxPersonGroups. Kept in state.json so a group stays known even after the
-	// person's own post ages out of person-messages.jsonl.
+	// first, at most maxPersonGroups. Also saved in person-groups.json for older-daemon round trips.
 	Groups      []string          `json:"groups,omitempty"`
 	PersonSince time.Time         `json:"personSince,omitzero"`
 	People      map[string]string `json:"people,omitempty"`

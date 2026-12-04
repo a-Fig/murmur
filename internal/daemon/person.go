@@ -279,8 +279,8 @@ func (d *Daemon) groupLogPath() string  { return filepath.Join(d.dir, "group-mes
 
 func (d *Daemon) personGroupsPath() string { return filepath.Join(d.dir, "person-groups.json") }
 
-// Older daemons leave person-groups.json alone. If the file is absent, membership in state.json
-// is still usable and will be copied to the new file when the daemon opens.
+// Older daemons leave person-groups.json alone. Use it if the state has no membership, and keep
+// membership from state.json if the last save could not update the side file.
 func (d *Daemon) loadPersonGroups() {
 	var groups []string
 	b, err := os.ReadFile(d.personGroupsPath())
@@ -293,8 +293,10 @@ func (d *Daemon) loadPersonGroups() {
 		}
 		return
 	}
-	d.st.Groups = groups
 	d.savedGroups = slices.Clone(groups)
+	if len(d.st.Groups) == 0 {
+		d.st.Groups = groups
+	}
 }
 
 func (d *Daemon) savePersonGroupsLocked() {
