@@ -81,8 +81,8 @@ key replaced it.
     take what they did before this, but a seal that doesn't hold, or one with another key, is
     refused either way. Encrypted or not, an event is judged before it is opened. Refusals are
     logged at most once a minute for each log. Delivery waits for the team history to be fully
-    read, and a sealed event that still needs its sender's signing key waits for the sender's
-    presence.
+    read. A log waiting for its sender's signing key keeps its delivery mode. After three minutes
+    without the key, delivery resumes and events that still need the key are passed over.
   - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
     device sealed on its log with the pinned key, it refuses an unsealed event after it there
     (`state.json`'s `signs`, so a restart keeps it). A log it passes over unread (its first sync, a

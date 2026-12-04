@@ -483,9 +483,11 @@ type Daemon struct {
 	// backlog lists the mesh refs the first listing showed that haven't been read yet: they are
 	// read under the mode the daemon started in, and the mode turns normal once all have been.
 	// nil until that listing.
-	backlog   map[string]bool
-	backlogAt time.Time            // when the backlog was taken
-	unfetched map[string]fetchFail // refs whose fetch failed, and when
+	backlog     map[string]bool
+	backlogAt   time.Time     // when the backlog was taken
+	backlogHold time.Time     // when the backlog began waiting for team history
+	backlogHeld time.Duration // time already spent waiting for team history
+	unfetched   map[string]fetchFail
 	// slowRef is the ref being fetched outside the syncs, "" if none, and slowCancel stops that fetch.
 	slowRef    string
 	slowCancel context.CancelFunc
@@ -653,13 +655,14 @@ type Daemon struct {
 	// The team key (team.go). teamKeys is the team private keys this device holds, by TeamID;
 	// teamChanged is closed and replaced when an epoch is read. Under mu. teamMu serializes the team
 	// ref's writes; teamKick wakes teamLoop.
-	teamKeys    bus.Keyring
-	teamChanged chan struct{}
-	teamMu      sync.Mutex
-	rotationMu  sync.Mutex // one collaborator comparison and rotation at a time
-	teamKick    chan struct{}
-	rotateKick  chan struct{}   // wakes autoRotate when the owner or its AutoRotate setting changes
-	waitWarned  map[string]bool // logs already said to be waiting for the team key; under mu
+	teamKeys        bus.Keyring
+	teamChanged     chan struct{}
+	teamMu          sync.Mutex
+	rotationMu      sync.Mutex // one collaborator comparison and rotation at a time
+	teamKick        chan struct{}
+	rotateKick      chan struct{}        // wakes autoRotate when the owner or its AutoRotate setting changes
+	waitWarned      map[string]bool      // logs already said to be waiting for a key or signing check; under mu
+	missingPinSince map[string]time.Time // first wait for a missing signing pin, by log ref; under mu
 	// What the automatic check (auto_rotate.go) runs by, under mu: autoRev counts changes of owner,
 	// mode and AutoRotate, and autoCancel stops the collaborator lookup in flight. autoWaitVerify
 	// says a check was put off while the team history was being verified, and autoWaitKeys that one
@@ -1904,7 +1907,7 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
-		d.loadPersonGroups()
+		d.loadPersonGroups(written)
 		return nil
 	}
 	if err != nil {
@@ -1942,7 +1945,7 @@ func (d *Daemon) loadState() error {
 		// waited on "still verifying the team history" for good (Sol's re-review of #1289).
 		d.st.TeamReplayThrough = d.st.TeamTip
 	}
-	d.loadPersonGroups()
+	d.loadPersonGroups(written)
 	defer d.stopKilledLocked(written) // once the maps below are there
 	if d.st.Processed == nil {
 		d.st.Processed = map[string]string{}

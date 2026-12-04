@@ -253,6 +253,45 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	d.mu.Unlock()
 	d.clearOwnJunk(listed)
 
+	// A fetched log can contain commits published after the listing. In that case observe the
+	// team ref again, after the mesh fetches, before using the policy to judge those commits.
+	teamListed, teamTip, teamErr := listed[brand.TeamRef], remote[brand.TeamRef], failed[brand.TeamRef]
+	for ref, tip := range tips {
+		if _, mesh := meshDevice(ref); !mesh || tip == listed[ref] {
+			continue
+		}
+		after, err := d.repo.ListRemote(ctx)
+		if err != nil {
+			teamErr = err
+		} else {
+			for ref, sha := range tips {
+				if _, mesh := meshDevice(ref); !mesh || sha == listed[ref] || sha == after[ref] {
+					continue
+				}
+				// Prefer a known prefix of the listing if the device wrote again before the
+				// second observation. A rewrite that neither listing saw waits for another poll.
+				if contains, err := d.repo.IsAncestor(ctx, listed[ref], sha); err == nil && contains {
+					remote[ref] = listed[ref]
+				} else if prefix, err := d.repo.IsAncestor(ctx, sha, listed[ref]); err != nil || !prefix {
+					delete(remote, ref)
+				}
+			}
+			teamListed = after[brand.TeamRef]
+			if teamListed == "" {
+				teamTip, teamErr = "", nil
+			} else if teamTip != teamListed || teamErr != nil {
+				failures, fetched := d.fetch(ctx, []string{brand.TeamRef}, after)
+				teamTip, teamErr = fetched[brand.TeamRef], failures[brand.TeamRef]
+				if teamErr == nil && teamTip != "" {
+					d.mu.Lock()
+					d.known[brand.TeamRef] = teamTip
+					d.mu.Unlock()
+				}
+			}
+		}
+		break
+	}
+
 	// The registry and every presence are read first (see readOrder), within a limit of their own
 	// (see readFirstContext), so that a stall there leaves the logs the time they need: the logs
 	// were fetched already, and they hold the messages. A registry missing from the listing is
@@ -264,14 +303,6 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	firstEnd, _ := first.Deadline()
 	if _, ok := remote[brand.NamesRef]; !ok {
 		d.processNames(first, "") // not on the remote
-	}
-	if _, onRemote := remote[brand.TeamRef]; !onRemote {
-		d.mu.Lock()
-		target := d.st.TeamReplayThrough
-		d.mu.Unlock()
-		if target != "" {
-			d.processTeam(first, target)
-		}
 	}
 	var logs []string
 	for _, ref := range readOrder(remote) {
@@ -293,22 +324,17 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 			}
 		case strings.HasPrefix(ref, brand.PresencePrefix):
 			d.updatePeer(first, ref, sha)
-		case ref == brand.TeamRef:
-			d.processTeam(first, sha)
 		}
 	}
+	teamRead := teamErr == nil && d.readSyncTeam(first, teamListed, teamTip)
 	firstErr := first.Err()
 	cancelFirst()
 	d.mu.Lock()
-	tip := remote[brand.TeamRef]
-	// A fetch may reach only an older copy of the team ref. Wait for the policy at the listed
-	// tip before using it to judge any of the mesh logs from that listing.
-	teamReady := d.checkOwnerHistoryLocked() == nil &&
-		(tip == "" || failed[brand.TeamRef] == nil && d.st.TeamTip == tip && listed[brand.TeamRef] == tip)
+	teamReady := teamRead && d.checkOwnerHistoryLocked() == nil
 	if teamReady {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
 	}
-	d.expireBacklogLocked(listed, teamReady)
+	d.expireBacklogLocked(listed, teamReady, began)
 	d.mu.Unlock()
 	if teamReady {
 		for _, ref := range logs {
@@ -356,15 +382,43 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	return nil
 }
 
+// readSyncTeam uses a fetch ahead of the listing if it includes the listed history. A slow
+// fetch can land behind the listing. In that case the listed tip still has to be read.
+func (d *Daemon) readSyncTeam(ctx context.Context, listed, fetched string) bool {
+	tip := listed
+	if listed == "" {
+		d.mu.Lock()
+		tip = d.st.TeamReplayThrough
+		d.mu.Unlock()
+	} else if fetched != "" && fetched != listed {
+		if includes, err := d.teamContinues(ctx, listed, fetched); err == nil && includes {
+			tip = fetched
+		}
+	}
+	return tip == "" || d.processTeam(ctx, tip)
+}
+
 // expireBacklogLocked skips delivery after catchUpLimit. Tags and page history still need the
 // skipped range, so it is marked for later reading. Caller holds mu.
-func (d *Daemon) expireBacklogLocked(listed map[string]string, teamReady bool) {
+func (d *Daemon) expireBacklogLocked(listed map[string]string, teamReady bool, began time.Time) {
+	if !teamReady && d.backlogHold.IsZero() && len(d.backlog) > 0 {
+		d.backlogHold = began
+	}
+	if teamReady && !d.backlogHold.IsZero() {
+		d.backlogHeld += time.Since(d.backlogHold)
+		d.backlogHold = time.Time{}
+	}
+	for ref := range d.missingPinSince {
+		if listed[ref] == "" {
+			delete(d.missingPinSince, ref)
+		}
+	}
 	for ref := range d.backlog {
 		if listed[ref] == "" {
 			delete(d.backlog, ref) // gone from the remote
 			continue
 		}
-		if !teamReady || time.Since(d.backlogAt) <= catchUpLimit {
+		if !teamReady || !d.missingPinSince[ref].IsZero() || time.Since(d.backlogAt)-d.backlogHeld <= catchUpLimit {
 			continue
 		}
 		d.log.Printf("giving up on the messages in the backlog of %s; skipping them", ref)
@@ -831,6 +885,9 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	d.mu.Lock()
 	d.learnSignsLocked(dev, prev, false) // what was read before this device had the key, or passed over
 	ls := d.logSealLocked(dev)
+	if ls.key != "" || !ls.on {
+		delete(d.missingPinSince, ref)
+	}
 	d.mu.Unlock()
 	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, ls.place, func(commits []bus.Commit) error {
 		d.mu.Lock()
@@ -851,7 +908,9 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		// The cursor stays at the record this device can't open or judge yet. The log counts as read
 		// for the backlog: a grant or a look, not time, is what it waits for.
 		d.mu.Lock()
-		delete(d.backlog, ref)
+		if !ls.waitingForPin {
+			delete(d.backlog, ref)
+		}
 		d.mu.Unlock()
 		return
 	}

@@ -40,6 +40,9 @@ const signNoticeFrom = "murmur"
 // signNoticeEvery is how often one device's senders are told, at most.
 const signNoticeEvery = time.Hour
 
+// signingPinWait gives presence time to arrive. A device that has gone away may publish none.
+const signingPinWait = 3 * time.Minute
+
 // logSeal is what judging one read of a device's log needs.
 type logSeal struct {
 	on     bool   // the policy requires signed messages
@@ -119,9 +122,8 @@ func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why strin
 	return "", false, state == bus.Sealed && key != "", false
 }
 
-// sealedLocked says whether commit c of dev's log, read from ref, is the device's to read, or, for an
-// unsealed one it would take while this device is still looking along the log (ls.looking), that it
-// is to wait. Every commit of the read is judged, in order, as the indexes go by the listing. The
+// sealedLocked says whether commit c of dev's log, read from ref, is the device's to read or has
+// to wait for its signing pin or a look along the log. The commits are judged in listing order. The
 // first event the device sealed that this device takes is kept (Signs), so a restart still knows.
 // Caller holds mu.
 func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, wait bool) {
@@ -129,8 +131,18 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, w
 	ls.next++
 	why, unsealed, sealed, needsPin := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, ls.signs)
 	if needsPin {
-		ls.waitingForPin = true
-		return false, true
+		since := d.missingPinSince[ref]
+		if since.IsZero() {
+			since = time.Now()
+			if d.missingPinSince == nil {
+				d.missingPinSince = map[string]time.Time{}
+			}
+			d.missingPinSince[ref] = since
+		}
+		if time.Since(since) < signingPinWait {
+			ls.waitingForPin = true
+			return false, true
+		}
 	}
 	if why == "" && ls.looking && !ls.signs {
 		if _, unsealed, _, _ := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, true); unsealed {

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 const recordedSigningTip = "0123456789abcdef0123456789abcdef01234567"
 
-func (r *giveUpRig) signingPolicy(on bool) string {
+func (r *giveUpRig) signingPolicy(on bool) (string, ed25519.PrivateKey) {
 	r.t.Helper()
 	owner := "owner-0001"
 	epoch, err := bus.NewEpoch(bus.NewBoxKey(), map[string]string{owner: bus.BoxPublic(bus.NewBoxKey())}, time.Now().UTC())
@@ -27,22 +28,35 @@ func (r *giveUpRig) signingPolicy(on bool) string {
 	if on {
 		epoch.Policy.SignedTips = map[string]string{giveUpPeer: recordedSigningTip}
 	}
-	msg, err := bus.EncodeSealed(epoch, epoch.Subject(), bus.NewSignKey(), owner, brand.TeamRef)
+	key := bus.NewSignKey()
+	msg, err := bus.EncodeSealed(epoch, epoch.Subject(), key, owner, brand.TeamRef)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return r.pushRecord(brand.TeamRef, msg)
+	return r.pushRecord(brand.TeamRef, "", msg), key
 }
 
-func (r *giveUpRig) pushRecord(ref, msg string) string {
+func (r *giveUpRig) pushRecord(ref, parent, msg string) string {
 	r.t.Helper()
 	repo := bus.Repo{Git: gitx.Git{Dir: filepath.Join(r.author, ".git")}, Name: "Fixture", Email: "fixture@example.invalid"}
-	sha, err := repo.NewCommit(r.ctx, "", msg)
+	sha, err := repo.NewCommit(r.ctx, parent, msg)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	r.git(r.author, "push", "-q", r.remote, sha+":"+ref)
 	return sha
+}
+
+func (r *giveUpRig) changeFilesPolicy(parent string, key ed25519.PrivateKey) string {
+	r.t.Helper()
+	on := false
+	rec := bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: time.Now().UTC(), AdminSeq: 2,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, AllowFiles: true, RequireSigned: &on}}
+	msg, err := bus.EncodeSealed(rec, rec.Subject(), key, "owner-0001", brand.TeamRef)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return r.pushRecord(brand.TeamRef, parent, msg)
 }
 
 func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
@@ -52,7 +66,7 @@ func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
 	}{{"on", true}, {"explicitly off", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newGiveUpRig(t)
-			tip := r.signingPolicy(tc.on)
+			tip, _ := r.signingPolicy(tc.on)
 			r.sync()
 			// v0.5.6 retained the policy version but did not serialize the signing fields.
 			var saved struct {
@@ -89,22 +103,69 @@ func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
 func TestMeshDeliveryWaitsForUnreadTeamHistory(t *testing.T) {
 	r := newGiveUpRig(t)
 	r.sync()
-	tip := r.signingPolicy(false)
+	tip, _ := r.signingPolicy(false)
 	// The listing succeeds but the new team objects cannot be read in the first sync.
 	r.d.known[brand.TeamRef] = tip
+	const recipient = "bbbbbb"
+	r.d.sessions[recipient] = &session{id: recipient, started: time.Now()}
 	e := r.message("waiting for team history")
-	e.To = bus.Addr(r.d.device, proto.CLISession)
+	e.To = bus.Addr(r.d.device, recipient)
 	meshTip := r.append("", e)
+	r.d.mode = modeCatchUp
+	r.d.backlog[giveUpRef] = true
+	r.d.backlogAt = time.Now()
 
 	_ = r.d.pollOnce(r.ctx)
-	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[proto.CLISession]) != 0 {
+	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[recipient]) != 0 {
 		t.Error("the sync advanced the mesh log before reading the team history")
 	}
+	if r.d.backlogHold.IsZero() {
+		t.Error("the catch-up timer was not paused")
+	}
+	r.d.backlogAt = r.d.backlogAt.Add(-catchUpLimit)
+	r.d.backlogHold = r.d.backlogHold.Add(-catchUpLimit)
 
 	delete(r.d.known, brand.TeamRef)
 	r.sync()
-	if got := r.d.st.Inbox[proto.CLISession]; r.d.st.Processed[giveUpRef] != meshTip || len(got) != 1 || got[0].Event.ID != e.ID {
+	if got := r.d.st.Inbox[recipient]; r.d.st.Processed[giveUpRef] != meshTip || len(got) != 1 || got[0].Event.ID != e.ID {
 		t.Fatal("the message should reach the inbox once the team history is available")
+	}
+}
+
+func TestMeshFetchPastListingReadsTheLatestTeamPolicy(t *testing.T) {
+	r := newGiveUpRig(t)
+	root, owner := r.signingPolicy(false)
+	r.sync()
+	first := r.append("", r.message("listed message"))
+	unlock := r.failFetches()
+	var meshTip, teamTip string
+	// A retry can see records published after the original listing. Both messages are valid
+	// under either policy, so the assertion is on the policy the sync read before delivery.
+	r.d.testFetched = func([]string) {
+		r.d.testFetched = nil
+		unlock()
+		teamTip = r.changeFilesPolicy(root, owner)
+		meshTip = r.append(first, r.message("message from after the listing"))
+	}
+	r.sync()
+	if r.d.st.TeamTip != teamTip || r.d.st.Processed[giveUpRef] != meshTip || !r.d.st.TeamOwner.Policy.AllowFiles {
+		t.Fatal("the sync should read the newer team policy along with the newer mesh tip")
+	}
+}
+
+func TestRejectedTeamRewindKeepsDeliveryRunning(t *testing.T) {
+	r := newGiveUpRig(t)
+	root, owner := r.signingPolicy(false)
+	tip := r.changeFilesPolicy(root, owner)
+	r.sync()
+	r.git(r.remote, "update-ref", brand.TeamRef, root)
+	e := r.message("after a team rewind")
+	e.To = bus.Addr(r.d.device, proto.CLISession)
+	meshTip := r.append("", e)
+	r.sync()
+	if got := r.d.st.Inbox[proto.CLISession]; r.d.st.TeamTip != tip ||
+		r.d.st.Processed[giveUpRef] != meshTip || len(got) != 1 || got[0].Event.ID != e.ID {
+		t.Fatal("the sync should keep the verified policy and deliver the message")
 	}
 }
 
@@ -121,10 +182,19 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tip := r.pushRecord(giveUpRef, sealed)
+	tip := r.pushRecord(giveUpRef, "", sealed)
+	old := r.message("older broadcast")
+	old.At = old.At.Add(-2 * time.Minute)
+	sealed, err = bus.EncodeSealedEvent(old, old.Line(), key, giveUpPeer, giveUpRef, tip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip = r.pushRecord(giveUpRef, tip, sealed)
+	r.d.mode = modeCatchUp
+	r.d.backlog[giveUpRef] = true
 	r.sync()
-	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[recipient]) != 0 {
-		t.Error("the sync should hold the message while the signing key is missing")
+	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[recipient]) != 0 || !r.d.backlog[giveUpRef] {
+		t.Error("the sync should hold the message in catch-up mode while the signing key is missing")
 	}
 
 	p := bus.Presence{V: bus.Version, Device: giveUpPeer, Host: "far", At: time.Now().UTC(), BoxKey: bus.BoxPublic(bus.NewBoxKey())}
@@ -136,6 +206,33 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	r.sync()
 	r.sync()
 	if got := r.d.st.Inbox[recipient]; r.d.st.Processed[giveUpRef] != tip || len(got) != 1 || got[0].Event.ID != e.ID {
-		t.Fatalf("inbox has %d messages after pinning the sender, want the signed message once", len(got))
+		t.Fatalf("inbox has %d messages after pinning the sender, want the recent signed message once", len(got))
+	}
+}
+
+func TestSigningPinWaitExpiresForTheWholeLog(t *testing.T) {
+	r := newGiveUpRig(t)
+	r.signingPolicy(true)
+	r.sync()
+	key := bus.NewSignKey()
+	var tip string
+	for _, subject := range []string{"first message", "second message"} {
+		e := r.message(subject)
+		e.To = bus.Addr(r.d.device, proto.CLISession)
+		sealed, err := bus.EncodeSealedEvent(e, e.Line(), key, giveUpPeer, giveUpRef, tip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tip = r.pushRecord(giveUpRef, tip, sealed)
+	}
+	r.sync()
+	since := r.d.missingPinSince[giveUpRef]
+	if since.IsZero() || r.d.st.Processed[giveUpRef] != "" {
+		t.Fatal("the log should be held for its missing signing key")
+	}
+	r.d.missingPinSince[giveUpRef] = since.Add(-signingPinWait)
+	r.sync()
+	if r.d.st.Processed[giveUpRef] != tip || len(r.d.st.Inbox[proto.CLISession]) != 0 {
+		t.Fatal("the cursor should pass both unverifiable messages once the wait expires")
 	}
 }

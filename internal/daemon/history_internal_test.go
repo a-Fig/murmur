@@ -66,6 +66,33 @@ func TestGroupHistorySurvivesOlderStateSave(t *testing.T) {
 	}
 }
 
+func TestGroupMembershipUsesNewerSuccessfulSave(t *testing.T) {
+	for _, sideNewer := range []bool{false, true} {
+		d := historyDaemon(t, 2)
+		stateGroups, sideGroups := []string{"group:state"}, []string{"group:side"}
+		if err := writeJSON(d.statePath(), state{Groups: stateGroups}); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSON(d.personGroupsPath(), sideGroups); err != nil {
+			t.Fatal(err)
+		}
+		older, want := d.personGroupsPath(), stateGroups
+		if sideNewer {
+			older, want = d.statePath(), sideGroups
+		}
+		then := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(older, then, then); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.loadState(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(d.st.Groups, want) {
+			t.Errorf("loaded membership %q, want %q from the newer file", d.st.Groups, want)
+		}
+	}
+}
+
 func historyDaemon(t *testing.T, pageMessages int) *Daemon {
 	t.Helper()
 	return &Daemon{opt: Options{PageMessages: pageMessages}, dir: t.TempDir(), log: log.New(io.Discard, "", 0), device: "here-0001",
