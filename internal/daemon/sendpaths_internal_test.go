@@ -50,20 +50,27 @@ func (f fakeInfo) Mode() os.FileMode { return f.mode }
 func (f fakeInfo) IsDir() bool       { return f.mode.IsDir() }
 
 func TestIsGitDirRootAndHasGitComponent(t *testing.T) {
-	for _, path := range []string{
+	wantTrue := []string{
 		"/repo/.git/config",
-		`C:\repo\.GIT\HEAD`,
-		`\\?\C:\temp\.Git\secret`,
-	} {
+		"/repo/.Git/secret",
+	}
+	wantFalse := []string{
+		"/repo/.github/workflows/ci.yml",
+		"/repo/my.git/notes.txt",
+	}
+	if runtime.GOOS == "windows" {
+		wantTrue = append(wantTrue, `C:\repo\.GIT\HEAD`, `\\?\C:\temp\.Git\secret`)
+		wantFalse = append(wantFalse, `C:\temp\plain.txt`)
+	} else {
+		// On Unix, backslash is a legal filename character, not a path separator.
+		wantFalse = append(wantFalse, `/tmp/build\.git`, `/tmp/build\.git/notes.txt`)
+	}
+	for _, path := range wantTrue {
 		if !hasGitComponent(path) {
 			t.Errorf("hasGitComponent(%q) = false, want true", path)
 		}
 	}
-	for _, path := range []string{
-		"/repo/.github/workflows/ci.yml",
-		"/repo/my.git/notes.txt",
-		`C:\temp\plain.txt`,
-	} {
+	for _, path := range wantFalse {
 		if hasGitComponent(path) {
 			t.Errorf("hasGitComponent(%q) = true, want false", path)
 		}
@@ -112,5 +119,32 @@ func TestIsGitDirRootAndHasGitComponent(t *testing.T) {
 	}
 	if !openCheck(withCommondir) {
 		t.Fatal("dir with HEAD + commondir did not match isGitDirRoot")
+	}
+
+	// Symlink HEAD targeting refs/... counts as a git HEAD; other symlink targets do not.
+	symlinkRefDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(symlinkRefDir, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("refs/heads/main", filepath.Join(symlinkRefDir, "HEAD")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Logf("skipping symlink HEAD check on Windows: %v", err)
+			return
+		}
+		t.Fatal(err)
+	}
+	if !openCheck(symlinkRefDir) {
+		t.Fatal("dir with symlink HEAD -> refs/heads/main + objects/ did not match isGitDirRoot")
+	}
+
+	symlinkOtherDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(symlinkOtherDir, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other/file", filepath.Join(symlinkOtherDir, "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	if openCheck(symlinkOtherDir) {
+		t.Fatal("dir with symlink HEAD -> other/file matched isGitDirRoot")
 	}
 }

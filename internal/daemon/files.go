@@ -358,9 +358,12 @@ func (s *sendRoots) openAntigravityTemp(home string) (sendRoot, bool, bool) {
 	return root, true, true
 }
 
-// hasGitComponent reports whether any path component of path is ".git" regardless of case.
+// hasGitComponent reports whether any path component of path is ".git" regardless of case,
+// splitting only on the host OS's path separators.
 func hasGitComponent(path string) bool {
-	for _, part := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+	for _, part := range strings.FieldsFunc(path, func(r rune) bool {
+		return r == filepath.Separator || (runtime.GOOS == "windows" && r == '/')
+	}) {
 		if strings.EqualFold(part, ".git") {
 			return true
 		}
@@ -368,14 +371,27 @@ func hasGitComponent(path string) bool {
 	return false
 }
 
-// isGitDirRoot reports whether r looks like a git directory by its contents: a regular HEAD file
-// alongside either an objects directory or a regular commondir file.
+// isGitHead reports whether a HEAD entry is a regular file or a symlink whose target starts with
+// "refs/", without following the link.
+func isGitHead(info os.FileInfo, readlink func() (string, error)) bool {
+	if info.Mode().IsRegular() {
+		return true
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := readlink()
+		return err == nil && strings.HasPrefix(target, "refs/")
+	}
+	return false
+}
+
+// isGitDirRoot reports whether r looks like a git directory by its contents: a HEAD file or
+// refs/ symlink alongside either an objects directory or a regular commondir file.
 func isGitDirRoot(r *os.Root) bool {
 	if r == nil {
 		return false
 	}
 	head, err := r.Lstat("HEAD")
-	if err != nil || !head.Mode().IsRegular() {
+	if err != nil || !isGitHead(head, func() (string, error) { return r.Readlink("HEAD") }) {
 		return false
 	}
 	if obj, err := r.Lstat("objects"); err == nil && obj.IsDir() {
@@ -396,8 +412,9 @@ func (s *sendRoots) isGitDirPath(dir string) bool {
 			return true
 		}
 	}
-	head, err := s.stat(filepath.Join(dir, "HEAD"))
-	if err != nil || !head.Mode().IsRegular() {
+	headPath := filepath.Join(dir, "HEAD")
+	head, err := s.stat(headPath)
+	if err != nil || !isGitHead(head, func() (string, error) { return s.readlink(headPath) }) {
 		return false
 	}
 	if obj, err := s.stat(filepath.Join(dir, "objects")); err == nil && obj.IsDir() {

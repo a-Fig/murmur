@@ -268,6 +268,17 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 			t.Errorf("%s: %s", what, err)
 		}
 	}
+	if runtime.GOOS != "windows" {
+		// On Unix, backslash is a legal filename character, so build\.git is not a .git component.
+		backslashFile := putFile(t, filepath.Join(temp, `build\.git`))
+		if err := sendOne(a, "aaaaaa", backslashFile); err != "" {
+			t.Errorf("unix filename containing backslash before .git: %s", err)
+		}
+		backslashDirFile := putFile(t, filepath.Join(temp, `dir\.git`, "notes.txt"))
+		if err := sendOne(a, "aaaaaa", backslashDirFile); err != "" {
+			t.Errorf("unix dir containing backslash before .git: %s", err)
+		}
+	}
 
 	// Send roots placed inside a .git folder or a bare git directory are refused too.
 	for what, rootDir := range map[string]string{
@@ -280,6 +291,36 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 		if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
 			t.Errorf("%s: %q, want it refused", what, err)
 		}
+	}
+}
+
+func TestSendRefusesSymlinkHeadGitDir(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	symlinkGit := filepath.Join(temp, "legacy-git-dir")
+	if err := os.MkdirAll(filepath.Join(symlinkGit, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("refs/heads/main", filepath.Join(symlinkGit, "HEAD")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks require privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+	cfg := putFile(t, filepath.Join(symlinkGit, "config"))
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	if err := sendOne(a, "aaaaaa", cfg); !strings.Contains(err, refusedSend) {
+		t.Errorf("git dir with symlink HEAD -> refs/heads/main: %q, want it refused", err)
+	}
+	// Also refused when a send root sits inside it.
+	hooks := filepath.Join(symlinkGit, "hooks")
+	inside := putFile(t, filepath.Join(hooks, "sample.txt"))
+	b := newDeviceWith(t, remote, func(d *device) { d.tempDir = hooks })
+	b.session("bbbbbb", "")
+	if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
+		t.Errorf("temp root inside symlink-HEAD git dir: %q, want it refused", err)
 	}
 }
 
