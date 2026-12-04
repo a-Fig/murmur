@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -262,6 +264,41 @@ func TestMissingTeamRefKeepsTheFetchedSigningPolicy(t *testing.T) {
 	}
 	if r.d.st.Processed[giveUpRef] != meshTip {
 		t.Error("the sync should finish reading the fetched mesh tip")
+	}
+}
+
+func TestInterruptedTeamReadRetriesTheFetchedSigningPolicy(t *testing.T) {
+	r := newGiveUpRig(t)
+	root, owner := r.signingPolicy(false, "")
+	r.sync()
+	before := r.message("before signing was required")
+	before.To = bus.Addr(r.d.device, proto.CLISession)
+	cutoff := r.append("", before)
+	on := true
+	teamTip := r.pushPolicy(root, owner, bus.RepoPolicy{EncryptionMode: bus.EncryptionOff,
+		RequireSigned: &on, SignedTips: map[string]string{giveUpPeer: cutoff}})
+	after := r.message("after signing was required")
+	after.To = before.To
+	meshTip := r.append(cutoff, after)
+
+	limit := r.d.opt.ReadFirstLimit
+	r.d.testFetched = func([]string) {
+		r.d.testFetched = nil
+		r.git(r.remote, "update-ref", "-d", brand.TeamRef)
+		r.d.opt.ReadFirstLimit = -time.Second // the read expires before it can apply a page
+	}
+	if err := r.d.pollOnce(r.ctx); !errors.Is(err, context.DeadlineExceeded) ||
+		r.d.st.TeamTip != root || r.d.st.Processed[giveUpRef] != "" {
+		t.Fatalf("the first poll should time out before reading the team or mesh log, got %v", err)
+	}
+
+	r.d.opt.ReadFirstLimit = limit
+	r.sync()
+	if got := r.d.st.Inbox[proto.CLISession]; len(got) != 1 || got[0].Event.ID != before.ID {
+		t.Errorf("inbox has %d messages, want only the message from before signing was required", len(got))
+	}
+	if r.d.st.TeamTip != teamTip || r.d.st.TeamReadPending != "" || r.d.st.Processed[giveUpRef] != meshTip {
+		t.Error("the second poll should verify the fetched policy and finish reading the mesh log")
 	}
 }
 
