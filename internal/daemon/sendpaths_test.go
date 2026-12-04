@@ -198,3 +198,42 @@ func TestSendTakesTempByItsShortName(t *testing.T) {
 		}
 	}
 }
+
+func TestSendRefusesAnyGitFolder(t *testing.T) {
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	clone := filepath.Dir(a.gitDir)
+
+	nested := filepath.Join(clone, "nested")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, nested, "init", "-q")
+	nestedConfig := filepath.Join(nested, ".git", "config")
+	nestedOrdinary := putFile(t, filepath.Join(nested, "notes.txt"))
+
+	tempGit := putFile(t, filepath.Join(temp, ".Git", "config"))
+	tempUpperGit := putFile(t, filepath.Join(temp, "other", ".GIT", "config"))
+	tempOrdinary := putFile(t, filepath.Join(temp, "plain.txt"))
+
+	for what, path := range map[string]string{
+		"nested repo .git/config": nestedConfig,
+		"temp .Git/config":        tempGit,
+		"temp other/.GIT/config":  tempUpperGit,
+	} {
+		if err := sendOne(a, "aaaaaa", path); !strings.Contains(err, refusedSend) {
+			t.Errorf("%s: %q, want it refused", what, err)
+		}
+	}
+	for what, path := range map[string]string{
+		"ordinary file in nested repo": nestedOrdinary,
+		"ordinary file in temp":        tempOrdinary,
+	} {
+		if err := sendOne(a, "aaaaaa", path); err != "" {
+			t.Errorf("%s: %s", what, err)
+		}
+	}
+}

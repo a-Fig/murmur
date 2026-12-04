@@ -5,6 +5,7 @@ package daemon
 import (
 	"errors"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -14,7 +15,8 @@ import (
 // between a look and the opening can't get past them: O_NOFOLLOW refuses a link, and O_NONBLOCK keeps
 // a named pipe from holding the open until something writes to it, past any cancellation, as
 // os.Root's opening would (Sol's reviews of #773). What was opened is then looked at through its
-// handle: a folder for each part but the last, never the git directory, and a file for the last.
+// handle: a folder for each part but the last, never the git directory or any .git component
+// regardless of case, and a file for the last.
 func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 	cur, err := root.r.Open(".")
 	if err != nil {
@@ -22,6 +24,9 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 	}
 	defer func() { cur.Close() }()
 	for i, part := range rest {
+		if strings.EqualFold(part, ".git") {
+			return nil, errOutside
+		}
 		if sendRace != nil {
 			sendRace(part)
 		}
