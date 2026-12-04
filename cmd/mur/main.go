@@ -58,14 +58,19 @@ Setup:
                                 CLAUDE.md that invites agents to join, as a commit pushed to the default
                                 branch; --refs-only makes only Murmur's refs; --no-push only edits the
                                 files here and pushes nothing, so join refuses until a pushing init runs
-  mur join [--leave]            join Murmur in this repo, after the user agreed (an agent runs this); needs
+  mur join [--leave] [--outside-home]
+                                join Murmur in this repo, after the user agreed (an agent runs this); needs
                                 the ref mur init makes; the agent's session joins too, even one that
-                                started outside the repo; --leave undoes it
-  mur uninstall [--leave] [--owner-ok]
+                                started outside the repo; --leave undoes it; if your home is in the
+                                temporary folder (some containers), agent settings outside that folder
+                                are left alone unless --outside-home
+  mur uninstall [--leave] [--owner-ok] [--outside-home]
                                 remove Murmur from this machine for you: its server, hooks and skills from
                                 every agent, its daemons, its folder in your config directory; refuses
                                 while a repo here is joined, unless --leave leaves each first, and while
-                                a clone here owns its mesh, unless --owner-ok
+                                a clone here owns its mesh, unless --owner-ok; if your home is in the
+                                temporary folder (some containers), agent settings outside that folder
+                                are left alone unless --outside-home
 
 For humans:
   mur ui [--no-open]            open the page in a browser, to see sessions and messages and to message
@@ -669,7 +674,7 @@ func initWorkTree(ctx context.Context, dir string, out io.Writer) error {
 func runJoin(ctx context.Context, args []string, out io.Writer) error {
 	fs, dir := flags("join")
 	leave := fs.Bool("leave", false, "undo joining in this clone: forget the consent, remove the hook, stop the daemon")
-	outside := fs.Bool("outside-home", false, "write agent settings outside a home in the temporary folder, which join otherwise leaves alone as a test's")
+	outside := fs.Bool("outside-home", false, "where your home is in the temporary folder, also write agent settings outside that folder")
 	fs.Parse(args)
 	env, err := join.EnvFromProcess()
 	if err != nil {
@@ -790,7 +795,7 @@ func listCollaborators(ctx context.Context, gitDir string) ([]string, string) {
 func runUninstall(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet(brand.Command+" uninstall", flag.ExitOnError)
 	leave := fs.Bool("leave", false, "leave every repo on this machine that is still joined, first")
-	outside := fs.Bool("outside-home", false, "change agent settings outside a home in the temporary folder, which uninstall otherwise leaves alone as a test's")
+	outside := fs.Bool("outside-home", false, "where your home is in the temporary folder, also change agent settings outside that folder")
 	ownerOK := fs.Bool("owner-ok", false, "uninstall even where a clone owns its repo's mesh, which keeps ownership in that clone")
 	fs.Parse(args)
 	if fs.NArg() > 0 {

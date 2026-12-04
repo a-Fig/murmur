@@ -743,7 +743,7 @@ func Note(r proto.Response) string {
 
 // Lookup renders everything known about one session, in who's style. The first lines are what any
 // device can see; what follows "this device only" is what the session's own device holds and never
-// sends. Subjects and doing lines are the sessions' own words, quoted so they read as such.
+// sends. Subjects are the sessions' own words, quoted so they read as such.
 func Lookup(r proto.Response) string {
 	d := r.Lookup
 	if d == nil {
