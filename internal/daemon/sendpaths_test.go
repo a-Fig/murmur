@@ -324,6 +324,39 @@ func TestSendRefusesSymlinkHeadGitDir(t *testing.T) {
 	}
 }
 
+func TestSendRefusesGitDirWithSymlinkedObjects(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	bare := filepath.Join(temp, "bare.git")
+	git(t, temp, "init", "--bare", bare)
+	objects := filepath.Join(bare, "objects")
+	target := filepath.Join(t.TempDir(), "objects")
+	if err := os.Rename(objects, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, objects); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks require privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+
+	remote := newRemote(t)
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	if err := sendOne(a, "aaaaaa", filepath.Join(bare, "config")); !strings.Contains(err, refusedSend) {
+		t.Errorf("git dir with symlinked objects: %q, want it refused", err)
+	}
+
+	hooks := filepath.Join(bare, "hooks")
+	inside := putFile(t, filepath.Join(hooks, "sample.txt"))
+	b := newDeviceWith(t, remote, func(d *device) { d.tempDir = hooks })
+	b.session("bbbbbb", "")
+	if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
+		t.Errorf("temp root inside git dir with symlinked objects: %q, want it refused", err)
+	}
+}
+
 func TestSendRefusesGitFolderByShortName(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("short names are Windows'")

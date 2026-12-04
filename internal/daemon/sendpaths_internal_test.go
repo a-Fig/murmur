@@ -148,3 +148,24 @@ func TestIsGitDirRootAndHasGitComponent(t *testing.T) {
 		t.Fatal("dir with symlink HEAD -> other/file matched isGitDirRoot")
 	}
 }
+
+func TestIsGitDirRootWithSymlinkedObjects(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "objects")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks require privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if !isGitDirRoot(r) {
+		t.Fatal("dir with HEAD and symlinked objects outside the root did not match isGitDirRoot")
+	}
+}
