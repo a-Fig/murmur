@@ -297,6 +297,7 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 type messagesResponse struct {
 	Messages []Message `json:"messages"`
 	Cursor   string    `json:"cursor"`
+	Groups   []string  `json:"groups,omitempty"`
 }
 
 func (s *Server) getMessages(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +308,7 @@ func (s *Server) getMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), sourceTimeout)
 	defer cancel()
-	msgs, next, err := s.src.Messages(ctx, cursor)
+	msgs, next, groups, err := s.src.Messages(ctx, cursor)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -315,7 +316,7 @@ func (s *Server) getMessages(w http.ResponseWriter, r *http.Request) {
 	if msgs == nil {
 		msgs = []Message{}
 	}
-	writeJSON(w, messagesResponse{Messages: msgs, Cursor: next})
+	writeJSON(w, messagesResponse{Messages: msgs, Cursor: next, Groups: groups})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

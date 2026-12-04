@@ -57,11 +57,11 @@ func (f *fakeSource) State(ctx context.Context) (State, error) {
 	return f.state, nil
 }
 
-func (f *fakeSource) Messages(ctx context.Context, cursor string) ([]Message, string, error) {
+func (f *fakeSource) Messages(ctx context.Context, cursor string) ([]Message, string, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cursor = cursor
-	return []Message{{ID: "m1", From: "quiet-otter", To: "*", ToKind: ToAll, Subject: "hi"}}, "c1", nil
+	return []Message{{ID: "m1", From: "quiet-otter", To: "*", ToKind: ToAll, Subject: "hi"}}, "c1", f.state.Account.Groups, nil
 }
 
 func (f *fakeSource) Activity(ctx context.Context, cursor string) ([]Activity, string, error) {
@@ -555,10 +555,11 @@ func TestSettingsRoundTrip(t *testing.T) {
 
 func TestMessagesAndUnmute(t *testing.T) {
 	src := newFake()
+	src.state.Account.Groups = []string{"group:wolf-pack"}
 	h := start(t, src, noPRs)
 	got := decode[messagesResponse](t, h.ok("GET", "/api/messages?cursor=abc", ""))
 	_, cursor, _ := src.seen()
-	if cursor != "abc" || got.Cursor != "c1" || len(got.Messages) != 1 || got.Messages[0].ToKind != ToAll {
+	if cursor != "abc" || got.Cursor != "c1" || len(got.Messages) != 1 || got.Messages[0].ToKind != ToAll || !reflect.DeepEqual(got.Groups, []string{"group:wolf-pack"}) {
 		t.Errorf("messages: source saw cursor %q, page got %+v", cursor, got)
 	}
 	if resp := h.do("GET", "/api/messages?cursor="+strings.Repeat("x", 300), "127.0.0.1:"+h.port, testToken, ""); resp.StatusCode != http.StatusBadRequest {

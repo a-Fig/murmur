@@ -29,16 +29,121 @@ import (
 // while the daemon was down, because a person's daemon exits soon after their page closes, and the
 // agent they asked may answer hours later.
 
-// maxPersonLog is how many of a person's messages this device keeps. The page shows them all, and
-// agents' chatter doesn't push them out.
-const maxPersonLog = 2000
+// maxPersonLog is how many of a person's direct messages this device keeps. maxGroupLog is the
+// separate budget for other senders' messages in groups the person has posted in, so a busy group
+// cannot evict DMs (#1266). maxPersonGroups caps how many groups the person's state remembers.
+const (
+	maxPersonLog    = 2000
+	maxGroupLog     = 2000
+	maxPersonGroups = 100
+)
+
+type msgBucket uint8
+
+const (
+	bucketOther msgBucket = iota
+	bucketDirect
+	bucketGroup
+)
 
 func (d *Daemon) personAddr() string { return bus.Addr(d.device, bus.PersonSession) }
 
-// ownPersonMsgLocked says e is to or from this device's person. Caller holds mu.
-func (d *Daemon) ownPersonMsgLocked(e bus.Event) bool {
+// directPersonMsgLocked says e is directly to or from this device's person. Caller holds mu.
+func (d *Daemon) directPersonMsgLocked(e bus.Event) bool {
 	addr := d.personAddr()
 	return e.From == addr || e.To == addr
+}
+
+// groupPersonMsgLocked says e is another sender's message in a group this device's person has
+// posted in (#1266). Caller holds mu.
+func (d *Daemon) groupPersonMsgLocked(e bus.Event) bool {
+	return bus.IsGroup(e.To) && e.From != d.personAddr() && slices.Contains(d.st.Groups, e.To)
+}
+
+// ownPersonMsgLocked says e belongs to this device's person — either direct or in a group chat they
+// have posted in (#1266). Caller holds mu.
+func (d *Daemon) ownPersonMsgLocked(e bus.Event) bool {
+	return d.directPersonMsgLocked(e) || d.groupPersonMsgLocked(e)
+}
+
+func (d *Daemon) msgBucketLocked(e bus.Event) msgBucket {
+	if d.directPersonMsgLocked(e) {
+		return bucketDirect
+	}
+	if d.groupPersonMsgLocked(e) {
+		return bucketGroup
+	}
+	return bucketOther
+}
+
+func (d *Daemon) personGroupSetLocked() map[string]bool {
+	if len(d.st.Groups) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(d.st.Groups))
+	for _, g := range d.st.Groups {
+		out[g] = true
+	}
+	return out
+}
+
+func (d *Daemon) recountMsgsLocked() {
+	d.ownMsgs, d.groupMsgs = 0, 0
+	for _, m := range d.msgs {
+		switch d.msgBucketLocked(m.e) {
+		case bucketDirect:
+			d.ownMsgs++
+		case bucketGroup:
+			d.groupMsgs++
+		}
+	}
+}
+
+// addPersonGroupLocked ensures group is in state.Groups if there is room (up to maxPersonGroups),
+// without bumping an already-known group ahead of newer ones. Used for historical discovery
+// (loadPersonLog, readHistory) where a post itself may have aged out of the direct budget (#1266).
+// Caller holds mu.
+func (d *Daemon) addPersonGroupLocked(group string) bool {
+	if !bus.IsGroup(group) || slices.Contains(d.st.Groups, group) || len(d.st.Groups) >= maxPersonGroups {
+		return false
+	}
+	d.st.Groups = append(slices.Clone(d.st.Groups), group)
+	d.recountMsgsLocked()
+	return true
+}
+
+// notePersonGroupLocked records a group chat this device's person has posted in (#1266), keeping
+// the maxPersonGroups most recently posted groups in state.Groups. Returns whether any messages
+// already in memory were promoted into the group bucket and whether state.Groups changed.
+// Caller holds mu.
+func (d *Daemon) notePersonGroupLocked(e bus.Event) (promoted bool, changed bool) {
+	addr := d.personAddr()
+	if e.From != addr || !bus.IsGroup(e.To) {
+		return false, false
+	}
+	wasIn := slices.Contains(d.st.Groups, e.To)
+	if wasIn && d.st.Groups[len(d.st.Groups)-1] == e.To {
+		return false, false
+	}
+	next := slices.DeleteFunc(slices.Clone(d.st.Groups), func(g string) bool { return g == e.To })
+	next = append(next, e.To)
+	evicted := len(next) > maxPersonGroups
+	if evicted {
+		next = next[len(next)-maxPersonGroups:]
+	}
+	d.st.Groups = next
+	if !wasIn {
+		for _, m := range d.msgs {
+			if m.e.To == e.To && m.e.From != addr {
+				promoted = true
+				break
+			}
+		}
+	}
+	if !wasIn || evicted {
+		d.recountMsgsLocked()
+	}
+	return promoted, true
 }
 
 // resolvePersonLocked finds who is called name: whoever claimed it in the names registry (#268), then
@@ -170,20 +275,20 @@ func (d *Daemon) personWakesLocked(id string, wake pageSettings) bool {
 }
 
 func (d *Daemon) personLogPath() string { return filepath.Join(d.dir, "person-messages.jsonl") }
+func (d *Daemon) groupLogPath() string  { return filepath.Join(d.dir, "group-messages.jsonl") }
 
-// loadPersonLog puts the messages kept on disk among the page's, before the first sync, so that a
-// read of the log they came from knows them by ID. A line that doesn't read is passed over. A log
-// grown to twice what is kept is cut back here, as appending never does.
-func (d *Daemon) loadPersonLog() {
-	f, err := os.Open(d.personLogPath())
+// readMsgLog reads the newest limit message events from a JSONL log, bounding memory while
+// scanning and returning the total valid lines seen so oversized files can be cut back. If onEvent
+// is non-nil, it is called for every valid event in file order before older events are trimmed.
+func (d *Daemon) readMsgLog(path string, limit int, what string, onEvent func(bus.Event)) (events []bus.Event, total int, ok bool) {
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		return nil, 0, false
 	}
 	if err != nil {
-		d.log.Printf("reading a person's messages: %v", err)
-		return
+		d.log.Printf("reading %s: %v", what, err)
+		return nil, 0, false
 	}
-	var events []bus.Event
 	lines := bufio.NewScanner(f)
 	lines.Buffer(nil, 8*bus.MaxBody) // a line is one JSON-escaped event, at most a body and a subject
 	for lines.Scan() {
@@ -192,24 +297,89 @@ func (d *Daemon) loadPersonLog() {
 			continue
 		}
 		if e.Clean(); e.Valid() && e.Type == bus.Message {
+			if onEvent != nil {
+				onEvent(e)
+			}
+			total++
 			events = append(events, e)
+			if len(events) >= 2*limit {
+				events = append(events[:0], events[len(events)-limit:]...)
+			}
 		}
 	}
 	if err := lines.Err(); err != nil {
-		d.log.Printf("reading a person's messages: %v", err)
+		d.log.Printf("reading %s: %v", what, err)
 	}
-	f.Close() // before rewritePersonLog: Windows won't rename over a file that is open
-	long := len(events) > 2*maxPersonLog
-	events = events[max(len(events)-maxPersonLog, 0):]
+	f.Close() // before rewriteMsgLog: Windows won't rename over a file that is open
+	if len(events) > limit {
+		events = events[len(events)-limit:]
+	}
+	return events, total, true
+}
+
+// loadPersonLog puts the person's direct messages kept on disk among the page's, before the first
+// sync, so that a read of the log they came from knows them by ID. A line that doesn't read is
+// passed over. A log grown past twice what is kept is cut back here and at runtime.
+func (d *Daemon) loadPersonLog() {
+	// Track up to maxPersonGroups most recent groups seen across the whole file, so a cold upgrade
+	// with >maxPersonLog lines still seeds state.Groups even when older group posts are trimmed.
+	addr := d.personAddr()
+	var seenGroups []string
+	events, total, ok := d.readMsgLog(d.personLogPath(), maxPersonLog, "a person's messages", func(e bus.Event) {
+		if e.From != addr || !bus.IsGroup(e.To) {
+			return
+		}
+		seenGroups = slices.DeleteFunc(seenGroups, func(g string) bool { return g == e.To })
+		seenGroups = append(seenGroups, e.To)
+		if len(seenGroups) > maxPersonGroups {
+			seenGroups = seenGroups[len(seenGroups)-maxPersonGroups:]
+		}
+	})
+	if !ok {
+		return
+	}
+	groupsChanged := false
+	for _, g := range seenGroups {
+		if d.addPersonGroupLocked(g) {
+			groupsChanged = true
+		}
+	}
 	for _, e := range events {
 		if !d.msgKeys[msgKey(e)] { // a line written twice is one message
 			d.keepMessageLocked(e)
 		}
 	}
 	d.recoverUnreadLocked(events)
-	if long {
-		d.rewritePersonLog(events)
+	if total > 2*maxPersonLog && d.rewriteMsgLog(d.personLogPath(), events, "a person's messages") {
+		d.personLogLines = len(events)
+	} else {
+		d.personLogLines = total
 	}
+	if groupsChanged {
+		d.saveLocked()
+	}
+}
+
+// loadGroupLog puts other senders' messages in the person's group chats kept on disk among the
+// page's, apart from person-messages.jsonl so group traffic can't push out direct messages (#1266).
+func (d *Daemon) loadGroupLog() {
+	events, total, ok := d.readMsgLog(d.groupLogPath(), maxGroupLog, "group messages", nil)
+	if !ok {
+		return
+	}
+	if d.groupLogged == nil {
+		d.groupLogged = map[string]bool{}
+	}
+	for _, e := range events {
+		if d.groupPersonMsgLocked(e) && !d.msgKeys[msgKey(e)] {
+			d.keepMessageLocked(e)
+			d.groupLogged[msgKey(e)] = true
+		}
+	}
+	if total > 2*maxGroupLog && d.rewriteGroupLogLocked() {
+		return
+	}
+	d.groupLogLines = total
 }
 
 // recoverUnreadLocked gives the person's inbox what the log holds past the last save. The sync that
@@ -242,43 +412,113 @@ func (d *Daemon) recoverUnreadLocked(events []bus.Event) {
 	d.st.PersonLogged = events[len(events)-1].ID
 }
 
-func (d *Daemon) rewritePersonLog(events []bus.Event) {
+func (d *Daemon) rewriteMsgLog(path string, events []bus.Event, what string) bool {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	for _, e := range events {
 		if enc.Encode(e) != nil {
-			return
+			return false
 		}
 	}
-	tmp := d.personLogPath() + ".tmp"
-	err := os.WriteFile(tmp, []byte(b.String()), 0o600)
+	tmp := path + ".tmp"
+	err := writeSynced(tmp, []byte(b.String()))
 	if err == nil {
-		err = os.Rename(tmp, d.personLogPath())
+		err = os.Rename(tmp, path)
 	}
 	if err != nil {
-		d.log.Printf("cutting back a person's messages: %v", err)
+		d.log.Printf("cutting back %s: %v", what, err)
 		os.Remove(tmp)
+		return false
 	}
+	return true
 }
 
-// logPersonLocked appends one message to what is kept on disk. Caller holds mu.
-func (d *Daemon) logPersonLocked(e bus.Event) {
+func (d *Daemon) retainedBucketLocked(bucket msgBucket) []bus.Event {
+	var out []bus.Event
+	for _, m := range d.msgs {
+		if d.msgBucketLocked(m.e) == bucket {
+			out = append(out, m.e)
+		}
+	}
+	return out
+}
+
+func (d *Daemon) appendMsgLog(path string, e bus.Event, what string) bool {
 	b, err := json.Marshal(e)
 	if err != nil {
-		return
+		return false
 	}
-	f, err := os.OpenFile(d.personLogPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {
 		_, err = f.Write(append(b, '\n'))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
 	}
-	if err == nil {
-		d.st.PersonLogged = e.ID
-	}
 	if err != nil {
-		d.log.Printf("keeping a person's message: %v", err)
+		d.log.Printf("keeping %s: %v", what, err)
+		return false
+	}
+	return true
+}
+
+// logPersonLocked appends one direct message to person-messages.jsonl, cutting it back at runtime
+// once it grows past twice maxPersonLog. Caller holds mu.
+func (d *Daemon) logPersonLocked(e bus.Event) {
+	if !d.appendMsgLog(d.personLogPath(), e, "a person's message") {
+		return
+	}
+	d.st.PersonLogged = e.ID
+	d.personLogLines++
+	if d.personLogLines > 2*maxPersonLog {
+		kept := d.retainedBucketLocked(bucketDirect)
+		if d.rewriteMsgLog(d.personLogPath(), kept, "a person's messages") {
+			d.personLogLines = len(kept)
+		}
+	}
+}
+
+// rewriteGroupLogLocked writes the deduplicated, time-ordered retained group messages in one
+// atomic replacement and refreshes groupLogged to match what reached disk (#1266). Caller holds mu.
+func (d *Daemon) rewriteGroupLogLocked() bool {
+	kept := d.retainedBucketLocked(bucketGroup)
+	if !d.rewriteMsgLog(d.groupLogPath(), kept, "group messages") {
+		return false
+	}
+	d.groupLogLines = len(kept)
+	logged := make(map[string]bool, len(kept))
+	for _, e := range kept {
+		logged[msgKey(e)] = true
+	}
+	d.groupLogged = logged
+	return true
+}
+
+// syncGroupLogLocked rewrites group-messages.jsonl in one time-ordered pass whenever any retained
+// group message in memory has not yet reached disk (recovered by readHistory, promoted from the
+// ordinary bucket, or missed by an earlier failed append). Caller holds mu.
+func (d *Daemon) syncGroupLogLocked() {
+	for _, m := range d.msgs {
+		if d.groupPersonMsgLocked(m.e) && !d.groupLogged[msgKey(m.e)] {
+			d.rewriteGroupLogLocked()
+			return
+		}
+	}
+}
+
+// logGroupLocked appends one group reply to group-messages.jsonl, cutting it back at runtime once
+// it grows past twice maxGroupLog (#1266). Caller holds mu.
+func (d *Daemon) logGroupLocked(e bus.Event) {
+	if !d.appendMsgLog(d.groupLogPath(), e, "a group message") {
+		return
+	}
+	if d.groupLogged == nil {
+		d.groupLogged = map[string]bool{}
+	}
+	d.groupLogged[msgKey(e)] = true
+	d.groupLogLines++
+	if d.groupLogLines > 2*maxGroupLog {
+		d.rewriteGroupLogLocked()
 	}
 }
 
@@ -340,7 +580,7 @@ func (d *Daemon) accountLocked() web.Account {
 	if d.st.Person == "" {
 		return web.Account{Suggested: d.suggestedNameLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo}
 	}
-	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Taken: d.nameTakenByLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left}
+	a := web.Account{Name: d.st.Person, Addr: d.personAddr(), Taken: d.nameTakenByLocked(), Nick: d.st.Nick, Color: d.st.Color, ColorLost: d.st.ColorLostTo, Left: d.st.Left, Groups: d.st.Groups}
 	for _, m := range d.st.Inbox[bus.PersonSession] {
 		a.Unread = append(a.Unread, d.pageIDOfLocked(m.Event)) // as the page knows the message
 	}
