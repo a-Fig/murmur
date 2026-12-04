@@ -379,7 +379,8 @@ func isGitHead(info os.FileInfo, readlink func() (string, error)) bool {
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, err := readlink()
-		return err == nil && strings.HasPrefix(target, "refs/")
+		// Windows stores and reads back a link's target with backslashes.
+		return err == nil && strings.HasPrefix(filepath.ToSlash(target), "refs/")
 	}
 	return false
 }
