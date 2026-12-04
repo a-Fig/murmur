@@ -550,9 +550,17 @@ type Daemon struct {
 	// since it was. idGone is the IDs whose owner was dropped, oldest first (pageIDLocked).
 	idOwner map[string]string
 	idGone  []string
-	// ownMsgs is how many of msgs are to or from this device's person, which PageMessages doesn't
-	// count (see keepMessageLocked).
-	ownMsgs int
+	// ownMsgs is how many of msgs are to or from this device's person (direct, capped by
+	// maxPersonLog), and groupMsgs is how many are other senders' messages in groups they have
+	// posted in (capped apart by maxGroupLog), neither counted against PageMessages (#1266).
+	// personLogLines and groupLogLines track the line counts of person-messages.jsonl and
+	// group-messages.jsonl so both can be cut back at runtime; groupLogged tracks which retained
+	// group message keys have actually reached group-messages.jsonl.
+	ownMsgs        int
+	groupMsgs      int
+	personLogLines int
+	groupLogLines  int
+	groupLogged    map[string]bool
 	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
 	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
 	// them, and historyRead once they have been read for the first time, done or not; both are nil
@@ -1039,7 +1047,11 @@ type state struct {
 	ColorLostTo string `json:"colorLostTo,omitempty"`
 	// Left is the group chats this device's person has left on the page (#1267), oldest first, at
 	// most maxLeft. Writing to one again takes it off.
-	Left        []string          `json:"left,omitempty"`
+	Left []string `json:"left,omitempty"`
+	// Groups is the group chats this device's person has posted in (#1266), least recently posted
+	// first, at most maxPersonGroups. Kept in state.json so a group stays known even after the
+	// person's own post ages out of person-messages.jsonl.
+	Groups      []string          `json:"groups,omitempty"`
 	PersonSince time.Time         `json:"personSince,omitzero"`
 	People      map[string]string `json:"people,omitempty"`
 	// PersonClaims is every person's name in the names registry, to the address that claimed it
@@ -1593,6 +1605,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.fetchKeptLocked()
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
+	d.loadGroupLog()
 	wall := now.Round(0)
 	if !d.st.Initialized || wall.Sub(d.st.LastSync) > catchUpLimit {
 		d.mode = modeSkip

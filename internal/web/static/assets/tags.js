@@ -44,8 +44,13 @@ function groupMembers(c) {
       rows.push({ name: s.name, d, s, posted: posted.get(s.name) || 0 });
     }
   }
+  if (c.kind === "group" && myName() && (me()?.groups || []).includes(c.title) && !posted.has(myName())) posted.set(myName(), 0);
   if (c.kind === "group" && hasLeft(c.title)) posted.delete(myName());
-  for (const [name, n] of posted) if (!rows.some((r) => r.name === name)) rows.push({ name, addr: addrs.get(name), d: findPerson(name)?.device || null, s: null, posted: n, person: isPerson(name) });
+  for (const [name, n] of posted) {
+    if (rows.some((r) => r.name === name)) continue;
+    const person = isPerson(name);
+    rows.push({ name, addr: addrs.get(name), d: person ? findPerson(name)?.device || null : null, s: null, left: !person && !!findSession(name), posted: n, person });
+  }
   return rows;
 }
 
@@ -98,7 +103,7 @@ function membersPanel(c, rows) {
   const groups = new Map();
   for (const r of rows) {
     // By device, not by what it is called: two devices may have one nickname or one owner (#190).
-    const title = r.person ? "People" : r.d ? deviceLabel(r.d) : "Not running";
+    const title = r.person ? "People" : r.d ? deviceLabel(r.d) : r.left ? "Left group" : "Not running";
     const key = !r.person && r.d ? "device " + r.d.id : title;
     if (!groups.has(key)) groups.set(key, { title, d: r.person ? null : r.d, host: r.d && !r.person ? host(r.d.id) : "", rows: [] });
     groups.get(key).rows.push(r);
@@ -108,6 +113,7 @@ function membersPanel(c, rows) {
     // A disclosure: the list follows its button, and Escape folds it back onto the button.
     { class: "g-members-panel", id: "members-panel", role: "group", "aria-label": "Members", onclick: (e) => e.stopPropagation() },
     h("div", { class: "g-mp-head" }, c.kind === "all" ? "Everyone in this repo" : c.kind === "group" ? "Every session tagged " + c.title : "Every session on " + host(c.title)),
+    rows.length === 0 && h("p", { class: "tm-none" }, "No current members"),
     [...groups.values()].map((g) => [
       h("div", { class: "g-mp-sec" }, g.d && deviceDot(g.d), g.title, g.host && h("span", null, g.host), h("span", { class: "g-mp-n" }, g.rows.length)),
       g.rows.map((r) =>
@@ -126,7 +132,7 @@ function membersPanel(c, rows) {
             },
           },
           r.d ? presence(r.name, r.d) : avatar(r.name),
-          h("span", { class: "g-mp-text" }, h("span", { class: "name-line" }, h("span", { class: "g-mp-name truncate", "data-profile": r.name }, r.name), r.person && humanTag()), h("span", { class: "g-mp-doing truncate" }, r.person ? "Person" : r.s ? r.s.doing || r.s.agent || "" : "Not running")),
+          h("span", { class: "g-mp-text" }, h("span", { class: "name-line" }, h("span", { class: "g-mp-name truncate", "data-profile": r.name }, r.name), r.person && humanTag()), h("span", { class: "g-mp-doing truncate" }, r.person ? "Person" : r.s ? r.s.doing || r.s.agent || "" : r.left ? "Left group" : "Not running")),
           r.posted > 0 && h("span", { class: "g-mp-posted" }, r.posted === 1 ? "1 post" : r.posted + " posts"),
         ),
       ),
@@ -677,8 +683,8 @@ function placeProfile() {
 // is in a group only by posting in it, as the page's members list has it.
 function sharedGroups(s) {
   if (!me() || !s) return [];
-  const mine = new Set();
-  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === myName()) mine.add(m.to);
+  const mine = new Set((me().groups || []).filter((g) => !hasLeft(g)));
+  for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === myName() && !hasLeft(m.to)) mine.add(m.to);
   return tagsOf(s).names.filter((n) => isGroupTag(n) && mine.has(n));
 }
 

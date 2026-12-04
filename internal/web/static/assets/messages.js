@@ -41,23 +41,31 @@ function visibleMessages() {
   const found = findSession(name);
   const device = slash > 0 ? f.slice(0, slash) : found?.device.id;
   const is = (addr, shown) => (addr ? addr === f : shown === name) || (name !== f && nameOf(addr, shown) === name);
-  // A group the session is in now is its conversation too, others' messages in it included (#485).
+  // A group the session is in now, or has posted in, is its conversation too, others' messages in it included (#485, #1266).
+  const groups = new Set();
+  if (me()?.addr && is(me().addr, myName())) {
+    for (const g of me().groups || []) groups.add(g);
+  }
+  for (const m of ui.messages) if (m.toKind === "group" && is(m.fromAddr, m.from)) groups.add(m.to);
   return ui.messages.filter(
     (m) =>
       is(m.fromAddr, m.from) ||
       (m.toKind === "session" && is(m.toAddr, m.to)) ||
       (m.toKind === "device" && m.to === device) ||
-      (m.toKind === "group" && !!found && inGroup(found.session, m.to)) ||
+      (m.toKind === "group" && ((!!found && inGroup(found.session, m.to)) || groups.has(m.to))) ||
       m.toKind === "all",
   );
 }
 
 // The person's messages: direct ones, and the group chats they have posted in, whole, with the one you just
-// opened, so a group that already has a history shows it before you write in it. The conversations
-// they make are the ones the "only yours" toggle leaves.
+// opened, so a group that already has a history shows it before you write in it. The daemon's
+// account.groups keeps a group theirs even after their own post ages out of the message log (#1266).
 function myMessages() {
   const mine = myName();
-  const groups = new Set(ui.draftGroup ? [groupConversation(ui.draftGroup).key] : []);
+  const groups = new Set([
+    ...(ui.draftGroup ? [groupConversation(ui.draftGroup).key] : []),
+    ...(me()?.groups || []).map((g) => groupConversation(g).key),
+  ]);
   for (const m of ui.messages) if (m.toKind !== "session" && fromName(m) === mine) groups.add(conversationOf(m).key);
   return ui.messages.filter((m) => (m.toKind === "session" ? fromName(m) === mine || toName(m) === mine : groups.has(conversationOf(m).key)));
 }
@@ -161,6 +169,9 @@ function groupSummary(c) {
 // Up to four members' faces in a square, the last showing how many more there are.
 function groupIcon(c) {
   const { rows } = groupSummary(c);
+  if (!rows.length) {
+    return h("span", { class: "g-grid g-grid-0", "aria-hidden": "true" }, icon(c.kind === "all" ? "broadcast" : c.kind === "group" ? "tag" : "laptop"));
+  }
   const shown = rows.length > 4 ? rows.slice(0, 3) : rows.slice(0, 4);
   return h(
     "span",

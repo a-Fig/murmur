@@ -4,7 +4,7 @@
 import { when } from "./dom.js";
 
 export {
-  NAME, COMMAND, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, VIEWS, TITLES, NARROW,
+  NAME, COMMAND, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, MAX_GROUP_MESSAGES, VIEWS, TITLES, NARROW,
   ui, devices, named, namesLearned, learn, nameOf, fromName, toName, findSession, sessionCount, HIDDEN,
   viewOf, personNames, me, myName, accountOffers, usableOffers, primaryOffer, offeredNick, repoLabel, isPerson,
   people, findPerson, personOnline, unreadIds, unreadCount, hasLeft,
@@ -17,6 +17,7 @@ const POLL_MS = 3000;
 const HIDDEN_POLL_MS = 15000;
 const MAX_MESSAGES = 2000; // the page's limit for what isn't the person's own
 const MAX_OWN_MESSAGES = 2000; // and for what is, as the daemon keeps it (maxPersonLog)
+const MAX_GROUP_MESSAGES = 2000; // and for other senders' messages in their groups (maxGroupLog)
 const VIEWS = ["sessions", "messages", "recent", "settings", "profile"];
 // The view an address names (#view), and for a full view (#716) whose: #profile/quiet-otter. One
 // with no name, or a view that doesn't exist, is Conversations.

@@ -89,7 +89,7 @@ function pendingIn(c) {
 function targetOf(c) {
   if (!me()) return null;
   if (c.kind === "all") return { to: "*", label: "everyone", count: sessionCount() };
-  if (c.kind === "group") return { to: c.title, label: c.title, count: groupMembers({ ...c, messages: [] }).length };
+  if (c.kind === "group") return { to: c.title, label: c.title, count: groupMembers({ ...c, messages: [] }).filter((r) => r.s).length };
   if (c.kind === "device") {
     const d = (ui.state?.devices || []).find((x) => x.id === c.title);
     return { to: c.title, label: groupName(c), count: d ? d.sessions.length : 0 };
@@ -282,7 +282,9 @@ function waitLine(c) {
     // Only the page's own note: the daemon's for a group lists members the page already shows.
     const note = ui.notes.get(c.key);
     const last = c.messages[c.messages.length - 1];
-    return note?.warn && last && fromName(last) === myName() && last.id === note.id ? h("p", { class: "wait-line wait-warn" }, note.text) : null;
+    if (note?.warn && last && fromName(last) === myName() && last.id === note.id) return h("p", { class: "wait-line wait-warn" }, note.text);
+    if (target.count === 0 && !pendingIn(c).length) return h("p", { class: "wait-line wait-warn" }, "No sessions are in " + c.title + " right now, so nobody will get new messages.");
+    return null;
   }
   if (!target || c.kind !== "dm" || target.to === myName()) return null;
   const f = findSession(target.to);

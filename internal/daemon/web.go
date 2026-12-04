@@ -369,29 +369,47 @@ func (d *Daemon) pageIDOfLocked(e bus.Event) string {
 
 // recordMessageLocked keeps a message for the page. Every message this daemon reads goes in,
 // whoever it is for: every record is encrypted for the whole team, which could read them all
-// before encryption too. One to or from this device's person goes on disk too. Caller holds mu.
+// before encryption too. One directly to or from this device's person goes in person-messages.jsonl,
+// and another sender's message in a group chat they have posted in goes in group-messages.jsonl
+// (#1266). Caller holds mu.
 func (d *Daemon) recordMessageLocked(e bus.Event) {
 	if d.msgKeys[msgKey(e)] {
 		return
 	}
+	promoted, groupsChanged := d.notePersonGroupLocked(e)
 	d.keepMessageLocked(e)
-	if d.ownPersonMsgLocked(e) {
+	if promoted {
+		// Promoted replies predate newer group messages on disk: rewrite once in chronological order.
+		d.rewriteGroupLogLocked()
+	}
+	switch d.msgBucketLocked(e) {
+	case bucketDirect:
 		d.logPersonLocked(e)
+	case bucketGroup:
+		d.logGroupLocked(e)
+	}
+	if groupsChanged {
+		d.saveLocked()
 	}
 }
 
-// keepMessageLocked adds e to the page's messages, dropping the oldest once there are PageMessages.
-// A person's own messages are counted apart, up to maxPersonLog, so a busy repo doesn't push a
-// person's conversations out from under them. Caller holds mu.
-func (d *Daemon) keepMessageLocked(e bus.Event) {
-	own := d.ownPersonMsgLocked(e)
-	if own {
-		d.ownMsgs++
+func boolInt(b bool) int {
+	if b {
+		return 1
 	}
-	drop := func(mine bool) {
-		i := slices.IndexFunc(d.msgs, func(m pageMsg) bool { return d.ownPersonMsgLocked(m.e) == mine })
+	return 0
+}
+
+// keepMessageLocked adds e to the page's messages, dropping the oldest once its bucket is full:
+// direct person messages up to maxPersonLog, other senders' messages in groups the person has
+// posted in up to maxGroupLog, and everything else up to PageMessages (#1266). Caller holds mu.
+func (d *Daemon) keepMessageLocked(e bus.Event) {
+	d.notePersonGroupLocked(e)
+	b := d.msgBucketLocked(e)
+	drop := func(want msgBucket) bool {
+		i := slices.IndexFunc(d.msgs, func(m pageMsg) bool { return d.msgBucketLocked(m.e) == want })
 		if i < 0 {
-			return
+			return false
 		}
 		delete(d.msgIDs, d.msgs[i].id)
 		delete(d.msgKeys, msgKey(d.msgs[i].e))
@@ -406,19 +424,29 @@ func (d *Daemon) keepMessageLocked(e bus.Event) {
 			}
 		}
 		d.msgs = slices.Delete(d.msgs, i, i+1)
-		if mine {
+		switch want {
+		case bucketDirect:
 			d.ownMsgs--
+		case bucketGroup:
+			d.groupMsgs--
 		}
+		return true
 	}
-	if d.ownMsgs > maxPersonLog {
-		drop(true)
+	for d.ownMsgs+boolInt(b == bucketDirect) > maxPersonLog && drop(bucketDirect) {
 	}
-	if !own && len(d.msgs)-d.ownMsgs >= d.opt.PageMessages {
-		drop(false)
+	for d.groupMsgs+boolInt(b == bucketGroup) > maxGroupLog && drop(bucketGroup) {
+	}
+	for (len(d.msgs)-d.ownMsgs-d.groupMsgs)+boolInt(b == bucketOther) > d.opt.PageMessages && drop(bucketOther) {
 	}
 	d.msgSeq++
 	id := d.pageIDLocked(e)
 	d.msgs = append(d.msgs, pageMsg{d.msgSeq, e, id})
+	switch b {
+	case bucketDirect:
+		d.ownMsgs++
+	case bucketGroup:
+		d.groupMsgs++
+	}
 	if d.msgKeys == nil {
 		d.msgKeys = map[string]bool{}
 	}
@@ -453,11 +481,11 @@ func (d *Daemon) cursorSeq(cursor string) (uint64, error) {
 // by the senders' clocks. Once earlier ones are read back from the logs (history.go), all the page
 // has are in the order of their senders' clocks, as what is read back has no order of arrival; the
 // page sorts what it shows.
-func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message, string, error) {
+func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message, string, []string, error) {
 	d := s.d
 	after, err := d.cursorSeq(cursor)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	d.awaitHistory(ctx)
 	d.mu.Lock()
@@ -494,7 +522,7 @@ func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message,
 		}
 		out = append(out, msg)
 	}
-	return out, d.cursor(d.msgSeq), nil
+	return out, d.cursor(d.msgSeq), slices.Clone(d.st.Groups), nil
 }
 
 // pageSettings is what settings.json holds: the human's choices, and nothing the daemon works out.

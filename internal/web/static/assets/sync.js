@@ -4,7 +4,7 @@
 
 import { when } from "./dom.js";
 import {
-  NAME, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, viewOf, NARROW, ui, devices,
+  NAME, TOKEN_KEY, POLL_MS, HIDDEN_POLL_MS, MAX_MESSAGES, MAX_OWN_MESSAGES, MAX_GROUP_MESSAGES, viewOf, NARROW, ui, devices,
   named, learn, fromName, personNames, me, myName, personOnline, unreadCount,
 } from "./state.js";
 import { loadPreferences } from "./preferences.js";
@@ -174,11 +174,14 @@ function deny(token) {
 let arrivedAt = 0; // the sort time of the message before
 
 // era is the tokenEra the poll started in: an answer that comes after the page has taken a token
-// since is an old daemon's, and is dropped (#523).
+// since is an old daemon's, and is dropped (#523). Returns the person's groups from the same
+// daemon snapshot as the messages so trimming doesn't race a concurrent /api/state (#1266).
 async function fetchMessages(era) {
+  let groups = null;
   for (let pages = 0; pages < 20; pages++) {
     const r = await api("/api/messages?cursor=" + encodeURIComponent(ui.cursor));
-    if (era !== tokenEra) return;
+    if (era !== tokenEra) return null;
+    groups = Array.isArray(r.groups) ? r.groups : [];
     let added = 0;
     for (const m of r.messages || []) {
       learn(m.fromAddr, m.from);
@@ -196,25 +199,35 @@ async function fetchMessages(era) {
     }
     const moved = r.cursor !== ui.cursor;
     ui.cursor = r.cursor || ui.cursor;
-    if (!added || !moved) return;
+    if (!added || !moved) return groups;
   }
+  return groups;
 }
 
-// Drops the oldest of what is over each limit, so agents talking among themselves can't push out a
-// person's conversations or the unread messages in them. It needs the account, so it runs once the
-// state has come.
-function trimMessages() {
+// Drops the oldest of what is over each limit, with direct messages, other senders' messages in
+// the person's groups, and everything else each holding their own budget (#1266) so a busy group
+// cannot push out DMs or unread messages. It needs the account, so it runs once the state has come.
+function trimMessages(groupsSnapshot = me()?.groups) {
   const addr = me()?.addr;
-  const own = (m) => !!addr && (m.fromAddr === addr || m.toAddr === addr);
-  const ownCount = ui.messages.filter(own).length;
-  let overOwn = ownCount - MAX_OWN_MESSAGES;
-  let overRest = ui.messages.length - ownCount - MAX_MESSAGES;
-  if (overOwn <= 0 && overRest <= 0) return;
+  const groups = new Set(addr ? groupsSnapshot || [] : []);
+  const bucket = (m) => {
+    if (!addr) return "rest";
+    if (m.fromAddr === addr || m.toAddr === addr) return "own";
+    if (m.toKind === "group" && groups.has(m.to)) return "group";
+    return "rest";
+  };
+  const counts = { own: 0, group: 0, rest: 0 };
+  for (const m of ui.messages) counts[bucket(m)]++;
+  const over = {
+    own: counts.own - MAX_OWN_MESSAGES,
+    group: counts.group - MAX_GROUP_MESSAGES,
+    rest: counts.rest - MAX_MESSAGES,
+  };
+  if (over.own <= 0 && over.group <= 0 && over.rest <= 0) return;
   ui.messages = ui.messages.filter((m) => {
-    const mine = own(m);
-    if ((mine ? overOwn : overRest) <= 0) return true;
-    if (mine) overOwn--;
-    else overRest--;
+    const b = bucket(m);
+    if (over[b] <= 0) return true;
+    over[b]--;
     ui.ids.delete(m.id);
     return false;
   });
@@ -304,7 +317,7 @@ async function poll() {
   const era = tokenEra;
   try {
     const asked = Date.now();
-    const [state] = await Promise.all([api("/api/state"), fetchMessages(era), fetchActivity(era)]);
+    const [state, msgGroups] = await Promise.all([api("/api/state"), fetchMessages(era), fetchActivity(era)]);
     if (era !== tokenEra) return;
     const arrived = loaded ? ui.messages.filter((m) => !heldIds.has(m.id)) : []; // the first fetch brings the history
     heldIds = null;
@@ -344,7 +357,7 @@ async function poll() {
       ui.takenAsked = true;
       setTimeout(() => askForName(null), 0);
     }
-    trimMessages();
+    trimMessages(msgGroups);
     for (const id of ui.readLocal) if (!state.account?.unread?.includes(id)) ui.readLocal.delete(id);
     ui.outbox = ui.outbox.filter((item) => !(item.id && ui.ids.has(item.id)));
     ui.conn = "ok";

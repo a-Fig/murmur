@@ -154,6 +154,8 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	keys := d.keyringLocked()
 	seals := d.historySealLocked()
 	want := d.opt.PageMessages
+	hasPerson := d.st.Person != ""
+	groups := d.personGroupSetLocked()
 	d.mu.Unlock()
 	sort.Strings(tips)
 	if err := seals.place(ctx, d.repo, devOf, historyDepth*want); err != nil {
@@ -163,10 +165,15 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	person := d.personAddr()
 	var msgs []bus.Event
 	var acts []web.Activity
-	others := 0 // a person's own messages are counted apart, as keepMessageLocked does
+	var discovered []string
+	var olderGroups map[string][]bus.Event
+	others, direct, groupOwn := 0, 0, 0
+	needMore := func() bool {
+		return others < want || ((hasPerson || len(groups) > 0) && (direct < maxPersonLog || groupOwn < maxGroupLog))
+	}
 	missing, err := d.repo.Recent(ctx, tips, historyDepth*want, d.maxRecord, func(commits []bus.Commit) bool {
 		for _, c := range commits {
-			if others >= want {
+			if !needMore() {
 				break // newest first: the rest are older than the page keeps
 			}
 			if !seals.take(c, devOf[c.Tip]) {
@@ -178,17 +185,58 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 			}
 			switch e.Type {
 			case bus.Message:
-				msgs = append(msgs, e)
-				if e.From != person && e.To != person {
-					others++
+				if e.From == person && bus.IsGroup(e.To) && !groups[e.To] {
+					if groups == nil {
+						groups = map[string]bool{}
+					}
+					groups[e.To] = true
+					discovered = append(discovered, e.To)
+					for _, prev := range olderGroups[e.To] {
+						if groupOwn >= maxGroupLog {
+							break
+						}
+						msgs = append(msgs, prev)
+						groupOwn++
+					}
+					delete(olderGroups, e.To)
+				}
+				isDirect := e.From == person || e.To == person
+				isGroup := !isDirect && bus.IsGroup(e.To) && groups[e.To]
+				if others < want {
+					msgs = append(msgs, e)
+					switch {
+					case isDirect:
+						direct++
+					case isGroup:
+						groupOwn++
+					default:
+						others++
+					}
+				} else if isDirect {
+					if direct < maxPersonLog {
+						msgs = append(msgs, e)
+						direct++
+					}
+				} else if isGroup {
+					if groupOwn < maxGroupLog {
+						msgs = append(msgs, e)
+						groupOwn++
+					}
+				} else if hasPerson && bus.IsGroup(e.To) && len(olderGroups[e.To]) < maxGroupLog {
+					if olderGroups == nil {
+						olderGroups = map[string][]bus.Event{}
+					}
+					olderGroups[e.To] = append(olderGroups[e.To], e)
 				}
 			case bus.SessionStarted, bus.SessionStopped:
-				if a, ok := sessionAct(e); ok {
-					acts = append(acts, a)
+				if others < want {
+					if a, ok := sessionAct(e); ok {
+						acts = append(acts, a)
+					}
 				}
 			}
 		}
-		return others < want
+		return needMore()
 	})
 	if err != nil {
 		return err
@@ -196,6 +244,7 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 	// Oldest first, so that two sent at the same moment stay in their log's order when sorted.
 	slices.Reverse(msgs)
 	slices.Reverse(acts)
+	slices.Reverse(discovered)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// A cursor at a commit that isn't here is a backlog given up on before it was fetched, by this
@@ -209,7 +258,19 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 			d.historyOwed[ref] = true
 		}
 	}
+	wasGroups := slices.Clone(d.st.Groups)
+	// Record groups discovered during the scan even if the person's own post did not fit in the
+	// direct budget, so their replies stay in bucketGroup instead of being evicted (#1266).
+	for _, g := range discovered {
+		d.addPersonGroupLocked(g)
+	}
 	d.mergeMessagesLocked(msgs)
+	// Rewrite group-messages.jsonl once in chronological order if any retained group reply hasn't
+	// reached disk yet (recovered from history, promoted from bucketOther, or failed earlier).
+	d.syncGroupLogLocked()
+	if !slices.Equal(d.st.Groups, wasGroups) {
+		d.saveLocked()
+	}
 	d.mergeActsLocked(acts)
 	return nil
 }
@@ -258,15 +319,20 @@ func (d *Daemon) mergeMessagesLocked(events []bus.Event) {
 		return
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].At.Before(all[j].At) })
-	was, wasIDs, wasKeys, wasOwn, wasSeq := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq
-	d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs = nil, map[string]bool{}, map[string]bool{}, 0
+	was, wasIDs, wasKeys, wasOwn, wasGroupMsgs, wasSeq, wasGroups := d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs, d.msgSeq, slices.Clone(d.st.Groups)
+	d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs = nil, map[string]bool{}, map[string]bool{}, 0, 0
+	for _, e := range all {
+		if e.From == d.personAddr() && bus.IsGroup(e.To) && !slices.Contains(d.st.Groups, e.To) && len(d.st.Groups) < maxPersonGroups {
+			d.notePersonGroupLocked(e)
+		}
+	}
 	for _, e := range all {
 		d.keepMessageLocked(e)
 	}
 	// Everything read back was older than what the page keeps: as it was, numbers and all, so no
 	// page is given again what it has.
 	if len(d.msgs) == len(was) && !slices.ContainsFunc(d.msgs, func(m pageMsg) bool { return !wasKeys[msgKey(m.e)] }) {
-		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.msgSeq = was, wasIDs, wasKeys, wasOwn, wasSeq
+		d.msgs, d.msgIDs, d.msgKeys, d.ownMsgs, d.groupMsgs, d.msgSeq, d.st.Groups = was, wasIDs, wasKeys, wasOwn, wasGroupMsgs, wasSeq, wasGroups
 	}
 }
 

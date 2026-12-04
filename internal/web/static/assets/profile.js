@@ -138,10 +138,13 @@ function worksWith(name) {
   return [...n].sort((a, b) => b[1] - a[1]).slice(0, MATES_MAX);
 }
 
-// A person holds no group tags: their groups are those they have written in, but for those this
-// page's person has left (#1267).
+// A person holds no group tags: their groups are those they have written in (including account.groups
+// once an old post ages out, #1266), but for those this page's person has left (#1267).
 function groupsWrittenIn(name) {
   const out = new Set();
+  if (name === myName()) {
+    for (const g of me()?.groups || []) if (!hasLeft(g)) out.add(g);
+  }
   for (const m of ui.messages) if (m.toKind === "group" && fromName(m) === name && !(name === myName() && hasLeft(m.to))) out.add(m.to);
   return [...out].sort();
 }
