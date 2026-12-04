@@ -74,7 +74,7 @@ func (d *Daemon) logSealLocked(dev string) *logSeal {
 // place finds the recorded tip in the listing of a read, oldest first. Where it isn't listed, every
 // commit of the read is after it, or not on its chain: the read starts past it, or the log was
 // rewound or rewritten since. Either way none of them is from before, unless the read ends at the
-// tip or before it (before, which only a given-up stretch asks git: onChain). The first sealed event
+// tip or before it on its first-parent chain (before). The first sealed event
 // taken, listed, is where signs starts again: what comes before it was read before it.
 func (ls *logSeal) place(shas []string) error {
 	if ls.tip != "" {

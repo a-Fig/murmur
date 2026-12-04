@@ -889,7 +889,20 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		delete(d.missingPinSince, ref)
 	}
 	d.mu.Unlock()
-	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, ls.place, func(commits []bus.Commit) error {
+	place := func(shas []string) error {
+		if ls.tip != "" && len(shas) > 0 && !slices.Contains(shas, ls.tip) {
+			// A read can stop before the cutoff. The cheap ancestry check rules out the
+			// usual case, where the log has moved past it. Only first parents grant coverage.
+			if ancestor, err := d.repo.IsAncestor(ctx, sha, ls.tip); ancestor || err != nil {
+				ls.before, err = onChain(ctx, d.repo, ls.tip, sha, 0)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return ls.place(shas)
+	}
+	err := d.repo.LogListed(ctx, prev, sha, d.maxRecord, place, func(commits []bus.Commit) error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.applyPageLocked(func() {
@@ -1146,10 +1159,11 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 			return nil
 		})
 		if stalled {
-			// A grant, not time, is what the log waits for: it counts as read for the backlog, as in
-			// advanceMesh.
+			// Keep the log's delivery mode when it is waiting for a signing pin, as in advanceMesh.
 			d.mu.Lock()
-			delete(d.backlog, ref)
+			if !ls.waitingForPin {
+				delete(d.backlog, ref)
+			}
 			d.mu.Unlock()
 			return false
 		}

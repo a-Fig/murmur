@@ -115,10 +115,14 @@ func (r *giveUpRig) pushRecord(ref, parent, msg string) string {
 }
 
 func (r *giveUpRig) changeFilesPolicy(parent string, key ed25519.PrivateKey) string {
-	r.t.Helper()
 	on := false
+	return r.pushPolicy(parent, key, bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, AllowFiles: true, RequireSigned: &on})
+}
+
+func (r *giveUpRig) pushPolicy(parent string, key ed25519.PrivateKey, policy bus.RepoPolicy) string {
+	r.t.Helper()
 	rec := bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: time.Now().UTC(), AdminSeq: 2,
-		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, AllowFiles: true, RequireSigned: &on}}
+		Policy: &policy}
 	msg, err := bus.EncodeSealed(rec, rec.Subject(), key, "owner-0001", brand.TeamRef)
 	if err != nil {
 		r.t.Fatal(err)
@@ -217,6 +221,41 @@ func TestMeshFetchPastListingReadsTheLatestTeamPolicy(t *testing.T) {
 	r.sync()
 	if r.d.st.TeamTip != teamTip || r.d.st.Processed[giveUpRef] != meshTip || !r.d.st.TeamOwner.Policy.AllowFiles {
 		t.Fatal("the sync should read the newer team policy along with the newer mesh tip")
+	}
+}
+
+func TestSigningCutoffCoversTheOlderListedMeshTip(t *testing.T) {
+	r := newGiveUpRig(t)
+	root, owner := r.signingPolicy(false)
+	r.sync()
+	e := r.message("listed before signing was required")
+	e.To = bus.Addr(r.d.device, proto.CLISession)
+	listed := r.append("", e)
+	unlock := r.failFetches()
+
+	var fetched, teamTip string
+	r.d.testFetched = func([]string) {
+		if fetched == "" {
+			// The first fetch failed after listing A. The retry fetches B.
+			unlock()
+			fetched = r.append(listed, r.message("recorded signing tip"))
+			return
+		}
+		// The reader has B. The owner records it, then the sender writes C before the
+		// second listing. The sync reads A with the new policy and keeps B for later.
+		r.d.testFetched = nil
+		on := true
+		teamTip = r.pushPolicy(root, owner, bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, RequireSigned: &on,
+			SignedTips: map[string]string{giveUpPeer: fetched}})
+		r.append(fetched, r.message("after the signing tip"))
+	}
+	r.sync()
+
+	if r.d.st.TeamTip != teamTip || r.d.known[giveUpRef] != fetched || r.d.st.Processed[giveUpRef] != listed {
+		t.Fatal("the sync should read the new policy and advance only to the first listed mesh tip")
+	}
+	if got := r.d.st.Inbox[proto.CLISession]; len(got) != 1 || got[0].Event.ID != e.ID {
+		t.Fatal("the recorded signing tip should cover the message in the older listing")
 	}
 }
 
