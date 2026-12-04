@@ -43,6 +43,27 @@ const signNoticeEvery = time.Hour
 // signingPinWait gives presence time to arrive. A device that has gone away may publish none.
 const signingPinWait = 3 * time.Minute
 
+type missingSigningTip struct {
+	sha   string
+	since time.Time
+}
+
+// waitForSigningTip gives the next syncs time to bring the cutoff with the mesh log.
+func (d *Daemon) waitForSigningTip(ref, tip string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	first := d.missingSigningTips[ref]
+	if first.sha != tip {
+		first = missingSigningTip{sha: tip, since: time.Now()}
+		if d.missingSigningTips == nil {
+			d.missingSigningTips = map[string]missingSigningTip{}
+		}
+		d.missingSigningTips[ref] = first
+		d.log.Printf("%s: waiting for the recorded signing tip %s", ref, short(tip))
+	}
+	return time.Since(first.since) < signingPinWait
+}
+
 // logSeal is what judging one read of a device's log needs.
 type logSeal struct {
 	on     bool   // the policy requires signed messages

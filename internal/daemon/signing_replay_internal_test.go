@@ -83,7 +83,7 @@ func TestSigningDefaultsFollowTheRunningVersion(t *testing.T) {
 	}
 }
 
-func (r *giveUpRig) signingPolicy(on bool) (string, ed25519.PrivateKey) {
+func (r *giveUpRig) signingPolicy(on bool, signingTip string) (string, ed25519.PrivateKey) {
 	r.t.Helper()
 	owner := "owner-0001"
 	epoch, err := bus.NewEpoch(bus.NewBoxKey(), map[string]string{owner: bus.BoxPublic(bus.NewBoxKey())}, time.Now().UTC())
@@ -92,8 +92,8 @@ func (r *giveUpRig) signingPolicy(on bool) (string, ed25519.PrivateKey) {
 	}
 	epoch.AdminSeq = 1
 	epoch.Policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, RequireSigned: &on}
-	if on {
-		epoch.Policy.SignedTips = map[string]string{giveUpPeer: recordedSigningTip}
+	if signingTip != "" {
+		epoch.Policy.SignedTips = map[string]string{giveUpPeer: signingTip}
 	}
 	key := bus.NewSignKey()
 	msg, err := bus.EncodeSealed(epoch, epoch.Subject(), key, owner, brand.TeamRef)
@@ -137,7 +137,11 @@ func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
 	}{{"on", true}, {"explicitly off", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newGiveUpRig(t)
-			tip, _ := r.signingPolicy(tc.on)
+			signingTip := ""
+			if tc.on {
+				signingTip = recordedSigningTip
+			}
+			tip, _ := r.signingPolicy(tc.on, signingTip)
 			r.sync()
 			// v0.5.6 retained the policy version but did not serialize the signing fields.
 			var saved struct {
@@ -174,7 +178,7 @@ func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
 func TestMeshDeliveryWaitsForUnreadTeamHistory(t *testing.T) {
 	r := newGiveUpRig(t)
 	r.sync()
-	tip, _ := r.signingPolicy(false)
+	tip, _ := r.signingPolicy(false, "")
 	// The listing succeeds but the new team objects cannot be read in the first sync.
 	r.d.known[brand.TeamRef] = tip
 	const recipient = "bbbbbb"
@@ -205,7 +209,7 @@ func TestMeshDeliveryWaitsForUnreadTeamHistory(t *testing.T) {
 
 func TestMeshFetchPastListingReadsTheLatestTeamPolicy(t *testing.T) {
 	r := newGiveUpRig(t)
-	root, owner := r.signingPolicy(false)
+	root, owner := r.signingPolicy(false, "")
 	r.sync()
 	first := r.append("", r.message("listed message"))
 	unlock := r.failFetches()
@@ -226,7 +230,7 @@ func TestMeshFetchPastListingReadsTheLatestTeamPolicy(t *testing.T) {
 
 func TestSigningCutoffCoversTheOlderListedMeshTip(t *testing.T) {
 	r := newGiveUpRig(t)
-	root, owner := r.signingPolicy(false)
+	root, owner := r.signingPolicy(false, "")
 	r.sync()
 	e := r.message("listed before signing was required")
 	e.To = bus.Addr(r.d.device, proto.CLISession)
@@ -259,9 +263,68 @@ func TestSigningCutoffCoversTheOlderListedMeshTip(t *testing.T) {
 	}
 }
 
+func TestMeshDeliveryWaitsForTheRecordedSigningTip(t *testing.T) {
+	r := newGiveUpRig(t)
+	root, owner := r.signingPolicy(false, "")
+	r.sync()
+	e := r.message("before the signing cutoff")
+	e.To = bus.Addr(r.d.device, proto.CLISession)
+	listed := r.append("", e)
+
+	// The team ref is fetched separately after the mesh batch. The newer policy records
+	// a tip the mesh fetch hasn't brought yet.
+	teamListed := r.pushRecord(brand.TeamRef, root, "team log note")
+	r.d.unfetched[brand.TeamRef] = fetchFail{sha: teamListed}
+	var cutoff, policyTip string
+	r.d.testFetched = func([]string) {
+		r.d.testFetched = nil
+		cutoff = r.append(listed, r.message("recorded cutoff"))
+		on := true
+		policyTip = r.pushPolicy(teamListed, owner, bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, RequireSigned: &on,
+			SignedTips: map[string]string{giveUpPeer: cutoff}})
+	}
+	r.sync()
+
+	if local, err := r.d.repo.IsCommit(r.ctx, cutoff); local || err != nil {
+		t.Fatalf("the recorded cutoff should still be missing, local = %v, err = %v", local, err)
+	}
+	if r.d.st.TeamTip != policyTip || r.d.known[giveUpRef] != listed {
+		t.Fatal("the sync should see the newer policy with only the older mesh tip")
+	}
+	if r.d.st.Processed[giveUpRef] != "" || len(r.d.st.Inbox[proto.CLISession]) != 0 {
+		t.Error("delivery and its cursor should wait for the recorded signing tip")
+	}
+
+	r.sync()
+	if got := r.d.st.Inbox[proto.CLISession]; r.d.st.Processed[giveUpRef] != cutoff || len(got) != 2 || got[0].Event.ID != e.ID {
+		t.Fatal("the earlier message should reach the inbox once the recorded tip is fetched")
+	}
+}
+
+func TestMeshDeliveryStopsWaitingForAnUnavailableSigningTip(t *testing.T) {
+	r := newGiveUpRig(t)
+	r.signingPolicy(true, recordedSigningTip)
+	r.sync()
+	e := r.message("without a verifiable cutoff")
+	e.To = bus.Addr(r.d.device, proto.CLISession)
+	tip := r.append("", e)
+	r.sync()
+	wait := r.d.missingSigningTips[giveUpRef]
+	if wait.sha != recordedSigningTip || r.d.st.Processed[giveUpRef] != "" {
+		t.Fatal("the log should wait for the recorded tip before advancing")
+	}
+
+	wait.since = wait.since.Add(-signingPinWait)
+	r.d.missingSigningTips[giveUpRef] = wait
+	r.sync()
+	if r.d.st.Processed[giveUpRef] != tip || len(r.d.st.Inbox[proto.CLISession]) != 0 {
+		t.Fatal("after the wait expires the cursor should pass the unsigned message without delivering it")
+	}
+}
+
 func TestRejectedTeamRewindKeepsDeliveryRunning(t *testing.T) {
 	r := newGiveUpRig(t)
-	root, owner := r.signingPolicy(false)
+	root, owner := r.signingPolicy(false, "")
 	tip := r.changeFilesPolicy(root, owner)
 	r.sync()
 	r.git(r.remote, "update-ref", brand.TeamRef, root)
@@ -277,7 +340,7 @@ func TestRejectedTeamRewindKeepsDeliveryRunning(t *testing.T) {
 
 func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 	r := newGiveUpRig(t)
-	r.signingPolicy(true)
+	r.signingPolicy(true, "")
 	r.sync()
 	const recipient = "bbbbbb"
 	r.d.sessions[recipient] = &session{id: recipient, started: time.Now()}
@@ -318,7 +381,7 @@ func TestSignedInboxDeliveryWaitsForSenderPin(t *testing.T) {
 
 func TestSigningPinWaitExpiresForTheWholeLog(t *testing.T) {
 	r := newGiveUpRig(t)
-	r.signingPolicy(true)
+	r.signingPolicy(true, "")
 	r.sync()
 	key := bus.NewSignKey()
 	var tip string

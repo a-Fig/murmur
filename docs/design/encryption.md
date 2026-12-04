@@ -67,7 +67,7 @@ key replaced it.
     owner's policy that has no setting yet. Nightlies, release candidates and development builds
     leave it off by default. An explicit setting survives updates to newer daemons, including an
     explicit Off.
-  - *What readers take.* Turning it on records the freshest 1,000 known log tips (`signedTips`).
+  - *What readers take.* Turning it on records the freshest 1,000 known log tips plus the owner's tip if needed (`signedTips`).
     An event must verify against the sender's pinned signing key, or be unsealed and at or before
     its device's recorded tip on the first-parent chain. Murmur also rejects merges while signing
     is required. Delivery waits for the team history to be read. A log waiting for its sender's
@@ -100,7 +100,7 @@ key replaced it.
     without signing support also ignore the setting. An older owner can drop the setting when
     it writes a new policy. Stable owners enable it again if it is absent. A rolled-back sender
     cannot send new unsealed events while signing is required. Earlier unsealed history remains
-    readable where the recorded tips cover it. Logs outside the 1,000-tip limit and rewritten
+    readable where the recorded tips cover it. Logs without a recorded tip and rewritten
     logs whose history no longer includes a recorded tip can lose that coverage. A reader needs
     the sender's pinned key to verify its sealed events. New devices with push access can still
     join the mesh (#397).

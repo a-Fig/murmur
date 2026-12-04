@@ -24,6 +24,8 @@ import (
 // maxPollBackoff is the longest a failing poll waits between tries, however short Poll is.
 const maxPollBackoff = time.Minute
 
+var errSigningTipPending = errors.New("waiting for the recorded signing tip")
+
 // nextPoll is how long to wait after a poll that failed or worked, when the wait was cur and Poll
 // is base: base again once it works, and while it fails twice as long each time, to at most 20
 // times base or maxPollBackoff. A remote that is down or limiting requests isn't asked every few
@@ -334,7 +336,7 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	if teamReady {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
 	}
-	d.expireBacklogLocked(listed, teamReady, began)
+	d.expireBacklogLocked(listed, failed, teamReady, began)
 	d.mu.Unlock()
 	if teamReady {
 		for _, ref := range logs {
@@ -400,7 +402,7 @@ func (d *Daemon) readSyncTeam(ctx context.Context, listed, fetched string) bool 
 
 // expireBacklogLocked skips delivery after catchUpLimit. Tags and page history still need the
 // skipped range, so it is marked for later reading. Caller holds mu.
-func (d *Daemon) expireBacklogLocked(listed map[string]string, teamReady bool, began time.Time) {
+func (d *Daemon) expireBacklogLocked(listed map[string]string, failed map[string]error, teamReady bool, began time.Time) {
 	if !teamReady && d.backlogHold.IsZero() && len(d.backlog) > 0 {
 		d.backlogHold = began
 	}
@@ -413,12 +415,20 @@ func (d *Daemon) expireBacklogLocked(listed map[string]string, teamReady bool, b
 			delete(d.missingPinSince, ref)
 		}
 	}
+	for ref := range d.missingSigningTips {
+		if listed[ref] == "" {
+			delete(d.missingSigningTips, ref)
+		}
+	}
 	for ref := range d.backlog {
 		if listed[ref] == "" {
 			delete(d.backlog, ref) // gone from the remote
 			continue
 		}
-		if !teamReady || !d.missingPinSince[ref].IsZero() || time.Since(d.backlogAt)-d.backlogHeld <= catchUpLimit {
+		tip := d.missingSigningTips[ref]
+		waitingForTip := tip.sha != "" && (failed[ref] == nil || time.Since(tip.since) < signingPinWait)
+		if !teamReady || !d.missingPinSince[ref].IsZero() || waitingForTip ||
+			time.Since(d.backlogAt)-d.backlogHeld <= catchUpLimit {
 			continue
 		}
 		d.log.Printf("giving up on the messages in the backlog of %s; skipping them", ref)
@@ -888,9 +898,20 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	if ls.key != "" || !ls.on {
 		delete(d.missingPinSince, ref)
 	}
+	_, waitedForTip := d.missingSigningTips[ref]
 	d.mu.Unlock()
 	place := func(shas []string) error {
 		if ls.tip != "" && len(shas) > 0 && !slices.Contains(shas, ls.tip) {
+			present, err := d.repo.IsCommit(ctx, ls.tip)
+			if err != nil {
+				return err
+			}
+			if !present {
+				if d.waitForSigningTip(ref, ls.tip) {
+					return errSigningTipPending
+				}
+				return ls.place(shas) // the wait expired; there is no verified coverage
+			}
 			// A read can stop before the cutoff. The cheap ancestry check rules out the
 			// usual case, where the log has moved past it. Only first parents grant coverage.
 			if ancestor, err := d.repo.IsAncestor(ctx, sha, ls.tip); ancestor || err != nil {
@@ -899,6 +920,11 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 					return err
 				}
 			}
+		}
+		if waitedForTip {
+			d.mu.Lock()
+			delete(d.missingSigningTips, ref)
+			d.mu.Unlock()
 		}
 		return ls.place(shas)
 	}
@@ -917,6 +943,9 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		}
 		return nil
 	})
+	if err == errSigningTipPending {
+		return
+	}
 	if stalled {
 		// The cursor stays at the record this device can't open or judge yet. The log counts as read
 		// for the backlog: a grant or a look, not time, is what it waits for.

@@ -664,6 +664,8 @@ type Daemon struct {
 	rotateKick      chan struct{}        // wakes autoRotate when the owner or its AutoRotate setting changes
 	waitWarned      map[string]bool      // logs already said to be waiting for a key or signing check; under mu
 	missingPinSince map[string]time.Time // first wait for a missing signing pin, by log ref; under mu
+
+	missingSigningTips map[string]missingSigningTip // by log ref; under mu
 	// What the automatic check (auto_rotate.go) runs by, under mu: autoRev counts changes of owner,
 	// mode and AutoRotate, and autoCancel stops the collaborator lookup in flight. autoWaitVerify
 	// says a check was put off while the team history was being verified, and autoWaitKeys that one
