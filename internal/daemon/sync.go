@@ -278,10 +278,13 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 					delete(remote, ref)
 				}
 			}
+			// A missing ref leaves the first observation in place. Read its policy before
+			// using it to judge the logs this sync fetched.
+			if after[brand.TeamRef] == "" {
+				break
+			}
 			teamListed = after[brand.TeamRef]
-			if teamListed == "" {
-				teamTip, teamErr = "", nil
-			} else if teamTip != teamListed || teamErr != nil {
+			if teamTip != teamListed || teamErr != nil {
 				failures, fetched := d.fetch(ctx, []string{brand.TeamRef}, after)
 				teamTip, teamErr = fetched[brand.TeamRef], failures[brand.TeamRef]
 				if teamErr == nil && teamTip != "" {
