@@ -278,10 +278,13 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 					delete(remote, ref)
 				}
 			}
+			// A missing ref leaves the first observation in place. Read its policy before
+			// using it to judge the logs this sync fetched.
+			if after[brand.TeamRef] == "" {
+				break
+			}
 			teamListed = after[brand.TeamRef]
-			if teamListed == "" {
-				teamTip, teamErr = "", nil
-			} else if teamTip != teamListed || teamErr != nil {
+			if teamTip != teamListed || teamErr != nil {
 				failures, fetched := d.fetch(ctx, []string{brand.TeamRef}, after)
 				teamTip, teamErr = fetched[brand.TeamRef], failures[brand.TeamRef]
 				if teamErr == nil && teamTip != "" {
@@ -388,16 +391,33 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 // fetch can land behind the listing. In that case the listed tip still has to be read.
 func (d *Daemon) readSyncTeam(ctx context.Context, listed, fetched string) bool {
 	tip := listed
-	if listed == "" {
-		d.mu.Lock()
+	d.mu.Lock()
+	pending := d.st.TeamReadPending
+	if listed == "" && pending == "" {
 		tip = d.st.TeamReplayThrough
-		d.mu.Unlock()
-	} else if fetched != "" && fetched != listed {
+	}
+	d.mu.Unlock()
+	if listed != "" && fetched != "" && fetched != listed {
 		if includes, err := d.teamContinues(ctx, listed, fetched); err == nil && includes {
 			tip = fetched
 		}
 	}
-	return tip == "" || d.processTeam(ctx, tip)
+	if pending != "" && !d.processTeam(ctx, pending) {
+		return false
+	}
+	read := tip == "" || tip == pending || ctx.Err() == nil && d.processTeam(ctx, tip)
+	var retry string
+	if !read && ctx.Err() != nil {
+		// The deadline can expire before processTeam saves its replay target.
+		retry = fetched
+	}
+	if retry != pending {
+		d.mu.Lock()
+		d.st.TeamReadPending = retry
+		d.saveLocked()
+		d.mu.Unlock()
+	}
+	return read
 }
 
 // expireBacklogLocked skips delivery after catchUpLimit. Tags and page history still need the
