@@ -272,7 +272,7 @@ func TestTeamReadPausesWritesThroughAnInterruptedModeChange(t *testing.T) {
 	}
 	assertBlocked(d)
 
-	// The rig's state.json has no teamPolicyV, so the restart reads the history again from its root,
+	// The rig's state.json has no teamPolicyCacheV, so the restart reads the history again from its root,
 	// one commit a page, past the cached tip: only the first page starts the state over.
 	restarted, _ := keyRig(t)
 	restarted.dir, restarted.repo, restarted.maxRecord = d.dir, d.repo, d.maxRecord

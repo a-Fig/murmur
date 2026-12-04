@@ -185,11 +185,11 @@ func TestAnAutomaticCheckFollowsTheOwnersChanges(t *testing.T) {
 	}
 	owner, _ := st["teamOwner"].(map[string]any)
 	policy, _ := owner["policy"].(map[string]any)
-	if policy["autoRotate"] != true || st["teamPolicyV"] == nil {
+	if policy["autoRotate"] != true || st["teamPolicyCacheV"] == nil {
 		t.Fatalf("the cache didn't hold the setting and its version: %s", data)
 	}
 	delete(policy, "autoRotate")
-	delete(st, "teamPolicyV")
+	delete(st, "teamPolicyCacheV")
 	if data, err = json.Marshal(st); err != nil {
 		t.Fatal(err)
 	}
@@ -271,10 +271,10 @@ func TestAnOlderCacheIsReadAgainWithTheTeamRefGone(t *testing.T) {
 	if err := json.Unmarshal(data, &st); err != nil {
 		t.Fatal(err)
 	}
-	if st["teamPolicyV"] == nil || st["teamTip"] == nil {
+	if st["teamPolicyCacheV"] == nil || st["teamTip"] == nil {
 		t.Fatalf("the cache didn't hold the team tip and the policy version: %s", data)
 	}
-	delete(st, "teamPolicyV")
+	delete(st, "teamPolicyCacheV")
 	if data, err = json.Marshal(st); err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,30 @@ import (
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
+func TestSigningPolicyChangeRequiresDaemonSupport(t *testing.T) {
+	for _, protocol := range []int{30, 31} {
+		gitDir := stateOnly(t)
+		d := startStandIn(t, gitDir, protocol)
+		c, err := Connect(t.Context(), gitDir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		on := false
+		resp, err := c.Do(t.Context(), proto.Request{Op: proto.OpRepoMode, RequireSigned: &on})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if protocol == 30 {
+			if d.got(proto.OpRepoMode) || !strings.Contains(resp.Error, "Update Murmur and restart the daemon") {
+				t.Errorf("protocol 30: expected an update error before sending, got %+v", resp)
+			}
+			t.Log(resp.Error)
+		} else if !d.got(proto.OpRepoMode) {
+			t.Error("protocol 31: the signing change did not reach the daemon")
+		}
+	}
+}
+
 // An MCP server that outlived a return to stable runs a newer binary than the one installed, whose
 // daemon speaks an older protocol. Replacing that daemon would start the installed binary, the same
 // older version, so it is kept: not stopped, worked with, and the reason is there to report (#1197).

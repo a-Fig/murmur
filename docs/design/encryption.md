@@ -64,7 +64,8 @@ key replaced it.
   never passes for a presence's. Versions from before this write no seal and ignore one.
   - *The setting.* "Require signed messages" is a field of the owner's signed policy
     (`requireSigned`), changed where `autoRotate` is: the page's repo settings, and
-    `mur owner signed on|off`. A new mesh starts with it on. A policy written before the field
+    `mur owner signed on|off`. The command requires a daemon that supports the setting.
+    A new mesh starts with it on. A policy written before the field
     existed has none, and an owner's daemon that knows the field turns it on by itself, once, the
     first time it signs a policy, so an existing mesh switches on when its owner updates. Turned
     off, it stays off.
@@ -79,7 +80,9 @@ key replaced it.
     (`Repo.FirstParents`). Turning it off and on again records the tips again. With it off, readers
     take what they did before this, but a seal that doesn't hold, or one with another key, is
     refused either way. Encrypted or not, an event is judged before it is opened. Refusals are
-    logged at most once a minute for each log.
+    logged at most once a minute for each log. Delivery waits for the team history to be fully
+    read, and a sealed event that still needs its sender's signing key waits for the sender's
+    presence.
   - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
     device sealed on its log with the pinned key, it refuses an unsealed event after it there
     (`state.json`'s `signs`, so a restart keeps it). A log it passes over unread (its first sync, a
@@ -331,8 +334,8 @@ signs a policy drops `autoRotate`. So ownership goes only to a device whose pres
 the setting (`teamAdmin` 4), and an owner running that nightly has to update for Off to take
 effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older) or 4 (v0.5.6); 1 to 3 were in
 nightlies only, so since #1408 a mode switch asks for 4; since #1430 a transfer asks for 5, which also says the device knows "require signed messages", and an owner on 4 drops it when it signs a policy. A daemon that saves `state.json` without knowing a field drops it from its cached policy.
-The cache records which policy fields it was written with (`teamPolicyV`), and a daemon that finds
-fewer reads the team history again from its root, where the signed value is. The read goes at least
+The cache records its policy schema in `teamPolicyCacheV`. If the marker is missing or older, the
+daemon reads the team history again from its root, where the signed values are. The read goes at least
 to the cached tip, from the clone's own objects, so it finishes even while the remote has no team
 ref; writes, presence included, wait for it. It reads every record, grants included, and saves
 `state.json` after each page of 500 records (`bus.LogPage`), so an interrupted read resumes. That

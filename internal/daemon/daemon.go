@@ -561,6 +561,7 @@ type Daemon struct {
 	personLogLines int
 	groupLogLines  int
 	groupLogged    map[string]bool
+	savedGroups    []string // last membership saved to person-groups.json
 	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
 	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
 	// them, and historyRead once they have been read for the first time, done or not; both are nil
@@ -1190,10 +1191,9 @@ type state struct {
 	Epochs            []teamEpoch          `json:"epochs,omitempty"`
 	TeamGranted       map[string][]string  `json:"teamGranted,omitempty"`
 	GrantMark         map[string]time.Time `json:"grantMark,omitempty"`
-	// TeamPolicyV is the RepoPolicy fields TeamOwner was cached with (teamPolicyVersion). A daemon
-	// from before a field drops it, and this, when it saves, so the next one reads the team history
-	// again for the signed value instead of trusting a cache that lost it.
-	TeamPolicyV int `json:"teamPolicyV,omitempty"`
+	// TeamPolicyV is the RepoPolicy schema TeamOwner was cached with. Older writers drop this
+	// marker when they save, so the next startup verifies the cached policy against team history.
+	TeamPolicyV int `json:"teamPolicyCacheV,omitempty"`
 	// Explained is, for each of this device's sessions, by its name as Tags is, the people whose
 	// first message to it said in full that they see only what the session sends (#345); their
 	// later messages end with the line an agent's do (see explained.go).
@@ -1606,6 +1606,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.settingsMove.Store(len(d.st.SettingsMoves) > 0) // a move the last daemon didn't get to
 	d.loadPersonLog()
 	d.loadGroupLog()
+	d.savePersonGroupsLocked()
 	wall := now.Round(0)
 	if !d.st.Initialized || wall.Sub(d.st.LastSync) > catchUpLimit {
 		d.mode = modeSkip
@@ -1904,6 +1905,7 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
+		d.loadPersonGroups()
 		return nil
 	}
 	if err != nil {
@@ -1941,6 +1943,7 @@ func (d *Daemon) loadState() error {
 		// waited on "still verifying the team history" for good (Sol's re-review of #1289).
 		d.st.TeamReplayThrough = d.st.TeamTip
 	}
+	d.loadPersonGroups()
 	defer d.stopKilledLocked(written) // once the maps below are there
 	if d.st.Processed == nil {
 		d.st.Processed = map[string]string{}
@@ -2020,6 +2023,7 @@ func (d *Daemon) saveLocked() {
 	if d.savesHeld {
 		return
 	}
+	d.savePersonGroupsLocked()
 	if err := writeJSON(d.statePath(), d.st); err != nil {
 		d.log.Printf("saving state: %v", err)
 	}

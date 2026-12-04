@@ -723,11 +723,15 @@ func (c *Client) exchange(ctx context.Context, info proto.Info, req proto.Reques
 		return proto.Response{}, false, ctx.Err()
 	}
 	r := bufio.NewReader(conn)
-	if _, err := prove(conn, r, info); err != nil {
+	protocol, err := prove(conn, r, info)
+	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
 		return proto.Response{}, false, err
+	}
+	if req.Op == proto.OpRepoMode && req.RequireSigned != nil && protocol < proto.SignedPolicyProtocol {
+		return proto.Response{Error: "This daemon can't change the signed message policy. Update Murmur and restart the daemon."}, false, nil
 	}
 	req.Token = info.Token
 	if err := writeLine(conn, req); err != nil {

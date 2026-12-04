@@ -53,6 +53,7 @@ type logSeal struct {
 	// looking says this device is still looking along the log for the device's sealed events
 	// (learnSignsLocked), so an unsealed event waits; held, that one did.
 	looking, held bool
+	waitingForPin bool
 }
 
 // logSealLocked is the logSeal for reading dev's log. Caller holds mu.
@@ -94,28 +95,28 @@ func onChain(ctx context.Context, repo *bus.Repo, tip, sha string, limit int) (b
 // sealWhy says why commit c of dev's log, read from ref, isn't the device's to read, or "" if it
 // is. old says it is the recorded tip or before it, and signs that an event the device sealed with
 // key came before it on the log. unsealed says it was refused for having no seal; sealed, that it
-// is the device's sealed event.
+// is the device's sealed event; needsPin, that only a missing pin prevented verification.
 //
 // Whatever the policy says, an unsealed event after one the device sealed is refused: a version that
 // seals seals everything, and a reader that hasn't read the policy that requires it, or was kept from
 // it, still knows that much of the device.
-func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why string, unsealed, sealed bool) {
+func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why string, unsealed, sealed, needsPin bool) {
 	state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent)
 	switch {
 	case state == bus.BadSeal:
-		return "its seal doesn't hold", false, false
+		return "its seal doesn't hold", false, false, false
 	case state == bus.Sealed && (seal.By != dev || key != "" && seal.Key != key):
-		return "it is sealed with a key that isn't " + dev + "'s", false, false
+		return "it is sealed with a key that isn't " + dev + "'s", false, false, false
 	case on && c.Merge:
-		return "it is a merge", false, false
+		return "it is a merge", false, false, false
 	case on && state == bus.Sealed && key == "":
-		return "this device has no key for " + dev + " to check its seal with", false, false
+		return "this device has no key for " + dev + " to check its seal with", false, false, true
 	case state == bus.Unsealed && signs:
-		return "it has no seal, and " + dev + " seals its events", true, false
+		return "it has no seal, and " + dev + " seals its events", true, false, false
 	case on && state == bus.Unsealed && !old:
-		return "it has no seal, and the repo requires signed messages", true, false
+		return "it has no seal, and the repo requires signed messages", true, false, false
 	}
-	return "", false, state == bus.Sealed && key != ""
+	return "", false, state == bus.Sealed && key != "", false
 }
 
 // sealedLocked says whether commit c of dev's log, read from ref, is the device's to read, or, for an
@@ -126,9 +127,13 @@ func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why strin
 func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, wait bool) {
 	i := ls.next
 	ls.next++
-	why, unsealed, sealed := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, ls.signs)
+	why, unsealed, sealed, needsPin := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, ls.signs)
+	if needsPin {
+		ls.waitingForPin = true
+		return false, true
+	}
 	if why == "" && ls.looking && !ls.signs {
-		if _, unsealed, _ := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, true); unsealed {
+		if _, unsealed, _, _ := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, true); unsealed {
 			ls.held = true
 			return false, true
 		}
@@ -349,7 +354,7 @@ func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[strin
 // take says whether commit c, of dev's log, is the device's to show.
 func (h *historySeal) take(c bus.Commit, dev string) bool {
 	k := dev + "\x00" + c.SHA
-	why, _, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[k], h.after[k] || h.looking[dev])
+	why, _, _, _ := sealWhy(c, dev, brand.MeshPrefix+dev, h.key[dev], h.on, h.old[k], h.after[k] || h.looking[dev])
 	return why == ""
 }
 
