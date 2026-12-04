@@ -4,5 +4,5 @@ package daemon
 
 import "os"
 
-func longPathName(path string) string       { return path }
 func filePathHasGitComponent(*os.File) bool { return false }
+func rootPathHasGitComponent(*os.Root) bool { return false }

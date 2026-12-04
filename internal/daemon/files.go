@@ -385,10 +385,10 @@ func isGitDirRoot(r *os.Root) bool {
 	return err == nil && cd.Mode().IsRegular()
 }
 
-// isGitDirPath reports whether dir is this clone's git directory, is named ".git" (including via
-// its long name on Windows), or has git directory contents (HEAD + objects/ or commondir).
+// isGitDirPath reports whether dir is this clone's git directory, has a ".git" component, or has
+// git directory contents (HEAD + objects/ or commondir).
 func (s *sendRoots) isGitDirPath(dir string) bool {
-	if hasGitComponent(dir) || hasGitComponent(longPathName(dir)) {
+	if hasGitComponent(dir) {
 		return true
 	}
 	if s.git != nil {
@@ -413,7 +413,7 @@ func (s *sendRoots) add(root sendRoot) bool {
 	if slices.ContainsFunc(s.roots, func(r sendRoot) bool { return os.SameFile(r.id, root.id) }) {
 		return false
 	}
-	if s.git != nil && os.SameFile(root.id, s.git) || isGitDirRoot(root.r) {
+	if s.git != nil && os.SameFile(root.id, s.git) || isGitDirRoot(root.r) || rootPathHasGitComponent(root.r) {
 		return false // its handle, though its path was swapped since it was looked at
 	}
 	for dir := root.path; ; dir = filepath.Dir(dir) {
@@ -706,7 +706,7 @@ func (s *sendRoots) openSend(path string) (*os.File, error) {
 		rest = append([]string{filepath.Base(dir)}, rest...)
 	}
 	// Nor is a root a git directory or inside one, however it got there since it was added (#773).
-	if isGitDirRoot(root.r) {
+	if isGitDirRoot(root.r) || rootPathHasGitComponent(root.r) {
 		return nil, errOutside
 	}
 	for up := dir; ; up = filepath.Dir(up) {

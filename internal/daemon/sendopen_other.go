@@ -62,7 +62,7 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 			next.Close()
 			return nil, cmp.Or(err, errOutside) // swapped since the look
 		}
-		if isGitDirRoot(next) {
+		if isGitDirRoot(next) || rootPathHasGitComponent(next) {
 			next.Close()
 			return nil, errOutside
 		}

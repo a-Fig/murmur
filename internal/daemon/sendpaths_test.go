@@ -253,14 +253,6 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 		"aliased git dir config":           aliasConfig,
 		"worktree git dir (commondir) cfg": wtConfig,
 	}
-	if runtime.GOOS == "windows" {
-		if short := shortName(filepath.Join(nested, ".git")); short != "" {
-			refused["windows 8.3 alias of nested .git"] = filepath.Join(short, "config")
-		}
-		if short := shortName(filepath.Join(temp, ".Git")); short != "" {
-			refused["windows 8.3 alias of temp .Git"] = filepath.Join(short, "config")
-		}
-	}
 	for what, path := range refused {
 		if err := sendOne(a, "aaaaaa", path); !strings.Contains(err, refusedSend) {
 			t.Errorf("%s: %q, want it refused", what, err)
@@ -287,6 +279,53 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 		b.session("bbbbbb", "")
 		if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
 			t.Errorf("%s: %q, want it refused", what, err)
+		}
+	}
+}
+
+func TestSendRefusesGitFolderByShortName(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("short names are Windows'")
+	}
+	t.Parallel()
+	remote := newRemote(t)
+	temp := t.TempDir()
+	a := newDeviceWith(t, remote, func(d *device) { d.tempDir = temp })
+	a.session("aaaaaa", "")
+	clone := filepath.Dir(a.gitDir)
+
+	nested := filepath.Join(clone, "nested")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, nested, "init", "-q")
+	nestedGit := filepath.Join(nested, ".git")
+	tempGit := filepath.Join(temp, ".Git")
+	putFile(t, filepath.Join(tempGit, "config"))
+	tempGitSub := filepath.Join(tempGit, "sub")
+	putFile(t, filepath.Join(tempGitSub, "sample.txt"))
+
+	shortNested := shortName(nestedGit)
+	shortTemp := shortName(tempGit)
+	nestedAliased := shortNested != "" && !strings.EqualFold(filepath.Base(shortNested), ".git")
+	tempAliased := shortTemp != "" && !strings.EqualFold(filepath.Base(shortTemp), ".git")
+	if !nestedAliased && !tempAliased {
+		t.Skipf("8.3 short names for .git are not available on this volume: %q, %q", shortNested, shortTemp)
+	}
+	if nestedAliased {
+		if err := sendOne(a, "aaaaaa", filepath.Join(shortNested, "config")); !strings.Contains(err, refusedSend) {
+			t.Errorf("windows 8.3 alias of nested .git (%s): %q, want it refused", shortNested, err)
+		}
+	}
+	if tempAliased {
+		if err := sendOne(a, "aaaaaa", filepath.Join(shortTemp, "config")); !strings.Contains(err, refusedSend) {
+			t.Errorf("windows 8.3 alias of temp .Git (%s): %q, want it refused", shortTemp, err)
+		}
+		shortRoot := filepath.Join(shortTemp, "sub")
+		b := newDeviceWith(t, remote, func(d *device) { d.tempDir = shortRoot })
+		b.session("bbbbbb", "")
+		if err := sendOne(b, "bbbbbb", filepath.Join(shortRoot, "sample.txt")); !strings.Contains(err, refusedSend) {
+			t.Errorf("temp root via 8.3 alias of .Git (%s): %q, want it refused", shortRoot, err)
 		}
 	}
 }

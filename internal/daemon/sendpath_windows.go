@@ -9,25 +9,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// longPathName expands Windows 8.3 short aliases in path where possible.
-func longPathName(path string) string {
-	p, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return path
-	}
-	buf := make([]uint16, 256)
-	for {
-		n, err := syscall.GetLongPathName(p, &buf[0], uint32(len(buf)))
-		if err != nil || n == 0 {
-			return path
-		}
-		if int(n) < len(buf) {
-			return syscall.UTF16ToString(buf[:n])
-		}
-		buf = make([]uint16, n)
-	}
-}
-
 // fileNameNormalized requests a normalized DOS path from GetFinalPathNameByHandle
 // (FILE_NAME_NORMALIZED | VOLUME_NAME_DOS == 0 in Win32 fileapi.h).
 const fileNameNormalized = 0
@@ -47,4 +28,18 @@ func filePathHasGitComponent(f *os.File) bool {
 		}
 		buf = make([]uint16, n)
 	}
+}
+
+// rootPathHasGitComponent checks an already-opened directory handle's normalized Windows path
+// without re-walking the path string.
+func rootPathHasGitComponent(r *os.Root) bool {
+	if r == nil {
+		return false
+	}
+	f, err := r.Open(".")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return filePathHasGitComponent(f)
 }
