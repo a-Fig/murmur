@@ -60,8 +60,8 @@ type TeamRecord struct {
 // AutoRotate is off unless the owner turns it on (#1285), so a policy written before it existed
 // reads as off.
 //
-// RequireSigned is "require signed messages" (#1430). It is nil in a policy written before it
-// existed, which an owner that knows it turns on, once. While it is on, a reader takes an event from
+// RequireSigned is "require signed messages" (#1430). A nil value leaves signing off until the
+// owner sets it or starts a stable release that supports it. While it is on, a reader takes an event from
 // a device's log only if the device sealed it there, or it has no seal and is SignedTips' commit for
 // that log or one before it, by first parents: the logs' tips when it was turned on.
 type RepoPolicy struct {

@@ -621,8 +621,8 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			d.mu.Unlock()
 			return "", false, err
 		}
-	} else if o := d.st.TeamOwner; o != nil && o.Policy.RequireSigned == nil && d.isOwnerLocked() && d.opt.MeshSigning != "older" {
-		// A policy from before "require signed messages": this owner turns it on, once (signed.go).
+	} else if o := d.st.TeamOwner; o != nil && o.Policy.RequireSigned == nil && d.isOwnerLocked() && d.defaultSigning() {
+		// A stable owner turns on signing when the policy has no setting yet.
 		if policy, err := d.nextRepoPolicyLocked(repoPolicyChange{}); err == nil {
 			nextPolicy = &policy
 		}
@@ -675,7 +675,7 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			// (acceptTeamAdminLocked). Alone, it was a second push right after this one, which went
 			// to the remote ahead of a starting session's presence (TestSessionStartPushesPresenceFirst).
 			policy := bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
-			if on := d.opt.MeshSigning == ""; d.opt.MeshSigning != "older" {
+			if on := d.defaultSigning(); on || d.opt.MeshSigning == "off" {
 				policy.RequireSigned = &on
 				if on {
 					policy.SignedTips = d.signedTipsLocked()

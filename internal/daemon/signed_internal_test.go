@@ -118,10 +118,22 @@ func TestALookGoesOnFromWhereItGotAndHoldsUnsealedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := bus.Commit{SHA: strings.Repeat("a", 40), Parent: shas[0], Message: unsealed}
-	if ok, wait := d.sealedLocked(after, dev, ref, d.logSealLocked(dev)); ok || !wait {
+	if ok, wait := d.sealedLocked(after, dev, ref, d.logSealLocked(dev)); !ok || wait {
+		t.Fatal("the look held an unsealed event with signing off")
+	}
+	if !d.historySealLocked().take(after, dev) {
+		t.Fatal("the page refused an unsealed event with signing off")
+	}
+	on := true
+	d.st.TeamOwner = &meshOwner{Policy: bus.RepoPolicy{RequireSigned: &on}}
+	ls := d.logSealLocked(dev)
+	ls.old = 0 // the recorded tip would otherwise allow this commit
+	if ok, wait := d.sealedLocked(after, dev, ref, ls); ok || !wait {
 		t.Fatalf("while looking, an unsealed event: taken %v, waits %v; want it to wait", ok, wait)
 	}
-	if d.historySealLocked().take(after, dev) {
+	h := d.historySealLocked()
+	h.old[dev+"\x00"+after.SHA] = true
+	if h.take(after, dev) {
 		t.Fatal("while looking, the page shows an unsealed event")
 	}
 	if err := d.lookPage(context.Background(), dev); err != nil {
@@ -148,7 +160,9 @@ func TestALookGoesOnFromWhereItGotAndHoldsUnsealedEvents(t *testing.T) {
 	if got := d.st.Signs[dev]; got != shas[len(shas)-1] {
 		t.Fatalf("the look kept %q, want the sealed commit %s", got, shas[len(shas)-1])
 	}
-	if ok, wait := d.sealedLocked(after, dev, ref, d.logSealLocked(dev)); ok || wait {
+	ls = d.logSealLocked(dev)
+	ls.old = 0
+	if ok, wait := d.sealedLocked(after, dev, ref, ls); ok || wait {
 		t.Fatalf("once the look is done, an unsealed event after the sealed one: taken %v, waits %v; want it refused", ok, wait)
 	}
 }

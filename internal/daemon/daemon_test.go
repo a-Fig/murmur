@@ -1000,11 +1000,8 @@ func TestUnfetchablePresenceStillCounts(t *testing.T) {
 
 // meshSigning is the daemon's MeshSigning for a test device's signing.
 func meshSigning(signing string) string {
-	switch signing {
-	case "":
+	if signing == "" {
 		return "off"
-	case "on":
-		return ""
 	}
 	return signing
 }

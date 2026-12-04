@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/a-Fig/murmur/internal/bus"
+	"github.com/a-Fig/murmur/internal/update"
 )
 
 // teamAdminLevel is what this daemon's presence says in TeamAdmin: it understands every signed team
@@ -58,9 +59,19 @@ func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
 // modesLevel is the TeamAdmin of the first release that switches encryption modes (v0.5.6).
 const modesLevel = 4
 
-// nextRepoPolicyLocked is the policy with change made. A policy from before RequireSigned gets it
-// on, with the logs' tips as this device last listed them (signed.go), the first time this owner
-// signs one; turning it on again later takes them again.
+func (d *Daemon) defaultSigning() bool {
+	switch d.opt.MeshSigning {
+	case "on":
+		return true
+	case "off", "older":
+		return false
+	default:
+		return update.StableVersion(d.opt.BinaryVersion)
+	}
+}
+
+// nextRepoPolicyLocked applies the change. A stable owner turns on signing for a policy that has
+// no setting yet. Turning it on records the logs' tips as this device last listed them.
 func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, error) {
 	if err := d.checkOwnerHistoryLocked(); err != nil {
 		return bus.RepoPolicy{}, err
@@ -84,7 +95,7 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	if change.autoRotate != nil {
 		policy.AutoRotate = *change.autoRotate
 	}
-	if on := change.signed == nil && policy.RequireSigned == nil || change.signed != nil && *change.signed; on && !policy.Signed() {
+	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
 		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
 	} else if change.signed != nil && !*change.signed {
 		policy.RequireSigned, policy.SignedTips = change.signed, nil

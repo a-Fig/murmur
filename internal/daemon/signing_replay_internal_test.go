@@ -16,6 +16,73 @@ import (
 
 const recordedSigningTip = "0123456789abcdef0123456789abcdef01234567"
 
+func TestSigningDefaultsFollowTheRunningVersion(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		stable  bool
+	}{
+		{"0.5.7", true}, // the release build strips the tag's v
+		{"v0.5.7", true},
+		{"0.5.7-nightly.20261204", false},
+		{"v0.5.7-rc.1", false},
+		{"0.1.0-dev", false},
+		{"", false},
+		{"0.5.7+local", false},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			policyMatches := func(policy bus.RepoPolicy) bool {
+				return policy.Signed() == tc.stable && (policy.RequireSigned != nil) == tc.stable
+			}
+
+			newMesh := newGiveUpRig(t)
+			msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir, tc.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var initial bus.TeamRecord
+			if err := bus.Decode(msg, &initial); err != nil || initial.Policy == nil || !policyMatches(*initial.Policy) {
+				t.Fatalf("init policy = %+v, decode error %v, stable = %v", initial.Policy, err, tc.stable)
+			}
+			newMesh.d.opt.BinaryVersion = tc.version
+			newMesh.sync()
+			if _, pushed, err := newMesh.d.teamWork(t.Context(), nil); err != nil || !pushed {
+				t.Fatalf("seeding a new mesh: pushed = %v, error = %v", pushed, err)
+			}
+			if owner := newMesh.d.st.TeamOwner; owner == nil || !policyMatches(owner.Policy) {
+				t.Fatalf("daemon's new mesh owner = %+v, stable = %v", owner, tc.stable)
+			}
+
+			upgrade := newGiveUpRig(t)
+			upgrade.d.opt.MeshSigning = "older"
+			upgrade.sync()
+			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
+				t.Fatalf("seeding the older mesh: pushed = %v, error = %v", pushed, err)
+			}
+			if owner := upgrade.d.st.TeamOwner; owner == nil || owner.Policy.RequireSigned != nil {
+				t.Fatalf("older owner should leave the setting absent, got %+v", owner)
+			}
+			upgrade.d.opt.MeshSigning = ""
+			upgrade.d.opt.BinaryVersion = tc.version
+			files := false
+			policy, err := upgrade.d.nextRepoPolicyLocked(repoPolicyChange{allowFiles: &files})
+			if err != nil || !policyMatches(policy) {
+				t.Fatalf("owner changing an unrelated setting: policy = %+v, error = %v, stable = %v", policy, err, tc.stable)
+			}
+			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed != tc.stable {
+				t.Fatalf("automatic policy update: pushed = %v, error = %v, stable = %v", pushed, err, tc.stable)
+			}
+			if !policyMatches(upgrade.d.st.TeamOwner.Policy) {
+				t.Fatalf("owner's policy after upgrade = %+v, stable = %v", upgrade.d.st.TeamOwner.Policy, tc.stable)
+			}
+			on := true
+			policy, err = upgrade.d.nextRepoPolicyLocked(repoPolicyChange{signed: &on})
+			if err != nil || !policy.Signed() {
+				t.Fatalf("explicitly enabling signing: policy = %+v, error = %v", policy, err)
+			}
+		})
+	}
+}
+
 func (r *giveUpRig) signingPolicy(on bool) (string, ed25519.PrivateKey) {
 	r.t.Helper()
 	owner := "owner-0001"

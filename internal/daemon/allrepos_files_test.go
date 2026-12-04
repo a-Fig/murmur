@@ -305,7 +305,7 @@ func TestAllReposFilesInARepoJoinedLaterFollowTheOwnersPolicy(t *testing.T) {
 	remote, dir := newRemote(t), t.TempDir()
 	clone := filepath.Join(t.TempDir(), "owner")
 	git(t, filepath.Dir(clone), "clone", "-q", remote, clone)
-	if _, err := setup.RefsOnly(t.Context(), clone); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), clone, ""); err != nil {
 		t.Fatal(err)
 	}
 	a := &device{t: t, gitDir: filepath.Join(clone, ".git"), stale: testStale, poll: 100 * time.Millisecond}

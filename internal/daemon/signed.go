@@ -25,8 +25,8 @@ import (
 // refused, as Murmur never writes one. A seal that doesn't hold, or one with another key, is refused
 // whatever the policy says.
 //
-// The owner's device turns the setting on by itself once, when it first signs a policy written
-// before the field existed (nextRepoPolicyLocked). A refused message from a device on an older
+// A stable owner turns the setting on by itself once, if the policy has no setting yet
+// (nextRepoPolicyLocked). A refused message from a device on an older
 // version gets its sender one notice saying which version it needs (signNoticeLocked).
 
 // SignedVersion is the first release with "require signed messages": what a refused sender is
@@ -100,9 +100,8 @@ func onChain(ctx context.Context, repo *bus.Repo, tip, sha string, limit int) (b
 // key came before it on the log. unsealed says it was refused for having no seal; sealed, that it
 // is the device's sealed event; needsPin, that only a missing pin prevented verification.
 //
-// Whatever the policy says, an unsealed event after one the device sealed is refused: a version that
-// seals seals everything, and a reader that hasn't read the policy that requires it, or was kept from
-// it, still knows that much of the device.
+// When signing is required, an unsealed event after one the device sealed is refused even if the
+// recorded tip would otherwise cover it. Invalid or mismatched seals are refused in either mode.
 func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why string, unsealed, sealed, needsPin bool) {
 	state, seal := bus.OpenEventSeal(c.Message, ref, c.Parent)
 	switch {
@@ -114,7 +113,7 @@ func sealWhy(c bus.Commit, dev, ref, key string, on, old, signs bool) (why strin
 		return "it is a merge", false, false, false
 	case on && state == bus.Sealed && key == "":
 		return "this device has no key for " + dev + " to check its seal with", false, false, true
-	case state == bus.Unsealed && signs:
+	case on && state == bus.Unsealed && signs:
 		return "it has no seal, and " + dev + " seals its events", true, false, false
 	case on && state == bus.Unsealed && !old:
 		return "it has no seal, and the repo requires signed messages", true, false, false
@@ -144,7 +143,7 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, w
 			return false, true
 		}
 	}
-	if why == "" && ls.looking && !ls.signs {
+	if why == "" && ls.on && ls.looking && !ls.signs {
 		if _, unsealed, _, _ := sealWhy(c, dev, ref, ls.key, ls.on, i <= ls.old, true); unsealed {
 			ls.held = true
 			return false, true
@@ -325,8 +324,11 @@ func (d *Daemon) historySealLocked() *historySeal {
 // past it yet leaves one; and those newer than the sealed event as after it, all of them when it
 // isn't among them. Caller holds no lock.
 func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[string]string, limit int) error {
+	if !h.on {
+		return nil
+	}
 	for tip, dev := range devOf {
-		recorded := h.on && h.tip[dev] != ""
+		recorded := h.tip[dev] != ""
 		if !recorded && h.signs[dev] == "" {
 			continue
 		}
@@ -396,8 +398,8 @@ type signsLook struct {
 // For a log passed over, the device's presence can say it: sealed with the pinned key and from this
 // version, it says the device seals everything it writes from now on, which is all a reader reads of
 // that log, so tip itself is kept as Signs. Otherwise signsLoop looks along the log, outside the
-// syncs, and until it is done the log's unsealed events wait (lookingLocked): delivered once it
-// finds none sealed, refused once it finds one. Caller holds mu.
+// syncs. While signing is required, unsealed events that would otherwise be accepted wait until
+// the look is done (lookingLocked). Caller holds mu.
 func (d *Daemon) learnSignsLocked(dev, tip string, passed bool) {
 	pin := d.st.Pins[dev]
 	if pin == nil || tip == "" || d.st.Signs[dev] != "" {

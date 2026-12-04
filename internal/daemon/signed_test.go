@@ -486,31 +486,37 @@ func TestARefusedSenderIsTold(t *testing.T) {
 	}
 }
 
-// Whatever the policy says, once a reader has taken an event a device sealed on its log, it refuses
-// an unsealed one after it there, after a restart too: here with the setting off, as a reader that
-// never read it on sees it.
-func TestASealedLogStaysSealedWithoutThePolicy(t *testing.T) {
+// A device rolling back can keep using the log it once sealed while signing is off.
+func TestARolledBackSenderFollowsTheSigningPolicy(t *testing.T) {
 	t.Parallel()
-	remote := newRemote(t)
-	a, r := newDevice(t, remote), newDevice(t, remote)
-	a.session("aaaaaa", "")
-	rAddr, _ := r.session("rrrrrr", "")
-	eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
-	if r.page().state().RequireSigned {
-		t.Fatal("the test mesh requires signed messages")
-	}
-	in := &inbox{d: r, sess: "rrrrrr"}
-	send(t, a, "aaaaaa", rAddr, "sealed")
-	eventually(t, "r reads it", func() bool { return in.has("sealed") })
-	r.stop()
-	fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
-	r.start()
-	r.session("rrrrrr", "")
-	send(t, a, "aaaaaa", rAddr, "after")
-	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
-	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
-	if in.has("fake") || pageShows(r, "fake") {
-		t.Fatal("r took the fake")
+	for _, tc := range []struct {
+		name string
+		on   bool
+	}{{"off", false}, {"on", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote, a, r, rAddr := signedRig(t, bus.EncryptionOff)
+			if !tc.on {
+				setSigned(t, a, r, false)
+			}
+			r.stop()
+			sender := a.self()
+			a.stop()
+			const subject = "after the rollback"
+			tip := onLog(t, remote, sender, unsealedFrom(t, sender, "aaaaaa", rAddr, subject))
+			r.start()
+			r.session("rrrrrr", "")
+			in := &inbox{d: r, sess: "rrrrrr"}
+			if tc.on {
+				eventually(t, "r refuses the unsealed message", func() bool { return refusedOn(r, tip) })
+				if in.has(subject) || pageShows(r, subject) {
+					t.Fatal("r took an unsealed message while signing was required")
+				}
+			} else {
+				eventually(t, "r receives the rolled-back sender's message", func() bool { return in.has(subject) })
+				eventually(t, "the page shows the unsealed message", func() bool { return pageShows(r, subject) })
+			}
+		})
 	}
 }
 
@@ -531,10 +537,9 @@ func TestAPageShowsADeviceOnceItsKeyIsPinned(t *testing.T) {
 	eventually(t, "n's page shows r's, once r is back", func() bool { return pageShows(n, "from r") })
 }
 
-// A device that joins later passes over the logs' history unread, and still learns which of them seal:
-// with the setting off, as one held to an older copy of the team ref reads it, an unsealed event on a
-// sealing device's log is refused, however many commits anyone put on the log after its last sealed one.
-func TestANewcomerLearnsWhichLogsSeal(t *testing.T) {
+// A new reader can take an unsealed event on a previously sealed log while signing is off,
+// even when its first sync passed over the sealed events.
+func TestANewcomerTakesUnsealedEventsWithSigningOff(t *testing.T) {
 	t.Parallel()
 	for _, pad := range []int{0, 120} {
 		t.Run(fmt.Sprintf("%d commits after", pad), func(t *testing.T) {
@@ -563,16 +568,10 @@ func TestANewcomerLearnsWhichLogsSeal(t *testing.T) {
 			time.Sleep(time.Second)
 			nAddr, _ := n.session("nnnnnn", "")
 			time.Sleep(time.Second) // a sync or two past the first
-			fake := onLog(t, remote, aID, unsealedFrom(t, aID, "aaaaaa", nAddr, "fake"))
+			const subject = "unsealed with signing off"
+			onLog(t, remote, aID, unsealedFrom(t, aID, "aaaaaa", nAddr, subject))
 			in := &inbox{d: n, sess: "nnnnnn"}
-			eventually(t, "n refuses the fake", func() bool { return refusedOn(n, fake) })
-			log := n.tail.String()
-			if why, _, _ := strings.Cut(log[strings.Index(log, "ignoring "+fake[:12]):], "\n"); !strings.Contains(why, "seals its events") {
-				t.Fatalf("n refused the fake for another reason: %s", why)
-			}
-			if in.has("fake") || pageShows(n, "fake") {
-				t.Fatal("n took the fake")
-			}
+			eventually(t, "n takes the unsealed message", func() bool { return in.has(subject) })
 		})
 	}
 }

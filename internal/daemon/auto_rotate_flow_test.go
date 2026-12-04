@@ -47,7 +47,7 @@ func TestAnAutomaticCheckFollowsTheOwnersChanges(t *testing.T) {
 	remote := newRemote(t)
 	dir := filepath.Join(t.TempDir(), "owner")
 	git(t, filepath.Dir(dir), "clone", "-q", remote, dir)
-	if _, err := setup.RefsOnly(t.Context(), dir); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Only a clone of a GitHub repo checks collaborators.
@@ -250,7 +250,7 @@ func TestAnOlderCacheIsReadAgainWithTheTeamRefGone(t *testing.T) {
 	remote := newRemote(t)
 	dir := filepath.Join(t.TempDir(), "owner")
 	git(t, filepath.Dir(dir), "clone", "-q", remote, dir)
-	if _, err := setup.RefsOnly(t.Context(), dir); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	a := &device{t: t, gitDir: filepath.Join(dir, ".git"), stale: testStale, poll: 100 * time.Millisecond}

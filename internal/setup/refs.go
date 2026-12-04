@@ -23,7 +23,7 @@ type RefsSet struct {
 // RefsOnly sets up the bus without editing the index, worktree or any branch. On a fresh mesh,
 // the first leased team push chooses the owner before the names ref makes the repo joinable.
 // Existing meshes keep their team history and ownership, if any.
-func RefsOnly(ctx context.Context, dir string) (RefsSet, error) {
+func RefsOnly(ctx context.Context, dir, version string) (RefsSet, error) {
 	var s RefsSet
 	top, err := Top(ctx, dir)
 	if err != nil {
@@ -54,7 +54,7 @@ func RefsOnly(ctx context.Context, dir string) (RefsSet, error) {
 		if err != nil {
 			return s, err
 		}
-		team, err := daemon.InitialTeamRecord(ctx, gitDir)
+		team, err := daemon.InitialTeamRecord(ctx, gitDir, version)
 		if err != nil {
 			return s, err
 		}
