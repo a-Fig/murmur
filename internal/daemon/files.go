@@ -390,8 +390,13 @@ func isGitObjects(info os.FileInfo, readlink func() (string, error)) bool {
 	return info.IsDir() || linkIn(info, func() error { _, err := readlink(); return err })
 }
 
+// isGitCommondir accepts a commondir file or a link, which git follows, without following it.
+func isGitCommondir(info os.FileInfo, readlink func() (string, error)) bool {
+	return info.Mode().IsRegular() || linkIn(info, func() error { _, err := readlink(); return err })
+}
+
 // isGitDirRoot reports whether r looks like a git directory by its contents: a HEAD file or
-// refs/ symlink alongside an objects directory, an objects link, or a regular commondir file.
+// refs/ symlink alongside an objects directory, an objects link, or a commondir file or link.
 func isGitDirRoot(r *os.Root) bool {
 	if r == nil {
 		return false
@@ -404,7 +409,7 @@ func isGitDirRoot(r *os.Root) bool {
 		return true
 	}
 	cd, err := r.Lstat("commondir")
-	return err == nil && cd.Mode().IsRegular()
+	return err == nil && isGitCommondir(cd, func() (string, error) { return r.Readlink("commondir") })
 }
 
 // isGitDirPath reports whether dir is this clone's git directory, has a ".git" component, or has
@@ -427,8 +432,9 @@ func (s *sendRoots) isGitDirPath(dir string) bool {
 	if obj, err := s.stat(objectsPath); err == nil && isGitObjects(obj, func() (string, error) { return s.readlink(objectsPath) }) {
 		return true
 	}
-	cd, err := s.stat(filepath.Join(dir, "commondir"))
-	return err == nil && cd.Mode().IsRegular()
+	commondirPath := filepath.Join(dir, "commondir")
+	cd, err := s.stat(commondirPath)
+	return err == nil && isGitCommondir(cd, func() (string, error) { return s.readlink(commondirPath) })
 }
 
 // add adds root, unless it is one already, or is a git directory or inside one: a registration an

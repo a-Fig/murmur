@@ -121,6 +121,19 @@ func TestIsGitDirRootAndHasGitComponent(t *testing.T) {
 		t.Fatal("dir with HEAD + commondir did not match isGitDirRoot")
 	}
 
+	// git follows a commondir link, so a link there counts as one too.
+	withCommondirLink := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withCommondirLink, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(withCommondir, "commondir"), filepath.Join(withCommondirLink, "commondir")); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+	} else if !openCheck(withCommondirLink) {
+		t.Fatal("dir with HEAD + commondir link did not match isGitDirRoot")
+	}
+
 	// Symlink HEAD targeting refs/... counts as a git HEAD; other symlink targets do not.
 	symlinkRefDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(symlinkRefDir, "objects"), 0o700); err != nil {
