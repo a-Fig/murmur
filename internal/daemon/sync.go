@@ -1101,7 +1101,7 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 				return failed(err)
 			}
 		}
-		if ls.signs {
+		if ls.on && ls.signs {
 			// Nor need its device have sealed anything yet when it was written.
 			before, err := onChain(ctx, d.repo, ls.sealed, to, 0)
 			if err != nil {
