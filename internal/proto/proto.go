@@ -112,7 +112,8 @@ const (
 //	    records (#1263). An older local daemon cannot enforce ownership.
 //	29: OpTransferOwner carries the next owner's device ID.
 //	30: OpRepoMode and per-repo encryption modes (#1264).
-const Protocol = 30
+//	31: OpRepoMode's RequireSigned (#1430). A daemon of 30 or less would ignore it and say the mode.
+const Protocol = 31
 
 // MaxPrompt is how much of a prompt a hook sends as Request.Prompt: a turn Murmur hands over
 // begins with its sender and subject, well within it.
@@ -199,6 +200,8 @@ type Request struct {
 	// EncryptionMode is the signed mode OpRepoMode should set. Empty asks for the current mode.
 	EncryptionMode string `json:"encryptionMode,omitempty"`
 	AllowPlaintext bool   `json:"allowPlaintext,omitempty"`
+	// RequireSigned, with OpRepoMode, turns the repo's "require signed messages" on or off (#1430).
+	RequireSigned *bool `json:"requireSigned,omitempty"`
 
 	Token   string `json:"token"`
 	Op      string `json:"op"`
@@ -484,7 +487,10 @@ type Device struct {
 	LastSeen time.Time `json:"lastSeen"` // when this daemon last saw its presence change
 	// DND says the device's person put it on do not disturb (#681): no message reaches its sessions
 	// until it is back online.
-	DND      bool          `json:"dnd,omitempty"`
+	DND bool `json:"dnd,omitempty"`
+	// Older says the device is on a version from before signed messages, while the repo requires
+	// them (#1430): this device refuses what it sends.
+	Older    bool          `json:"older,omitempty"`
 	Sessions []SessionView `json:"sessions"`
 }
 

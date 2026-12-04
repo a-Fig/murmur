@@ -265,12 +265,12 @@ func (s pageSource) State(ctx context.Context) (web.State, error) {
 	if owner := d.st.TeamOwner; owner != nil && d.checkOwnerHistoryLocked() == nil {
 		st.MeshOwner, st.OwnsMesh = owner.Device, d.isOwnerLocked()
 		st.EncryptionMode = owner.Policy.EncryptionMode
-		st.AutoRotate = owner.Policy.AutoRotate
+		st.AutoRotate, st.RequireSigned = owner.Policy.AutoRotate, owner.Policy.Signed()
 	}
 	for _, id := range sortedKeys(d.peers) {
 		p := d.peers[id]
 		dv := web.Device{ID: id, Host: p.pres.Host, Owner: p.pres.Owner, Nick: d.nickOfLocked(id), Reachable: !d.staleLocked(p),
-			LastSeen: p.lastChange, Color: colors[id].Color, Picked: colors[id].Picked, DND: p.pres.DND}
+			LastSeen: p.lastChange, Color: colors[id].Color, Picked: colors[id].Picked, DND: p.pres.DND, Older: d.signedLocked() && older(p)}
 		for _, ps := range p.pres.Sessions {
 			if ps.ID == proto.CLISession {
 				continue // V1 daemons list their CLI
@@ -626,6 +626,9 @@ func (s pageSource) SetRepoPolicy(ctx context.Context, change web.RepoPolicyChan
 	s.d.pageCalled(ctx)
 	if change.AllowFiles != nil {
 		return s.d.setRepoFilesAllowed(ctx, *change.AllowFiles)
+	}
+	if change.RequireSigned != nil {
+		return s.d.setRepoSigned(ctx, *change.RequireSigned)
 	}
 	if change.AutoRotate != nil {
 		return s.d.setRepoAutoRotate(ctx, *change.AutoRotate)

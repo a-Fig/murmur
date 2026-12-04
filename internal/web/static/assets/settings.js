@@ -612,6 +612,13 @@ function repoPolicySection() {
         (mode === "team" ? "" : " Runs only with Team encryption."),
       state.ownsMesh ? onOffControl("repo-rotate", !!state.autoRotate, (value) => saveRepoPolicy({ autoRotate: value }), null, { disabled: ui.repoPolicyBusy, label: "Rotate the team key automatically" }) : h("span", null, state.autoRotate ? "On" : "Off"),
     ),
+    // #1430: what Murmur's readers take from each device's log.
+    settingsRow(
+      "repo-signed",
+      "Require signed messages",
+      "Recommended. Only messages signed by the device they say they're from are delivered. While it's on, messages from older Murmur versions aren't.",
+      state.ownsMesh ? onOffControl("repo-signed", !!state.requireSigned, (value) => saveRepoPolicy({ requireSigned: value }), null, { disabled: ui.repoPolicyBusy, label: "Require signed messages" }) : h("span", null, state.requireSigned ? "On" : "Off"),
+    ),
     ui.rowErrors["repo-policy"] && h("p", { class: "row-error", role: "alert" }, ui.rowErrors["repo-policy"]),
     state.ownsMesh && ownerCloneRow(),
   );

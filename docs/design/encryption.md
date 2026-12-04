@@ -54,6 +54,90 @@ key replaced it.
   taken from that device, so a presence put back on its ref is never new (Sol's reviews of #257). A
   device rolled back to a binary from before encryption writes unsealed presence, which pinned
   teammates refuse until the updater brings it forward.
+- **Signed events** (#1430, `internal/daemon/signed.go`). A daemon seals every event it writes to
+  its log with its signing key, bound to the log and to the commit it is written on, whatever the
+  policy says. What the seal signs opens with another context than a record's, so an event's seal
+  never passes for a presence's. Versions from before this write no seal and ignore one.
+  - *The setting.* "Require signed messages" is a field of the owner's signed policy
+    (`requireSigned`), changed where `autoRotate` is: the page's repo settings, and
+    `mur owner signed on|off`. A new mesh starts with it on. A policy written before the field
+    existed has none, and an owner's daemon that knows the field turns it on by itself, once, the
+    first time it signs a policy, so an existing mesh switches on when its owner updates. Turned
+    off, it stays off.
+  - *What readers take.* Turning it on records, in the same policy, each device's log tip as the
+    owner last fetched it (`signedTips`): for itself and the devices whose keys it has pinned, at
+    most 1,000, those whose presence it saw change most recently. While it is on, a reader takes an
+    event from a device's log only if the device sealed it there with the key the reader pinned for
+    it, or it has no seal and is that tip or before it on the tip's first-parent chain. A merge is
+    refused, as Murmur never writes one. A sync's read finds the tip in the listing it already
+    makes; one that doesn't list it is wholly after it, or on a log rewritten since, and takes none
+    unsealed. The page's history lists each log's first parents once per read
+    (`Repo.FirstParents`). Turning it off and on again records the tips again. With it off, readers
+    take what they did before this, but a seal that doesn't hold, or one with another key, is
+    refused either way. Encrypted or not, an event is judged before it is opened. Refusals are
+    logged at most once a minute for each log.
+  - *A log that seals stays sealed.* Whatever the policy says, once a reader has taken an event a
+    device sealed on its log with the pinned key, it refuses an unsealed event after it there
+    (`state.json`'s `signs`, so a restart keeps it). A log it passes over unread (its first sync, a
+    rewrite) while the device's presence, sealed with the pinned key, says it is on this version
+    counts as sealed from the tip passed over to: a version that seals seals everything it writes.
+    Otherwise, and for a log read before the reader had the key, as after a lost `state.json`, the
+    reader looks along the log, outside the syncs: newest first, 500 commits to a git call, a page
+    of each log looked along in turn. The oldest sealed commit of the first page that holds one
+    counts as taken; a log with none is read to its root. Where a look has got is saved
+    (`signsLook`), so a restart goes on from there, and one that fails is tried again after the
+    next sync. Until it is done, that log's unsealed events wait, and the page doesn't show them:
+    delivered if it finds nothing sealed, refused if it finds a seal. Every other log is read as
+    usual meanwhile. This covers a reader that hasn't read the policy that turns the setting on:
+    one that was away, joins later, or is held on an older copy of the team ref by someone who can
+    push, for each device whose key it holds.
+  - *Telling a refused sender.* A device on a version from before this (`teamAdmin` below 5) whose
+    message is refused is told, by a message from `<device>/murmur` to the session that sent it:
+    "Your message to X wasn't delivered: this repo needs Murmur vN or newer. Run `mur update`."
+    vN is `daemon.SignedVersion`, which the release sets. Only a device whose presence is sealed
+    with its pinned key, or whose log the policy recorded, is told. The online device on this
+    version with a sealed presence whose ID sorts first among those that can read the message sends
+    it: every device holding the team key in Team and Off, and only the devices it is encrypted for
+    in Private, whose recipients the box lists. A device sends at most one notice an hour to each
+    older device, 20 an hour in all, and only for a message under an hour old; in Private, where
+    messages to different devices have different senders of the notice, each of those can send one.
+    The counts are kept in memory. v0.5.6 delivers it as it delivers any message from another
+    device, as a turn where it can (checked against v0.5.6's own daemon, 2026-12-02); a message from
+    `<device>/receipts`, Murmur's other notices' sender, would reach the inbox but never start a
+    turn. A device on this version takes no notice. `mur who` and the page mark an older device
+    while the setting is on.
+  - *Limits.* A repo whose owner never updates, or has left, isn't protected. A reader that hasn't
+    read the policy that turns the setting on, and has no key for a device yet, reads that device's
+    log unchecked: anyone who can push and holds the team ref back can have a device that joins
+    while another is away, its presence gone, take fakes on the absent device's log until it is
+    back. A reader reading the team history again from its root (after an upgrade, or a lost
+    `state.json`) judges logs by the policy as far as it has read, if that read is cut short. An
+    owner back on an older version drops the setting when it signs a policy, and turns it on again,
+    with new tips, once it updates, even if it had turned it off. Unsealed events written before
+    the setting went on stay readable, whoever wrote them. A log rewound or rewritten after that
+    loses its unsealed history. A device that goes back to an older version after sealing isn't
+    heard by readers that took its sealed events, or passed over its log while its presence said it
+    seals, whatever the setting. A reader shows a device's sealed events only once it has its key,
+    which it pins from the device's presence; a device that joins while another is away, its
+    presence gone, shows that device's messages once it is back. A new device with push access is a
+    new device to everyone (#397). The policy records at most 1,000 logs, so 1,000 made-up devices
+    with fresh presences push out the logs of real devices that are offline, whose history from
+    before the switch then goes unread. Anyone who can push can make up a device with a sealed
+    presence that says it is on this version and sorts first, so that no notice is sent, or older
+    ones that use up a sender's 20 notices an hour, so that real older devices go untold. A look
+    along a log costs a git call for each 500 commits, once for each reader that passes the log
+    over or lost its `state.json`: anyone who can push can make up a device whose sealed presence
+    says it is on an older version and give it a log of a million commits with no seal, or put them
+    on a real older device's log, whose look is as long, and each such reader then spends a minute
+    or so of git on it in the background (400,000 took under half a minute on a Linux box,
+    2026-12-03; Windows starts git more slowly). Only that log's unsealed events wait meanwhile. A
+    reader that passes over a log (when it joins, or after a rewrite of that log) before it has
+    taken one of that device's sealed events shows on its page and in `lookup` any unsealed events
+    at or before the tip it passed over, while the setting is off. They aren't delivered to agents.
+    With the setting off, a reader whose look found nothing sealed while the device was on an older
+    version still delivers an unsealed event appended (not rewritten) after that device updates but
+    before it sends a sealed event: protection with the setting off starts once a sealed event is
+    taken.
 - **The team key.** One shared ref, `refs/murmur/team`, holds a chain of sealed records, pushed with
   a lease as the name registry is, so two devices can't both make the first key
   (`internal/daemon/team.go`).
@@ -106,8 +190,8 @@ key replaced it.
 - **Missing keys.** In Team and Private a daemon refuses a message that needs an unavailable
   recipient key. A device can publish plaintext when the owner has chosen Off.
 - **Older daemons.** A daemon from before encryption passes over `box` events and sees an updated
-  device with no sessions. An updated daemon reads plaintext events from any device, since events
-  carry no signature, and plaintext presence only from a device it hasn't pinned. So for a while
+  device with no sessions. An updated daemon reads unsealed events from any device unless the repo
+  requires signed messages, and plaintext presence only from a device it hasn't pinned. So for a while
   older devices can't hear updated ones; the updater ([updating](updating.md)) closes that gap
   within an hour of a release. **Until it updates, an older daemon writes in the clear, and nothing
   can stop it.**
@@ -236,7 +320,7 @@ and not this setting, so it checks whenever the owner is in Team mode, and any o
 signs a policy drops `autoRotate`. So ownership goes only to a device whose presence says it follows
 the setting (`teamAdmin` 4), and an owner running that nightly has to update for Off to take
 effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older) or 4 (v0.5.6); 1 to 3 were in
-nightlies only, so since #1408 every check (a transfer, a mode switch) asks for 4. A daemon that saves `state.json` without knowing the field drops it from its cached policy.
+nightlies only, so since #1408 a mode switch asks for 4; since #1430 a transfer asks for 5, which also says the device knows "require signed messages", and an owner on 4 drops it when it signs a policy. A daemon that saves `state.json` without knowing a field drops it from its cached policy.
 The cache records which policy fields it was written with (`teamPolicyV`), and a daemon that finds
 fewer reads the team history again from its root, where the signed value is. The read goes at least
 to the cached tip, from the clone's own objects, so it finishes even while the remote has no team

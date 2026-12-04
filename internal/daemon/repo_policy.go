@@ -9,19 +9,21 @@ import (
 )
 
 // teamAdminLevel is what this daemon's presence says in TeamAdmin: it understands every signed team
-// action, ownership transfers, encryption modes, the files policy and the policy's AutoRotate
-// (#1285). Released daemons publish 0 (v0.5.5 and older) or 4 (v0.5.6 on); levels 1 to 3 were in
-// nightlies only, so one level is all a check needs (#1408). An owner from before AutoRotate
-// ignores Off, and re-signing the policy drops On, so ownership goes only to a device at this level.
-const teamAdminLevel = 4
+// action, ownership transfers, encryption modes, the files policy, the policy's AutoRotate (#1285)
+// and its RequireSigned (#1430). Released daemons publish 0 (v0.5.5 and older) or 4 (v0.5.6); levels
+// 1 to 3 were in nightlies only, so one level is all a check needs (#1408). An owner from before a
+// setting drops it when it re-signs the policy, so ownership goes only to a device at this level. A
+// device below it is on a version from before signed messages (signed.go).
+const teamAdminLevel = 5
 
 // teamAdminKnown says the device of p understands every signed team action (teamAdminLevel).
 func teamAdminKnown(p *peer) bool {
 	return p.pres.TeamAdmin >= teamAdminLevel
 }
 
-// teamPolicyVersion is the RepoPolicy fields this daemon caches (state.TeamPolicyV): 1 is AutoRotate.
-const teamPolicyVersion = 1
+// teamPolicyVersion is the RepoPolicy fields this daemon caches (state.TeamPolicyV): 1 is AutoRotate,
+// 2 RequireSigned and SignedTips.
+const teamPolicyVersion = 2
 
 var errRepoModeChanged = errors.New("the repo's encryption mode changed. Send the message again.")
 
@@ -31,6 +33,7 @@ type repoPolicyChange struct {
 	mode       *string
 	allowFiles *bool
 	autoRotate *bool
+	signed     *bool
 }
 
 func (d *Daemon) setRepoMode(ctx context.Context, mode string) error {
@@ -48,6 +51,16 @@ func (d *Daemon) setRepoAutoRotate(ctx context.Context, on bool) error {
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{autoRotate: &on}})
 }
 
+func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
+	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{signed: &on}})
+}
+
+// modesLevel is the TeamAdmin of the first release that switches encryption modes (v0.5.6).
+const modesLevel = 4
+
+// nextRepoPolicyLocked is the policy with change made. A policy from before RequireSigned gets it
+// on, with the logs' tips as this device last listed them (signed.go), the first time this owner
+// signs one; turning it on again later takes them again.
 func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, error) {
 	if err := d.checkOwnerHistoryLocked(); err != nil {
 		return bus.RepoPolicy{}, err
@@ -59,7 +72,7 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	if change.mode != nil && *change.mode != policy.EncryptionMode {
 		for _, dev := range sortedKeys(d.peers) {
 			p := d.peers[dev]
-			if !d.staleLocked(p) && !teamAdminKnown(p) {
+			if !d.staleLocked(p) && p.pres.TeamAdmin < modesLevel {
 				return bus.RepoPolicy{}, fmt.Errorf("update Murmur on %s before switching encryption modes", d.deviceCalledLocked(dev))
 			}
 		}
@@ -70,6 +83,11 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	}
 	if change.autoRotate != nil {
 		policy.AutoRotate = *change.autoRotate
+	}
+	if on := change.signed == nil && policy.RequireSigned == nil || change.signed != nil && *change.signed; on && !policy.Signed() {
+		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
+	} else if change.signed != nil && !*change.signed {
+		policy.RequireSigned, policy.SignedTips = change.signed, nil
 	}
 	return policy, nil
 }

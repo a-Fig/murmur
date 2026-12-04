@@ -222,6 +222,7 @@ function deviceGroup(d) {
         h("span", { class: "dev-host truncate" }, host(d.id)),
       ),
       d.dnd && h("span", { class: "dev-you dev-dnd", title: "Do not disturb: messages to its agents wait" }, icon("bellOff")),
+      d.older && h("span", { class: "dev-you", title: "Older Murmur: what its agents send isn't delivered until it updates" }, "older"),
       d.self ? h("span", { class: "dev-you" }, "you") : !d.reachable && h("span", { class: "dev-you" }, "offline"),
       h("span", { class: "menu-count" }, live.length),
     ),

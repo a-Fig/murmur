@@ -397,6 +397,18 @@ func TestANameWaitsForItsDeviceWhileItIsAway(t *testing.T) {
 	addr, _ := a.session("a1", "")
 	name := a.named(addr)
 	eventually(t, "r has the name from the registry", func() bool { return savedNames(r, "usedNames")[name] == addr })
+	// As in awaitSetAside (#1443): r can have the name before a's encryption key, and without it r
+	// can't send to a once a has gone.
+	aDev := a.self()
+	eventually(t, "r has saved a's encryption key", func() bool {
+		var st struct {
+			Pins map[string]struct {
+				Box string `json:"box"`
+			} `json:"pins"`
+		}
+		b, err := os.ReadFile(filepath.Join(r.gitDir, brand.StateDir, "state.json"))
+		return err == nil && json.Unmarshal(b, &st) == nil && st.Pins[aDev].Box != ""
+	})
 	a.stop()
 	const b = "device-cccccccc"
 	showNames(t, remote, b, []string{name}, false)

@@ -110,7 +110,7 @@ func TestAPolicyWithoutAutoRotateReadsOff(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"encryptionMode":"team","allowFiles":true}`), &p); err != nil {
 		t.Fatal(err)
 	}
-	if p != (RepoPolicy{EncryptionMode: EncryptionTeam, AllowFiles: true}) {
+	if !p.Same(RepoPolicy{EncryptionMode: EncryptionTeam, AllowFiles: true}) || p.RequireSigned != nil {
 		t.Fatalf("read %+v", p)
 	}
 	b, err := json.Marshal(p)

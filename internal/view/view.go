@@ -183,6 +183,9 @@ func Who(r proto.Response) string {
 		if d.DND {
 			b.WriteString("  ON DO NOT DISTURB: its person paused messages to every session on it; they wait in the inbox until it is back online\n")
 		}
+		if d.Older {
+			b.WriteString("  OLDER MURMUR: its messages aren't delivered here until it updates\n")
+		}
 		if len(d.Sessions) == 0 && r.Filter == "" {
 			b.WriteString("  no sessions\n")
 		}

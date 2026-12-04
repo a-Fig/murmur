@@ -119,9 +119,11 @@ the mesh.
   rewrites work for free.
 - **One writer per ref, and a lease only where a race must be settled**: pushes never conflict, and
   names are still unique.
-- **No signature on each event** (2026-11-03, #155, #159): it would stop one teammate posing as
-  another's device and little else, since a message gets no authority from its sender. Presence is
-  sealed, because it carries the key teammates encrypt to.
+- **Every event is signed, and readers require it** (2026-12-02, #1430): readers take from a device's
+  log only what that device signed there, and what was on it before "require signed messages" went
+  on, unless the mesh owner turns the setting off. Signing events was set aside on 2026-11-03
+  (#155), and came back once encryption had given every device a key its teammates pin. Messages
+  from versions before it aren't delivered while it is on.
 - **A daemon per clone, not per machine**: worktrees share a clone's `.git`, and a clone is the unit
   a user joins.
 - **A message is a turn** (2026-10-29, #57): a notice alone can't wake an idle agent, and Murmur's

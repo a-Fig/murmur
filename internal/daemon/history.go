@@ -152,11 +152,15 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 		tips = append(tips, sha)
 	}
 	keys := d.keyringLocked()
+	seals := d.historySealLocked()
 	want := d.opt.PageMessages
 	hasPerson := d.st.Person != ""
 	groups := d.personGroupSetLocked()
 	d.mu.Unlock()
 	sort.Strings(tips)
+	if err := seals.place(ctx, d.repo, devOf, historyDepth*want); err != nil {
+		return err
+	}
 
 	person := d.personAddr()
 	var msgs []bus.Event
@@ -171,6 +175,9 @@ func (d *Daemon) readHistory(ctx context.Context) error {
 		for _, c := range commits {
 			if !needMore() {
 				break // newest first: the rest are older than the page keeps
+			}
+			if !seals.take(c, devOf[c.Tip]) {
+				continue
 			}
 			e, ok := historyEvent(c, devOf[c.Tip], keys)
 			if !ok {
@@ -286,7 +293,7 @@ func historyEvent(c bus.Commit, dev string, keys bus.Keyring) (bus.Event, bool) 
 		return e, false
 	}
 	from, _ := bus.SplitAddr(e.From)
-	return e, from == dev
+	return e, from == dev && !signNotice(e)
 }
 
 // mergeMessagesLocked puts the events the page doesn't have among its messages, all of them in the

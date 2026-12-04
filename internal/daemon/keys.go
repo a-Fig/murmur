@@ -29,8 +29,8 @@ import (
 
 // keyPin is what this device knows of a device's keys: the signing key it pinned on first sight,
 // the box key that device's latest sealed presence carried, the latest time a sealed presence of it
-// was signed with (At, a high-water mark: see newPresenceLocked), and when this daemon last took a
-// new one from it, by this machine's clock (Seen, see noteSeenLocked).
+// was signed with (At, a high-water mark: see newPresenceLocked), and, for this device's own pin
+// alone, when it was made (Seen).
 type keyPin struct {
 	Sign string    `json:"sign"`
 	Box  string    `json:"box"`
@@ -78,7 +78,8 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 		return "", err
 	}
 	record.AdminSeq = 1
-	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true}
+	on := true
+	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true, RequireSigned: &on}
 	return bus.EncodeSealed(record, record.Subject(), sign, device, brand.TeamRef)
 }
 
@@ -336,6 +337,7 @@ func (d *Daemon) checkPresenceLocked(dev, ref string, c bus.Commit, pres bus.Pre
 		case pin == nil:
 			d.st.Pins[dev] = &keyPin{Sign: seal.Key, Box: pres.BoxKey}
 			d.saveLocked()
+			d.kickHistory() // the page's history can now take the device's signed events (signed.go)
 		case pin.Box != pres.BoxKey:
 			pin.Box = pres.BoxKey
 			d.saveLocked()

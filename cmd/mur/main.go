@@ -87,6 +87,8 @@ For humans:
   mur owner mode [team|private|off]
                                 show or change repo encryption. To turn it off, put --allow-plaintext
                                 before mode.
+  mur owner signed on|off       require signed messages (keep it on); while on, older versions' messages
+                                aren't delivered
   mur rotate [--force]          make a new team key if a collaborator has left the repo (listed with gh),
                                 so what is written from now on can't be read by them; --force always does.
                                 First remove every other way they can push (deploy keys they added, team
@@ -703,8 +705,11 @@ func runOwner(ctx context.Context, args []string, out io.Writer) error {
 		if req.EncryptionMode == bus.EncryptionOff && !req.AllowPlaintext {
 			return errors.New("Off writes permanent plaintext. Anyone with access to the remote can read it. In a public repo that includes anyone on the internet. To confirm, run mur owner --allow-plaintext mode off.")
 		}
+	case fs.NArg() == 2 && fs.Arg(0) == "signed" && (fs.Arg(1) == "on" || fs.Arg(1) == "off"):
+		on := fs.Arg(1) == "on"
+		req.Op, req.RequireSigned = proto.OpRepoMode, &on
 	default:
-		return errors.New("use mur owner, mur owner transfer DEVICE, or mur owner mode [team|private|off]")
+		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], or mur owner signed on|off")
 	}
 	gitDir, err := client.FindGitDir(ctx, *dir)
 	if err != nil {
