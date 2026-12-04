@@ -48,3 +48,69 @@ type fakeInfo struct {
 
 func (f fakeInfo) Mode() os.FileMode { return f.mode }
 func (f fakeInfo) IsDir() bool       { return f.mode.IsDir() }
+
+func TestIsGitDirRootAndHasGitComponent(t *testing.T) {
+	for _, path := range []string{
+		"/repo/.git/config",
+		`C:\repo\.GIT\HEAD`,
+		`\\?\C:\temp\.Git\secret`,
+	} {
+		if !hasGitComponent(path) {
+			t.Errorf("hasGitComponent(%q) = false, want true", path)
+		}
+	}
+	for _, path := range []string{
+		"/repo/.github/workflows/ci.yml",
+		"/repo/my.git/notes.txt",
+		`C:\temp\plain.txt`,
+	} {
+		if hasGitComponent(path) {
+			t.Errorf("hasGitComponent(%q) = true, want false", path)
+		}
+	}
+
+	openCheck := func(dir string) bool {
+		t.Helper()
+		r, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		return isGitDirRoot(r)
+	}
+
+	plain := t.TempDir()
+	if openCheck(plain) {
+		t.Fatal("empty dir matched isGitDirRoot")
+	}
+
+	onlyHead := t.TempDir()
+	if err := os.WriteFile(filepath.Join(onlyHead, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if openCheck(onlyHead) {
+		t.Fatal("dir with only HEAD matched isGitDirRoot")
+	}
+
+	withObjects := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withObjects, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(withObjects, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !openCheck(withObjects) {
+		t.Fatal("dir with HEAD + objects/ did not match isGitDirRoot")
+	}
+
+	withCommondir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withCommondir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(withCommondir, "commondir"), []byte("../..\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !openCheck(withCommondir) {
+		t.Fatal("dir with HEAD + commondir did not match isGitDirRoot")
+	}
+}

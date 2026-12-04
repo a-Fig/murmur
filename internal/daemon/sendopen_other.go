@@ -45,6 +45,10 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 				f.Close()
 				return nil, cmp.Or(err, errOutside) // swapped since the look
 			}
+			if filePathHasGitComponent(f) {
+				f.Close()
+				return nil, errOutside
+			}
 			return f, nil
 		}
 		if !info.IsDir() || s.git != nil && os.SameFile(info, s.git) {
@@ -57,6 +61,10 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 		if got, err := next.Stat("."); err != nil || !os.SameFile(got, info) {
 			next.Close()
 			return nil, cmp.Or(err, errOutside) // swapped since the look
+		}
+		if isGitDirRoot(next) {
+			next.Close()
+			return nil, errOutside
 		}
 		if cur != root.r {
 			cur.Close()

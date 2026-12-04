@@ -217,13 +217,51 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 
 	tempGit := putFile(t, filepath.Join(temp, ".Git", "config"))
 	tempUpperGit := putFile(t, filepath.Join(temp, "other", ".GIT", "config"))
-	tempOrdinary := putFile(t, filepath.Join(temp, "plain.txt"))
 
-	for what, path := range map[string]string{
-		"nested repo .git/config": nestedConfig,
-		"temp .Git/config":        tempGit,
-		"temp other/.GIT/config":  tempUpperGit,
-	} {
+	bare := filepath.Join(temp, "bare.git")
+	git(t, temp, "init", "-q", "--bare", bare)
+	bareConfig := filepath.Join(bare, "config")
+
+	// A git directory under a non-.git name (such as a Windows 8.3 alias like GIT~1 or a separate
+	// git dir) is still refused by its git directory contents (HEAD + objects/ or commondir).
+	aliasDir := filepath.Join(temp, "GIT~1")
+	putFile(t, filepath.Join(aliasDir, "HEAD"))
+	if err := os.MkdirAll(filepath.Join(aliasDir, "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasConfig := putFile(t, filepath.Join(aliasDir, "config"))
+
+	wtDir := filepath.Join(temp, "wtmeta")
+	putFile(t, filepath.Join(wtDir, "HEAD"))
+	putFile(t, filepath.Join(wtDir, "commondir"))
+	wtConfig := putFile(t, filepath.Join(wtDir, "config"))
+
+	// Ordinary files, including directories with only HEAD or only objects/, still send.
+	tempOrdinary := putFile(t, filepath.Join(temp, "plain.txt"))
+	putFile(t, filepath.Join(temp, "only-head", "HEAD"))
+	onlyHeadFile := putFile(t, filepath.Join(temp, "only-head", "notes.txt"))
+	if err := os.MkdirAll(filepath.Join(temp, "only-objects", "objects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	onlyObjectsFile := putFile(t, filepath.Join(temp, "only-objects", "notes.txt"))
+
+	refused := map[string]string{
+		"nested repo .git/config":          nestedConfig,
+		"temp .Git/config":                 tempGit,
+		"temp other/.GIT/config":           tempUpperGit,
+		"bare repo config":                 bareConfig,
+		"aliased git dir config":           aliasConfig,
+		"worktree git dir (commondir) cfg": wtConfig,
+	}
+	if runtime.GOOS == "windows" {
+		if short := shortName(filepath.Join(nested, ".git")); short != "" {
+			refused["windows 8.3 alias of nested .git"] = filepath.Join(short, "config")
+		}
+		if short := shortName(filepath.Join(temp, ".Git")); short != "" {
+			refused["windows 8.3 alias of temp .Git"] = filepath.Join(short, "config")
+		}
+	}
+	for what, path := range refused {
 		if err := sendOne(a, "aaaaaa", path); !strings.Contains(err, refusedSend) {
 			t.Errorf("%s: %q, want it refused", what, err)
 		}
@@ -231,9 +269,24 @@ func TestSendRefusesAnyGitFolder(t *testing.T) {
 	for what, path := range map[string]string{
 		"ordinary file in nested repo": nestedOrdinary,
 		"ordinary file in temp":        tempOrdinary,
+		"folder with only HEAD":        onlyHeadFile,
+		"folder with only objects/":    onlyObjectsFile,
 	} {
 		if err := sendOne(a, "aaaaaa", path); err != "" {
 			t.Errorf("%s: %s", what, err)
+		}
+	}
+
+	// Send roots placed inside a .git folder or a bare git directory are refused too.
+	for what, rootDir := range map[string]string{
+		"temp root inside nested .git": filepath.Join(nested, ".git", "hooks"),
+		"temp root inside bare repo":   filepath.Join(bare, "hooks"),
+	} {
+		inside := putFile(t, filepath.Join(rootDir, "sample.txt"))
+		b := newDeviceWith(t, remote, func(d *device) { d.tempDir = rootDir })
+		b.session("bbbbbb", "")
+		if err := sendOne(b, "bbbbbb", inside); !strings.Contains(err, refusedSend) {
+			t.Errorf("%s: %q, want it refused", what, err)
 		}
 	}
 }

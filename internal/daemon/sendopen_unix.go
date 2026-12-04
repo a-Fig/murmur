@@ -56,7 +56,7 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 				return nil, errNotFile
 			}
 			return f, nil
-		case !info.IsDir() || s.git != nil && os.SameFile(info, s.git):
+		case !info.IsDir() || s.git != nil && os.SameFile(info, s.git) || isGitDirFD(int(f.Fd())):
 			f.Close()
 			return nil, errOutside
 		}
@@ -64,4 +64,17 @@ func (s *sendRoots) descend(root sendRoot, rest []string) (*os.File, error) {
 		cur = f
 	}
 	return nil, errNotFile
+}
+
+// isGitDirFD reports whether the open directory fd looks like a git directory by its contents:
+// a regular HEAD file alongside either an objects directory or a regular commondir file.
+func isGitDirFD(fd int) bool {
+	var st unix.Stat_t
+	if err := unix.Fstatat(fd, "HEAD", &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return false
+	}
+	if err := unix.Fstatat(fd, "objects", &st, unix.AT_SYMLINK_NOFOLLOW); err == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+		return true
+	}
+	return unix.Fstatat(fd, "commondir", &st, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG
 }
