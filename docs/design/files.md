@@ -207,8 +207,10 @@ Tyler left the numbers to us (2026-11-15); they are `MaxFiles`, `MaxFile` and `M
   as directories, requires a regular `statev2.sqlite` inside `userdata`, and refuses links in
   place of any of the three. A git directory is always refused, this clone's or any other, as its
   config can hold a remote's credentials: any path with a `.git` part, in any case, and any
-  folder that holds what one does (a `HEAD` with `objects` or `commondir`), whatever its name. If it can't be opened, an agent's send with files is refused. On Windows
-  that includes one on a network path or on a volume mounted as a folder.
+  folder with both a `HEAD` (a regular file or a link into `refs/`) and an `objects` directory,
+  `objects` link, or `commondir` file or link. The daemon checks for those links without
+  following them. A send also refuses paths it can't open, including Windows network paths and
+  volumes mounted as folders.
   Each folder is opened as an `os.Root`, and every later look and the read go through that
   handle, so the folder checked is the one read from even if its path becomes a link after. The
   worktree a file is in is found above it (#772): the nearest folder with a `.git` that, looked at
