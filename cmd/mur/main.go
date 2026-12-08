@@ -53,11 +53,11 @@ var usage = withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.
 
 Setup:
   mur init [--no-push|--refs-only]
-                                set this repo up for Murmur, once: make Murmur's empty refs/murmur/names on
-                                the remote, which join looks for, and add the section to AGENTS.md and
+                                set this repo up for Murmur, once: make Murmur's refs/murmur/team and names
+                                on the remote, which join looks for, and add the section to AGENTS.md and
                                 CLAUDE.md that invites agents to join, as a commit pushed to the default
                                 branch; --refs-only makes only Murmur's refs; --no-push only edits the
-                                files here and pushes nothing, so join refuses until a pushing init runs
+                                files here and pushes nothing, so join works only once an init has pushed the refs
   mur join [--leave] [--outside-home]
                                 join Murmur in this repo, after the user agreed (an agent runs this); needs
                                 the ref mur init makes; the agent's session joins too, even one that
@@ -518,7 +518,7 @@ func redirectOutput(path string) error {
 
 func runInit(ctx context.Context, args []string, out io.Writer) error {
 	fs, dir := flags("init")
-	noPush := fs.Bool("no-push", false, "only edit the files in this working tree, for you to review and commit; nothing is pushed, so join refuses until a pushing init runs")
+	noPush := fs.Bool("no-push", false, "only edit the files in this working tree, for you to review and commit; nothing is pushed, so join works only once an init has pushed the refs")
 	refsOnly := fs.Bool("refs-only", false, "make only the refs/murmur/* refs join looks for: no file, commit or branch changes")
 	fs.Parse(args)
 	if *noPush && *refsOnly {
@@ -658,8 +658,9 @@ func initWorkTree(ctx context.Context, dir string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// Nothing is pushed, so join can't find the repo set up yet (#830).
-	notYet := fmt.Sprintf("Nothing was pushed, so `%[1]s join` refuses here until someone runs `%[1]s init` or `%[1]s init --refs-only`.\n", brand.Command)
+	// Nothing is pushed, so join finds the repo set up only if an earlier init made the refs (#830),
+	// as one that failed at the push after making them did.
+	notYet := fmt.Sprintf("Nothing was pushed. `%[1]s join` works here once Murmur's refs are on the remote: if no init has made them yet, someone runs `%[1]s init` or `%[1]s init --refs-only`.\n", brand.Command)
 	if len(changed) == 0 {
 		fmt.Fprintln(out, "The files here already have the section; nothing changed.")
 		fmt.Fprint(out, notYet)

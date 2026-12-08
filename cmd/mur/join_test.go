@@ -206,7 +206,7 @@ func TestInitNoPushOnlyEditsTheWorkingTree(t *testing.T) {
 	before := git(t, b.remote, "rev-parse", "main")
 	out := b.mustRun(b.clone, "init", "--no-push")
 	if !strings.Contains(out, "Review and commit these files") || strings.Contains(out, "Pushed") ||
-		!strings.Contains(out, "Nothing was pushed, so `mur join` refuses here") {
+		!strings.Contains(out, "Nothing was pushed. `mur join` works here once Murmur's refs are on the remote") {
 		t.Errorf("init --no-push said:\n%s", out)
 	}
 	if got := git(t, b.remote, "rev-parse", "main"); got != before {
