@@ -13,7 +13,7 @@ import (
 )
 
 func TestSigningPolicyChangeRequiresDaemonSupport(t *testing.T) {
-	for _, protocol := range []int{30, 31} {
+	for _, protocol := range []int{30, 31, 32} {
 		gitDir := stateOnly(t)
 		d := startStandIn(t, gitDir, protocol)
 		c, err := Connect(t.Context(), gitDir, false)
@@ -25,13 +25,14 @@ func TestSigningPolicyChangeRequiresDaemonSupport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if protocol == 30 {
+		// 31 is a nightly or v0.5.7-rc.1, which would turn the setting on, or write Off over none (#1471).
+		if protocol < 32 {
 			if d.got(proto.OpRepoMode) || !strings.Contains(resp.Error, "Update Murmur and restart the daemon") {
-				t.Errorf("protocol 30: expected an update error before sending, got %+v", resp)
+				t.Errorf("protocol %d: expected an update error before sending, got %+v", protocol, resp)
 			}
 			t.Log(resp.Error)
 		} else if !d.got(proto.OpRepoMode) {
-			t.Error("protocol 31: the signing change did not reach the daemon")
+			t.Error("protocol 32: the signing change did not reach the daemon")
 		}
 	}
 }

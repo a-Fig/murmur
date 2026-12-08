@@ -18,7 +18,6 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
 	"github.com/a-Fig/murmur/internal/proc"
-	"github.com/a-Fig/murmur/internal/update"
 )
 
 // The bus is encrypted (#156): every record with content goes out encrypted for the team key
@@ -48,6 +47,9 @@ type keyFile struct {
 // InitialTeamRecord makes the first team epoch for the clone running init. Keeping its private
 // half in the signed record, wrapped for this clone, lets the daemon recover it even if init
 // stops just after pushing. Use the daemon lock so two worktrees can't create different keys.
+//
+// Its policy has no signing setting, whatever the version (#1471); the version is kept for the
+// release that turns signing on in a new mesh again (#1473).
 func InitialTeamRecord(ctx context.Context, gitDir, version string) (string, error) {
 	dir := filepath.Join(gitDir, brand.StateDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -80,9 +82,6 @@ func InitialTeamRecord(ctx context.Context, gitDir, version string) (string, err
 	}
 	record.AdminSeq = 1
 	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true}
-	if on := update.StableVersion(version); on {
-		record.Policy.RequireSigned = &on
-	}
 	return bus.EncodeSealed(record, record.Subject(), sign, device, brand.TeamRef)
 }
 

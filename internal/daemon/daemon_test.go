@@ -155,7 +155,8 @@ type device struct {
 	// about a device that doesn't, or can't, hold it.
 	noKey bool
 	// signing is what a mesh this device makes has for "require signed messages": "" off, as the
-	// tests written before it expect, "on", or "older" (the daemon's MeshSigning).
+	// tests written before it expect, "on", or "older" (the daemon's MeshSigning); "release" is a
+	// release's daemon, with no MeshSigning, which nothing turns it on in.
 	signing string
 	c       *client.Client
 	stop    func()
@@ -1000,8 +1001,11 @@ func TestUnfetchablePresenceStillCounts(t *testing.T) {
 
 // meshSigning is the daemon's MeshSigning for a test device's signing.
 func meshSigning(signing string) string {
-	if signing == "" {
+	switch signing {
+	case "":
 		return "off"
+	case "release":
+		return ""
 	}
 	return signing
 }

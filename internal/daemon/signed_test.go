@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -646,5 +647,160 @@ func TestALongLogHoldsUpNoOtherLog(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("n never read the older device's message")
 		}
+	}
+}
+
+// signedOnRefused says owner a's daemon refuses to turn "require signed messages" on, from mur owner
+// and from its page, saying it comes in a later release.
+func signedOnRefused(t *testing.T, a *device) {
+	t.Helper()
+	on := true
+	if resp := a.do(proto.Request{Op: proto.OpRepoMode, RequireSigned: &on}); !strings.Contains(resp.Error, "later release") {
+		t.Fatalf("mur owner signed on: %+v, want it refused until a later release", resp)
+	}
+	p := a.page()
+	if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"requireSigned":true}`); code == http.StatusNoContent || !strings.Contains(body, "later release") {
+		t.Fatalf("the page turning it on: %d %s, want it refused until a later release", code, body)
+	}
+}
+
+// A release's daemon turns "require signed messages" on nowhere (#1471): not in a mesh it makes, and
+// not as the owner of a mesh from before the setting once it has updated, where it changes another
+// setting and still writes none for this one. So a teammate on v0.5.6, which signs nothing, goes on
+// being heard, and isn't marked older. Asked to turn it on, from mur owner or the page, it refuses,
+// and asked to turn it off it writes nothing, leaving the policy with no setting.
+func TestAReleaseTurnsSigningOnNowhere(t *testing.T) {
+	t.Parallel()
+	for _, made := range []string{"release", "older"} {
+		t.Run("a mesh made by "+made, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a := signedDevice(t, remote, made)
+			a.session("aaaaaa", "")
+			r := signedDevice(t, remote, "release")
+			rAddr, _ := r.session("rrrrrr", "")
+			eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
+			if made != "release" {
+				a.stop() // the owner updates
+				a.signing = "release"
+				a.start()
+				a.session("aaaaaa", "")
+			}
+			// Signing a policy again is where an owner that turned it on by itself would.
+			p := a.page()
+			if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"allowFiles":false}`); code != http.StatusNoContent {
+				t.Fatalf("turning files off: %d %s", code, body)
+			}
+			eventually(t, "r reads the files policy", func() bool { return r.page().state().RepoFilesOff })
+
+			o := newDevice(t, remote)
+			o.session("oooooo", "")
+			eventually(t, "r sees o", func() bool { return r.fresh(o.self()) })
+			ok, old := keysOf(t, o), o.self()
+			o.stop()
+			olderPresence(t, remote, old, ok, "oooooo") // o is on v0.5.6 from here
+			in := &inbox{d: r, sess: "rrrrrr"}
+			heard := onLog(t, remote, old, unsealedFrom(t, old, "oooooo", rAddr, "from v0.5.6"))
+			eventually(t, "r takes the older device's message", func() bool { return in.has("from v0.5.6") })
+			if refusedOn(r, heard) || refusedOn(a, heard) {
+				t.Fatal("a message from v0.5.6 was refused")
+			}
+			for _, dv := range r.do(proto.Request{Op: proto.OpWho}).Devices {
+				if dv.Older {
+					t.Fatalf("who marks %s older, with the setting off", dv.ID)
+				}
+			}
+
+			signedOnRefused(t, a)
+			// Off, where there is no setting, writes none: an explicit Off would outlast this release.
+			off := false
+			if resp := a.do(proto.Request{Op: proto.OpRepoMode, RequireSigned: &off}); resp.Error != "" || !strings.Contains(resp.Note, "Require signed messages: off.") {
+				t.Fatalf("mur owner signed off: %+v", resp)
+			}
+			if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"requireSigned":false}`); code != http.StatusNoContent {
+				t.Fatalf("the page turning it off: %d %s", code, body)
+			}
+			send(t, a, "aaaaaa", rAddr, "after")
+			eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
+			if a.page().state().RequireSigned || r.page().state().RequireSigned {
+				t.Fatal("the repo requires signed messages")
+			}
+			ps := policies(t, remote)
+			if len(ps) < 2 {
+				t.Fatalf("the policies on the team ref: %+v; want the mesh's first and the files change", ps)
+			}
+			for _, p := range ps {
+				if p.RequireSigned != nil || p.SignedTips != nil {
+					t.Fatalf("a policy has a signing setting: %+v; want none, not even Off, in %+v", p, ps)
+				}
+			}
+		})
+	}
+}
+
+// A mesh that already requires signed messages, as one a nightly or a release candidate turned on,
+// keeps the setting under a release's owner (#1471): it is enforced, and signing the policy again
+// for another setting keeps it and its recorded tips. The owner can't turn it on again, and can turn
+// it off, from mur owner and from the page, which writes Off.
+func TestAReleaseKeepsRequireSignedAndCanTurnItOff(t *testing.T) {
+	t.Parallel()
+	for _, from := range []string{"mur owner", "the page"} {
+		t.Run("off from "+from, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a := signedDevice(t, remote, "older")
+			a.session("aaaaaa", "")
+			r := signedDevice(t, remote, "release")
+			rAddr, _ := r.session("rrrrrr", "")
+			eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
+			in := &inbox{d: r, sess: "rrrrrr"}
+			// The setting goes on with logs to record, so that there are tips to keep.
+			send(t, a, "aaaaaa", rAddr, "before")
+			eventually(t, "r reads what a sent before", func() bool { return in.has("before") })
+			a.stop()
+			a.signing = "on"
+			a.start()
+			a.session("aaaaaa", "")
+			eventually(t, "r reads the setting, on", func() bool { return r.page().state().RequireSigned })
+			a.stop() // the owner takes the release
+			a.signing = "release"
+			a.start()
+			a.session("aaaaaa", "")
+			was := policies(t, remote)
+			if tips := was[len(was)-1].SignedTips; tips[a.self()] == "" {
+				t.Fatalf("the policy that turned it on recorded %+v, want the owner's log", tips)
+			}
+			p := a.page()
+			if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"allowFiles":false}`); code != http.StatusNoContent {
+				t.Fatalf("turning files off: %d %s", code, body)
+			}
+			eventually(t, "r reads the files policy", func() bool { return r.page().state().RepoFilesOff })
+			ps := policies(t, remote)
+			if last, before := ps[len(ps)-1], was[len(was)-1]; len(ps) != len(was)+1 || !last.Signed() || last.AllowFiles || !maps.Equal(last.SignedTips, before.SignedTips) {
+				t.Fatalf("the policy signed again: %+v, after %+v; want the setting and its tips kept", last, before)
+			}
+			fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
+			send(t, a, "aaaaaa", rAddr, "real")
+			eventually(t, "r reads the real one and refuses the fake", func() bool { return in.has("real") && refusedOn(r, fake) })
+
+			signedOnRefused(t, a)
+			off := false
+			if from == "the page" {
+				if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"requireSigned":false}`); code != http.StatusNoContent {
+					t.Fatalf("turning it off: %d %s", code, body)
+				}
+			} else if resp := a.do(proto.Request{Op: proto.OpRepoMode, RequireSigned: &off}); resp.Error != "" || !strings.Contains(resp.Note, "Require signed messages: off.") {
+				t.Fatalf("turning it off: %+v", resp)
+			}
+			eventually(t, "r reads the setting, off", func() bool { return !r.page().state().RequireSigned })
+			ps = policies(t, remote)
+			if last := ps[len(ps)-1]; last.RequireSigned == nil || last.Signed() || last.SignedTips != nil {
+				t.Fatalf("the policy turning it off: %+v; want an explicit Off", last)
+			}
+			signedOnRefused(t, a)
+			if in.has("fake") {
+				t.Fatal("the fake was taken")
+			}
+		})
 	}
 }

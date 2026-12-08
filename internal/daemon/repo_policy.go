@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/a-Fig/murmur/internal/bus"
-	"github.com/a-Fig/murmur/internal/update"
 )
 
 // teamAdminLevel is what this daemon's presence says in TeamAdmin: it understands every signed team
@@ -52,26 +51,35 @@ func (d *Daemon) setRepoAutoRotate(ctx context.Context, on bool) error {
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{autoRotate: &on}})
 }
 
+// errSignedLater is what turning "require signed messages" on gets in a release (#1471).
+var errSignedLater = errors.New("Require signed messages can't be turned on in this version of Murmur. A later release brings it, once every device signs what it sends.")
+
+// setRepoSigned turns "require signed messages" on or off, from mur owner or the page. No release
+// turns it on (#1471): a device on v0.5.6 or older can't sign, so its messages would stop arriving
+// the moment the owner did. v0.5.7 only signs, and a later release brings the switch back, when
+// every updated device already signs (#1473). Off is always taken, for a mesh that a nightly or a
+// release candidate turned on, and changes nothing where the policy has no setting
+// (nextRepoPolicyLocked). Tests turn it on, with MeshSigning set.
 func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
+	if on && d.opt.MeshSigning == "" {
+		return errSignedLater
+	}
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{signed: &on}})
 }
 
 // modesLevel is the TeamAdmin of the first release that switches encryption modes (v0.5.6).
 const modesLevel = 4
 
+// defaultSigning says this daemon turns "require signed messages" on by itself, in a mesh it makes
+// and for a policy that has no setting. No release does (#1471): until rc.1 a stable one did, which
+// would have cut off every teammate who updated after the owner. Only a test's MeshSigning says so
+// now, and #1473 is where a release does again.
 func (d *Daemon) defaultSigning() bool {
-	switch d.opt.MeshSigning {
-	case "on":
-		return true
-	case "off", "older":
-		return false
-	default:
-		return update.StableVersion(d.opt.BinaryVersion)
-	}
+	return d.opt.MeshSigning == "on"
 }
 
-// nextRepoPolicyLocked applies the change. A stable owner turns on signing for a policy that has
-// no setting yet. Turning it on records the logs' tips as this device last listed them.
+// nextRepoPolicyLocked applies the change. A policy with no signing setting keeps none, unless
+// defaultSigning. Turning it on records the logs' tips as this device last listed them.
 func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, error) {
 	if err := d.checkOwnerHistoryLocked(); err != nil {
 		return bus.RepoPolicy{}, err
@@ -97,7 +105,9 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	}
 	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
 		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
-	} else if change.signed != nil && !*change.signed {
+	} else if change.signed != nil && !*change.signed && (policy.RequireSigned != nil || d.opt.MeshSigning != "") {
+		// In a release, Off is written only over a setting: a policy that has none keeps none, as an
+		// explicit Off there would keep a later release from turning it on (#1471, #1473).
 		policy.RequireSigned, policy.SignedTips = change.signed, nil
 	}
 	return policy, nil

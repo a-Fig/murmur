@@ -176,10 +176,13 @@ type Options struct {
 	// ListCollaborators lists GitHub collaborators for automatic rotation. Tests can supply
 	// a stand-in for the authenticated GitHub CLI.
 	ListCollaborators func(context.Context, string) ([]string, error)
-	// BinaryVersion is the running binary's version. Only stable releases enable signing by default.
+	// BinaryVersion is the running binary's version. Nothing reads it in v0.5.7 (#1471): it is kept
+	// for the release that turns signing on by default again, in stable releases only (#1473).
 	BinaryVersion string
-	// MeshSigning overrides the signing default in tests: "on", "off", or "older" for an owner
-	// that writes no setting. An empty value uses BinaryVersion.
+	// MeshSigning is for tests of "require signed messages": "on" turns it on in a mesh this daemon
+	// makes and for a policy with no setting, "off" writes it off in such a mesh, and "older" writes
+	// no setting, as an owner from before it. With any of them the setting can be turned on by hand.
+	// Empty, as in every release, nothing turns it on (#1471).
 	MeshSigning string
 	// Version, if set, is this binary's version and what is known of a newer release, for the
 	// page (#240). The daemon adds whether an installed update is waiting. The page calls for
