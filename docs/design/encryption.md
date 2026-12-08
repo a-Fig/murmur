@@ -83,7 +83,12 @@ key replaced it.
     (`signsLook`). With signing required, otherwise eligible unsealed events wait for it.
   - *Telling a refused sender.* A device on a version from before this (`teamAdmin` below 5) whose
     message is refused is told, by a message from `<device>/murmur` to the session that sent it:
-    "Your message to X wasn't delivered: this repo needs Murmur vN or newer. Run `mur update`."
+    "Your message to X wasn't delivered: this repo needs Murmur vN or newer. To update, run
+    [the one-line install], then `mur stop` in this repo, and send it again." No version has a
+    `mur update` command, and the device told may have updates off, so the notice names the
+    installer. A v0.5.6 daemon restarts onto a binary an installer puts in place by itself
+    ([updating](updating.md)), but older ones keep running the old binary, and `mur stop`, which
+    every version has, lets the next send start the new one.
     vN is `daemon.SignedVersion`, which the release sets. Only a device whose presence is sealed
     with its pinned key, or whose log the policy recorded, is told. The online device on this
     version with a sealed presence whose ID sorts first among those that can read the message sends

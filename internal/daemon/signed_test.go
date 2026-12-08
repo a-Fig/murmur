@@ -442,7 +442,7 @@ func TestARefusedSenderIsTold(t *testing.T) {
 			holds(t, "one notice", 3*time.Second, func() bool { return len(notices()) == 1 })
 			n := notices()[0]
 			if dev, _ := bus.SplitAddr(n.From); dev != teller || n.To != old+"/oooooo" ||
-				!strings.Contains(n.Body, daemon.SignedVersion+" or newer") || !strings.Contains(n.Body, "`"+brand.Command+" update`") {
+				!strings.Contains(n.Body, daemon.SignedVersion+" or newer") || !strings.Contains(n.Body, brand.InstallSh) {
 				t.Fatalf("the notice, from %s, want %s: %+v", dev, teller, n)
 			}
 			in := &inbox{d: r, sess: "rrrrrr"}
