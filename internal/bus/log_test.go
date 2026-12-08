@@ -381,9 +381,9 @@ func testRecentPassesOverACommitOverTheLimit(t *testing.T, r *bus.Repo) {
 	}
 }
 
-// A commit read through a kept git is, to the byte, what `git log` gave for it: its message, its
-// time and its size, whatever shape the message has. So is one read after the kept git is closed,
-// which is how a Repo reads where git has no --batch-command.
+// A commit read through a kept git is, to the byte, what a git started for the read gives for it:
+// its message, its time and its size, whatever shape the message has. So is one read after the
+// kept git is closed, which is how a Repo reads where git has no --batch-command.
 func TestAKeptGitReadsWhatGitLogDid(t *testing.T) {
 	each := logRepo(t)
 	msgs := []string{
@@ -411,11 +411,12 @@ func TestAKeptGitReadsWhatGitLogDid(t *testing.T) {
 		t.Fatalf("writing a commit by hand: %v", err)
 	}
 	shas = append(shas, strings.TrimSpace(string(out)))
-	// Two that git log reads differently from what the object holds: a message in another
-	// encoding, which it converts, and one with a NUL in it, which it cuts there.
+	// One whose header names another encoding over UTF-8, as a clone with a legacy
+	// i18n.commitEncoding wrote before #1492, whose message git log would convert; and one with a
+	// NUL in it, which git log, which reads it, cuts there.
 	for _, raw := range []string{
 		"tree " + emptyTree(t, each) + "\nauthor a <a@example.invalid> 1700000000 +0000" +
-			"\ncommitter c <c@example.invalid> 1700000001 +0000\nencoding ISO-8859-1\n\ncaf\xe9\n\n{\"body\":\"\xe9t\xe9\"}\n",
+			"\ncommitter c <c@example.invalid> 1700000001 +0000\nencoding ISO-8859-1\n\ncafé\n\n{\"body\":\"été\"}\n",
 		"tree " + emptyTree(t, each) + "\nauthor a <a@example.invalid> 1700000000 +0000" +
 			"\ncommitter c <c@example.invalid> 1700000002 +0000\n\nbefore\x00after\n",
 		// And one with the byte readCommits parts git log's records with, where it cuts too.
@@ -455,7 +456,7 @@ func TestAKeptGitReadsWhatGitLogDid(t *testing.T) {
 				t.Fatalf("commit %d, %s: %v", i, name, err)
 			}
 			if got.SHA != want.SHA || got.Message != want.Message || !got.Time.Equal(want.Time) || got.Size != want.Size {
-				t.Errorf("commit %d, %s: read %q at %v, %d bytes; git log gave %q at %v, %d bytes",
+				t.Errorf("commit %d, %s: read %q at %v, %d bytes; a git for the read gave %q at %v, %d bytes",
 					i, name, got.Message, got.Time, got.Size, want.Message, want.Time, want.Size)
 			}
 		}
@@ -471,7 +472,7 @@ func TestAKeptGitReadsWhatGitLogDid(t *testing.T) {
 		}
 		for j, want := range p {
 			if got := paged[j]; got.Message != want.Message || !got.Time.Equal(want.Time) || got.Size != want.Size {
-				t.Errorf("commit %d of the log: read %q, git log gave %q", j, got.Message, want.Message)
+				t.Errorf("commit %d of the log: read %q, a git for the read gave %q", j, got.Message, want.Message)
 			}
 		}
 	}

@@ -133,6 +133,13 @@ func (r *Repo) EmptyTree(ctx context.Context) (string, error) {
 	return r.emptyTree, nil
 }
 
+// utf8Commits has commit-tree label a bus commit's message UTF-8, as it is. commit-tree writes the
+// message's bytes as given, but labels them with the clone's i18n.commitEncoding: with that set to
+// Latin-1, a commit said "encoding ISO-8859-1" over UTF-8, and a reader that converted the message
+// read other bytes than were sealed (#1492). Readers take the bytes as stored (parseCommit), so a
+// commit written so before this still reads as it was sealed.
+const utf8Commits = "i18n.commitEncoding=UTF-8"
+
 // NewCommit writes a commit with the empty tree and the given parent ("" for a root commit).
 // It writes an object and nothing else: no ref moves until a push succeeds.
 func (r *Repo) NewCommit(ctx context.Context, parent, message string) (string, error) {
@@ -142,7 +149,7 @@ func (r *Repo) NewCommit(ctx context.Context, parent, message string) (string, e
 	}
 	// Unsigned on purpose: a signing prompt on every message would make the bus unusable, and
 	// these commits never reach a branch.
-	args := []string{"-c", "user.name=" + r.Name, "-c", "user.email=" + r.Email,
+	args := []string{"-c", "user.name=" + r.Name, "-c", "user.email=" + r.Email, "-c", utf8Commits,
 		"commit-tree", "--no-gpg-sign", tree}
 	if parent != "" {
 		args = append(args, "-p", parent)
@@ -970,6 +977,13 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 	if err != nil {
 		return nil, err
 	}
+	if !kept && len(small) > 0 {
+		// Not git log, whose %B is converted from the encoding a commit names, whatever
+		// --encoding says, where a seal needs the bytes stored (#1492).
+		if objs, err = r.batch(ctx, small); err != nil {
+			return nil, err
+		}
+	}
 	for _, o := range objs {
 		if o.Type != "commit" {
 			return nil, fmt.Errorf("unreadable commit %s", o.Name)
@@ -980,9 +994,6 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 			continue
 		}
 		read[o.Name] = Commit{SHA: o.Name, Time: at, Message: message, Parent: parent, Merge: merge}
-	}
-	if !kept {
-		byLog = small
 	}
 	if len(byLog) > 0 {
 		out, err := r.Git.Run(ctx, strings.Join(byLog, "\n")+"\n", "log", "--stdin", "--no-walk=unsorted",
@@ -1016,19 +1027,41 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 	return commits, nil
 }
 
+// batch reads the objects named as git stores them, with one `git cat-file --batch`: what the kept
+// reader gives, for a Repo that has none.
+func (r *Repo) batch(ctx context.Context, names []string) ([]gitx.Object, error) {
+	out, err := r.Git.Run(ctx, strings.Join(names, "\n")+"\n", "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	objs := make([]gitx.Object, 0, len(names))
+	for out != "" {
+		head, rest, _ := strings.Cut(out, "\n")
+		f := strings.Fields(head) // "<sha> <type> <size>", or "<name> missing"
+		size := -1
+		if len(f) == 3 {
+			size, _ = strconv.Atoi(f[2])
+		}
+		if size < 0 || size >= len(rest) || rest[size] != '\n' {
+			return nil, fmt.Errorf("unreadable commit: %q", head)
+		}
+		objs = append(objs, gitx.Object{Name: f[0], ID: f[0], Type: f[1], Size: int64(size), Data: []byte(rest[:size])})
+		out = rest[size+1:]
+	}
+	return objs, nil
+}
+
 // parseCommit takes from a commit object, as git stores it, what `git log` prints as %ct and %B:
 // when it was committed by its writer's clock (the Unix epoch if it doesn't say), and its message,
 // which is everything after the first empty line.
 //
-// Two kinds of commit git log reads differently, and for them ok is false, so that the caller asks
-// git log: one that names an encoding, which log converts its message from (a record written by
-// hand in Latin-1 still decodes, to other text, if it isn't converted), and one with a NUL in it,
-// which log cuts the message at, as readCommits does at the byte it parts log's records with.
-// Murmur writes none of these.
+// The message is the bytes the commit holds, whatever encoding its header names: a seal signs
+// bytes, and git log, which converts them, broke it (#1492). Murmur writes UTF-8, but a clone with
+// a legacy i18n.commitEncoding labelled it otherwise before utf8Commits.
 //
-// git log is asked for UTF-8 (--encoding), which is what it gives unless the user's
-// i18n.logOutputEncoding says otherwise: with that set to Latin-1, a message read by log came
-// converted to it, and one read here didn't.
+// A commit with a NUL in it git log reads differently, cutting its message there, as readCommits
+// does at the byte it parts log's records with. For those ok is false, so that the caller asks git
+// log. Murmur writes none.
 func parseCommit(raw []byte) (at time.Time, parent string, merge bool, message string, ok bool) {
 	if bytes.IndexByte(raw, 0) >= 0 || bytes.Contains(raw, []byte(recordSep)) {
 		return time.Time{}, "", false, "", false
@@ -1036,9 +1069,6 @@ func parseCommit(raw []byte) (at time.Time, parent string, merge bool, message s
 	head, body, _ := strings.Cut(string(raw), "\n\n")
 	var secs int64
 	for _, line := range strings.Split(head, "\n") {
-		if strings.HasPrefix(line, "encoding ") {
-			return time.Time{}, "", false, "", false
-		}
 		if p, found := strings.CutPrefix(line, "parent "); found {
 			merge = parent != ""
 			if !merge {
