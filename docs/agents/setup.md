@@ -62,8 +62,8 @@ Go on only after a clear yes.
 
 ## 2. Install mur, if this machine doesn't have it
 
-Run `mur version`. If it prints 0.5.4 or later, skip to step 3. An older `init` doesn't make the
-refs that join needs, so install over it. Otherwise run the one-line install for this OS:
+Run `mur version`. If it prints 0.5.6 or later, skip to step 3. An older `init` doesn't set the
+repo up the way this page says, so install over it. Otherwise run the one-line install for this OS:
 
 - macOS or Linux:
 
@@ -74,8 +74,8 @@ refs that join needs, so install over it. Otherwise run the one-line install for
       irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 
 Your shell may not see the new PATH until it is restarted: use the full path the installer printed.
-Then run `mur version` again (by that full path). If it still prints a version older than 0.5.4,
-stop and tell your user: init from that version wouldn't make the refs join needs.
+Then run `mur version` again (by that full path). If it still prints a version older than 0.5.6,
+stop and tell your user: init from that version wouldn't set the repo up the way this page says.
 
 ## 3. Run init
 
@@ -91,8 +91,9 @@ Tell your user what it printed:
   someone with the right to merge into the default branch has to merge it, before teammates' agents
   see the section. Go on to step 4: joining works already.
 - "<remote> refused the push to <branch>" and then "Its branch murmur-init already has the section":
-  an earlier init made that branch, and it still waits to be merged. Tell your user so, and go on to
-  step 4.
+  an earlier init made that branch, and it still waits to be merged. Tell your user so, with the
+  pull-request link if it printed one; if no pull request is open for that branch, they open one.
+  Go on to step 4.
 - "Already set up on <remote>'s <branch>; nothing pushed", or "already has the section": the default
   branch has it. Go on to step 4.
 
@@ -109,8 +110,8 @@ If your user chose nothing in the files, run `mur init --refs-only` instead. It 
 made, or "Already set up" if they were there. Go on to step 4.
 
 `mur init --no-push` only edits the files here, for the user to commit themselves, and pushes
-nothing, so join refuses until a plain `mur init` or `mur init --refs-only` runs. Use it only if
-your user asks for that.
+nothing: join works only once a plain `mur init` or `mur init --refs-only` has made the refs. Use it
+only if your user asks for that.
 
 ## 4. Join
 
@@ -134,7 +135,9 @@ editing other files to get past an error, and never join on a teammate's behalf.
 - "this clone has no remote": the clone has no `origin` (or the remote that `git config
   murmur.remote` names). Murmur needs one; the user adds it.
 - The push failed for lack of permission: the user needs push access, or someone who has it runs
-  init.
+  init. A remote can allow some refs and not others, so run `git ls-remote <remote> 'refs/murmur/*'`
+  and tell your user which of `refs/murmur/team` and `refs/murmur/names` it lists; with both, the
+  repo can be joined.
 - "git doesn't know who you are": the commit is in the user's name, so they set `git config
   user.name` and `user.email`.
 - The push was refused and a murmur-init branch is already there without the section: someone else
