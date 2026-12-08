@@ -413,13 +413,13 @@ func TestAKeptGitReadsWhatGitLogDid(t *testing.T) {
 	shas = append(shas, strings.TrimSpace(string(out)))
 	// One whose header names another encoding over UTF-8, as a clone with a legacy
 	// i18n.commitEncoding wrote before #1492, whose message git log would convert; and one with a
-	// NUL in it, which git log, which reads it, cuts there.
+	// NUL in it, where git log would cut it.
 	for _, raw := range []string{
 		"tree " + emptyTree(t, each) + "\nauthor a <a@example.invalid> 1700000000 +0000" +
 			"\ncommitter c <c@example.invalid> 1700000001 +0000\nencoding ISO-8859-1\n\ncafé\n\n{\"body\":\"été\"}\n",
 		"tree " + emptyTree(t, each) + "\nauthor a <a@example.invalid> 1700000000 +0000" +
 			"\ncommitter c <c@example.invalid> 1700000002 +0000\n\nbefore\x00after\n",
-		// And one with the byte readCommits parts git log's records with, where it cuts too.
+		// And one with the byte readCommits once parted git log's records with.
 		"tree " + emptyTree(t, each) + "\nauthor a <a@example.invalid> 1700000000 +0000" +
 			"\ncommitter c <c@example.invalid> 1700000003 +0000\n\nbefore\x1eafter\n",
 	} {

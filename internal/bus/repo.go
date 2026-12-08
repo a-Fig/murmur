@@ -1,7 +1,6 @@
 package bus
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,8 +38,9 @@ type Commit struct {
 	Oversize bool
 	// Tip is, for a commit Recent read, the tip of the log it is in.
 	Tip string
-	// Parent is the commit's first parent, "" for a root: what an event's seal is bound to. Merge
-	// says it has more than one, which Murmur never writes.
+	// Parent is the commit's first parent, as git reads it, "" for a root: what an event's seal is
+	// bound to. Merge says it has more than one, which Murmur never writes. A commit git can't parse
+	// has neither, and no Message (parseCommit).
 	Parent string
 	Merge  bool
 }
@@ -688,13 +688,6 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return false, err
 }
 
-// recordSep and fieldSep cannot appear in what Murmur writes: subjects are collapsed to one line
-// and the JSON body escapes control characters.
-const (
-	recordSep = "\x1e"
-	fieldSep  = "\x00"
-)
-
 // MaxRecord and MaxSnapshot bound the commits a reader reads: from a device's log or presence, and
 // from the names registry. Git stores a commit compressed, so a fetch that is quick can still bring
 // a message of any size, and reading one whole, as git hands it over, can run a reader out of
@@ -964,6 +957,11 @@ func (r *Repo) sizes(ctx context.Context, shas []string) (map[string]int64, erro
 }
 
 // readCommits reads the commits named, in order, but for those over max, which come back marked.
+//
+// Each is read as git stores it, framed by its length: through the kept reader, or else one
+// `git cat-file --batch`. Not git log, whose %B converts a message from the encoding its commit
+// names, whatever --encoding says, and cuts it at a NUL, where a seal needs the bytes stored
+// (#1492).
 func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]int64, max int64) ([]Commit, error) {
 	var small []string
 	for _, sha := range shas {
@@ -971,45 +969,26 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 			small = append(small, sha)
 		}
 	}
-	read := map[string]Commit{}
-	var byLog []string // those git log is asked for
+	read := make(map[string]Commit, len(small))
+	add := func(name, typ, raw string) error {
+		if typ != "commit" {
+			return fmt.Errorf("unreadable commit %s", name)
+		}
+		read[name] = parseCommit(name, raw)
+		return nil
+	}
 	objs, kept, err := r.ask(ctx, small, true, max)
 	if err != nil {
 		return nil, err
 	}
-	if !kept && len(small) > 0 {
-		// Not git log, whose %B is converted from the encoding a commit names, whatever
-		// --encoding says, where a seal needs the bytes stored (#1492).
-		if objs, err = r.batch(ctx, small); err != nil {
-			return nil, err
-		}
-	}
 	for _, o := range objs {
-		if o.Type != "commit" {
-			return nil, fmt.Errorf("unreadable commit %s", o.Name)
-		}
-		at, parent, merge, message, ok := parseCommit(o.Data)
-		if !ok {
-			byLog = append(byLog, o.Name)
-			continue
-		}
-		read[o.Name] = Commit{SHA: o.Name, Time: at, Message: message, Parent: parent, Merge: merge}
-	}
-	if len(byLog) > 0 {
-		out, err := r.Git.Run(ctx, strings.Join(byLog, "\n")+"\n", "log", "--stdin", "--no-walk=unsorted",
-			"--no-show-signature", "--no-color", "--encoding=UTF-8", "--format=%H%x00%ct%x00%P%x00%B%x1e", "--")
-		if err != nil {
+		if err := add(o.Name, o.Type, string(o.Data)); err != nil {
 			return nil, err
 		}
-		for _, rec := range strings.Split(out, recordSep) {
-			rec = strings.TrimLeft(rec, "\r\n")
-			parts := strings.SplitN(rec, fieldSep, 4)
-			if len(parts) != 4 {
-				continue
-			}
-			secs, _ := strconv.ParseInt(parts[1], 10, 64)
-			parent, more, _ := strings.Cut(parts[2], " ")
-			read[parts[0]] = Commit{SHA: parts[0], Time: time.Unix(secs, 0), Message: parts[3], Parent: parent, Merge: more != ""}
+	}
+	if !kept && len(small) > 0 {
+		if err := r.batch(ctx, small, add); err != nil {
+			return nil, err
 		}
 	}
 	commits := make([]Commit, 0, len(shas))
@@ -1027,53 +1006,67 @@ func (r *Repo) readCommits(ctx context.Context, shas []string, sizes map[string]
 	return commits, nil
 }
 
-// batch reads the objects named as git stores them, with one `git cat-file --batch`: what the kept
-// reader gives, for a Repo that has none.
-func (r *Repo) batch(ctx context.Context, names []string) ([]gitx.Object, error) {
+// batch reads the objects named with one `git cat-file --batch`, what the kept reader gives for a
+// Repo that has none, and hands each to each: its name, its type and its bytes.
+func (r *Repo) batch(ctx context.Context, names []string, each func(name, typ, raw string) error) error {
 	out, err := r.Git.Run(ctx, strings.Join(names, "\n")+"\n", "cat-file", "--batch")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	objs := make([]gitx.Object, 0, len(names))
 	for out != "" {
-		head, rest, _ := strings.Cut(out, "\n")
-		f := strings.Fields(head) // "<sha> <type> <size>", or "<name> missing"
-		size := -1
-		if len(f) == 3 {
-			size, _ = strconv.Atoi(f[2])
+		head, rest, _ := strings.Cut(out, "\n") // "<name> <type> <size>", or "<name> missing"
+		name, info, _ := strings.Cut(head, " ")
+		typ, n, _ := strings.Cut(info, " ")
+		size, err := strconv.Atoi(n)
+		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' {
+			return fmt.Errorf("unreadable commit: %q", head)
 		}
-		if size < 0 || size >= len(rest) || rest[size] != '\n' {
-			return nil, fmt.Errorf("unreadable commit: %q", head)
+		if err := each(name, typ, rest[:size]); err != nil {
+			return err
 		}
-		objs = append(objs, gitx.Object{Name: f[0], ID: f[0], Type: f[1], Size: int64(size), Data: []byte(rest[:size])})
 		out = rest[size+1:]
 	}
-	return objs, nil
+	return nil
 }
 
-// parseCommit takes from a commit object, as git stores it, what `git log` prints as %ct and %B:
-// when it was committed by its writer's clock (the Unix epoch if it doesn't say), and its message,
-// which is everything after the first empty line.
+// parseCommit reads a commit object, as git stores it: when it was committed by its writer's clock
+// (the Unix epoch if it doesn't say), its parents, and its message, which is everything after the
+// first empty line.
 //
-// The message is the bytes the commit holds, whatever encoding its header names: a seal signs
-// bytes, and git log, which converts them, broke it (#1492). Murmur writes UTF-8, but a clone with
-// a legacy i18n.commitEncoding labelled it otherwise before utf8Commits.
+// The message is the bytes the commit holds, whatever encoding its header names and whatever bytes
+// it holds: a seal signs bytes (#1492). Murmur writes UTF-8, but a clone with a legacy
+// i18n.commitEncoding labelled it otherwise before utf8Commits.
 //
-// A commit with a NUL in it git log reads differently, cutting its message there, as readCommits
-// does at the byte it parts log's records with. For those ok is false, so that the caller asks git
-// log. Murmur writes none.
-func parseCommit(raw []byte) (at time.Time, parent string, merge bool, message string, ok bool) {
-	if bytes.IndexByte(raw, 0) >= 0 || bytes.Contains(raw, []byte(recordSep)) {
-		return time.Time{}, "", false, "", false
+// Its parents are git's: only the parent lines straight after the tree line. A parent line later in
+// the header is no parent to git, which walks the log as if it weren't there, so it mustn't be one
+// to a seal either. A commit git can't parse, with no tree line first or a parent that isn't an
+// object name, comes back with only its SHA: no message, so its reader skips it, as it would any
+// record it can't decode.
+func parseCommit(sha, raw string) Commit {
+	head, body, _ := strings.Cut(raw, "\n\n")
+	line, rest, _ := strings.Cut(head, "\n")
+	tree, ok := strings.CutPrefix(line, "tree ")
+	if !ok || !gitx.IsObjectName(tree) {
+		return Commit{SHA: sha}
 	}
-	head, body, _ := strings.Cut(string(raw), "\n\n")
+	c := Commit{SHA: sha, Message: body}
 	var secs int64
-	for _, line := range strings.Split(head, "\n") {
-		if p, found := strings.CutPrefix(line, "parent "); found {
-			merge = parent != ""
-			if !merge {
-				parent = p // the first parent line is the first parent
+	parents := true // still in the lines straight after the tree's
+	for rest != "" {
+		line, rest, _ = strings.Cut(rest, "\n")
+		if parents {
+			if p, found := strings.CutPrefix(line, "parent "); found {
+				if len(p) != len(tree) || !gitx.IsObjectName(p) {
+					return Commit{SHA: sha}
+				}
+				if c.Parent == "" {
+					c.Parent = p
+				} else {
+					c.Merge = true
+				}
+				continue
 			}
+			parents = false
 		}
 		if who, found := strings.CutPrefix(line, "committer "); found && secs == 0 {
 			// "Name <email> 1794789106 -0800", and a name can hold anything but '<', '>' and a newline.
@@ -1082,7 +1075,8 @@ func parseCommit(raw []byte) (at time.Time, parent string, merge bool, message s
 			}
 		}
 	}
-	return time.Unix(secs, 0), parent, merge, body, true
+	c.Time = time.Unix(secs, 0)
+	return c
 }
 
 // Roots returns the commits with no parent in sha's history that aren't in not's ("" for none).
