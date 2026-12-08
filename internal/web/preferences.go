@@ -87,6 +87,7 @@ func (s *Server) currentPreferences() Preferences {
 	if s.themePath != "" {
 		shared, _ := ReadTheme(s.themePath)
 		p.Theme = cmp.Or(shared, p.Theme)
+		p.HideStar = cmp.Or(readHideStar(s.themePath), p.HideStar)
 	}
 	return p
 }
@@ -126,6 +127,17 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var hideStar *bool
+	if s.themePath != "" {
+		if p.HideStar != nil && !importing {
+			if err := saveHideStar(s.themePath, *p.HideStar); err != nil {
+				writeError(w, http.StatusInternalServerError, "couldn't save page preferences")
+				return
+			}
+		}
+		hideStar = readHideStar(s.themePath)
+		p.HideStar = nil // the shared file holds it, not the clone's preferences
+	}
 	was := s.preferences
 	next := Preferences{cmp.Or(p.Theme, was.Theme), cmp.Or(p.OnlyMine, was.OnlyMine), cmp.Or(p.TagsFolded, was.TagsFolded), cmp.Or(p.HideStar, was.HideStar)}
 	if importing {
@@ -146,5 +158,6 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	s.preferences = next
 	next.Theme = cmp.Or(shared, next.Theme)
+	next.HideStar = cmp.Or(hideStar, next.HideStar)
 	writeJSON(w, next)
 }

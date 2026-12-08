@@ -6,7 +6,7 @@ import { ui, me, myName, accountOffers, primaryOffer, offeredNick, repoLabel } f
 import { THEMES, theme, setTheme, starHidden, setStarHidden } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { saveSettings, loadSettings, deny, poll } from "./sync.js";
-import { announce, render, begGhost } from "./render.js";
+import { announce, render, plainGhost } from "./render.js";
 import { versionSection } from "./sidebar.js";
 import { deviceLabel, host } from "./sessions.js";
 import { REPO_FILES_OFF } from "./files.js";
@@ -507,20 +507,20 @@ function themeSection() {
         "Star us on GitHub",
         "The button at the top right that asks for a star.",
         onOffControl("star", !starHidden, (on) => {
-          if (!on) ghostLeaves(root.querySelector('[data-key="star-off"]'));
+          if (!on && !starHidden) ghostLeaves(root.querySelector('[data-key="star-off"]'));
           setStarHidden(!on);
-        }, ["Hide the button", "Show the button"], { label: "Star us on GitHub" }),
+        }, ["Hide the button", "Show the button"], { label: "Star us on GitHub", again: true }),
       ),
     ),
   );
 }
 
-// An easter egg for hiding the Star button: the pleading ghost from its tip rises out of the Off
-// button and drifts away. Someone who asked for reduced motion never gets it.
+// An easter egg for hiding the Star button: a ghost, the one from its tip without the pleading,
+// rises out of the Off button and drifts away. Someone who asked for reduced motion never gets it.
 function ghostLeaves(from) {
   if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const r = from.getBoundingClientRect();
-  const ghost = h("div", { class: "ghost-leaves", "aria-hidden": "true" }, begGhost());
+  const ghost = h("div", { class: "ghost-leaves", "aria-hidden": "true" }, plainGhost());
   ghost.style.left = r.left + r.width / 2 + "px";
   ghost.style.top = r.top + "px";
   ghost.addEventListener("animationend", () => ghost.remove());

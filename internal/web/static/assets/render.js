@@ -20,7 +20,7 @@ import { loadUpdates } from "./updates.js";
 import { refreshTip } from "./tips.js";
 import { refreshPeek } from "./themepeek.js";
 
-export { announce, render, go, goSettings, setView, starRow, begGhost };
+export { announce, render, go, goSettings, setView, starRow, plainGhost };
 
 let content; // the scrolling pane, kept across renders so its scroll position is too
 
@@ -348,14 +348,17 @@ function svg(tag, attrs) {
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
 }
+function ghostBody() {
+  return svg("path", {
+    fill: "currentColor",
+    transform: "translate(2.5 1) scale(0.5) translate(-13 -9)",
+    d: "M13 46V28C13 17.5 21.5 9 32 9C42.5 9 51 17.5 51 28V46C50.2 53.2 39.1 53.2 38.33 46C37.5 53.2 26.5 53.2 25.67 46C24.9 53.2 13.8 53.2 13 46Z",
+  });
+}
 function begGhost() {
   const g = svg("svg", { class: "beg-ghost", viewBox: "0 0 24 24", "aria-hidden": "true" });
   g.append(
-    svg("path", {
-      fill: "currentColor",
-      transform: "translate(2.5 1) scale(0.5) translate(-13 -9)",
-      d: "M13 46V28C13 17.5 21.5 9 32 9C42.5 9 51 17.5 51 28V46C50.2 53.2 39.1 53.2 38.33 46C37.5 53.2 26.5 53.2 25.67 46C24.9 53.2 13.8 53.2 13 46Z",
-    }),
+    ghostBody(),
     ...[8.4, 15.6].flatMap((x) => [
       svg("circle", { class: "beg-hi", cx: x, cy: 11.6, r: 3.6 }),
       svg("circle", { fill: "currentColor", cx: x, cy: 12.2, r: 2.85 }),
@@ -365,6 +368,14 @@ function begGhost() {
     svg("path", { class: "beg-line", "stroke-width": 1.2, d: "M5.2 7.2 9 5.8M18.8 7.2 15 5.8" }),
     svg("path", { class: "beg-line", "stroke-width": 1.1, d: "M10.9 17.6Q12 16.9 13.1 17.6" }),
   );
+  return g;
+}
+
+// The same ghost with plain oval eyes and nothing pleading, for Settings' easter egg when the Star
+// button is hidden (settings.js ghostLeaves).
+function plainGhost() {
+  const g = svg("svg", { class: "beg-ghost", viewBox: "0 0 24 24", "aria-hidden": "true" });
+  g.append(ghostBody(), ...[9.2, 14.8].map((cx) => svg("ellipse", { class: "beg-hi", cx, cy: 11.5, rx: 1.3, ry: 1.8 })));
   return g;
 }
 

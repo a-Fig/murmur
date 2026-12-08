@@ -95,3 +95,42 @@ func retryThemeFile(op func() error) error {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// The Star button's choice is shown with the theme under every repo's Settings, so like the theme
+// it is one file for every clone on the device, beside the theme's. "1" hides it, "0" shows it.
+func hideStarPath(themePath string) string {
+	return filepath.Join(filepath.Dir(themePath), "hide-star")
+}
+
+func readHideStar(themePath string) *bool {
+	b, err := readThemeFile(hideStarPath(themePath))
+	if err != nil || (b != "1" && b != "0") {
+		return nil
+	}
+	hide := b == "1"
+	return &hide
+}
+
+func saveHideStar(themePath string, hide bool) error {
+	path := hideStarPath(themePath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".hide-star-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	value := "0\n"
+	if hide {
+		value = "1\n"
+	}
+	_, err = f.WriteString(value)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = retryThemeFile(func() error { return os.Rename(f.Name(), path) })
+	}
+	return err
+}

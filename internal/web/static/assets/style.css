@@ -5515,7 +5515,7 @@ a.g-pr:hover {
   }
 }
 
-/* Hiding the Star button (settings.js ghostLeaves): its pleading ghost rises from the Off button,
+/* Hiding the Star button (settings.js ghostLeaves): a ghost rises from the Off button,
  * sways, and fades out. Clicks pass through it. */
 .ghost-leaves {
   position: fixed;
