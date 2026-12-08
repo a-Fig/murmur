@@ -165,3 +165,56 @@ func TestRemovedMurmurThemeMigratesToDim(t *testing.T) {
 		t.Fatalf("POST murmur migration = %+v; want dim", p)
 	}
 }
+
+// Hiding the Star button is saved like the filters, and a change to another choice keeps it.
+func TestHideStarPreference(t *testing.T) {
+	var saved Preferences
+	var server Server
+	if err := server.WithPreferences(Preferences{}, "", func(p Preferences) error {
+		saved = p
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"hideStar":true}`, `{"onlyMine":true}`} {
+		w := httptest.NewRecorder()
+		server.updatePreferences(w, httptest.NewRequest(http.MethodPatch, "/api/preferences", strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", body, w.Code)
+		}
+	}
+	if saved.HideStar == nil || !*saved.HideStar {
+		t.Fatalf("hideStar should stay saved: %+v", saved)
+	}
+}
+
+// Settings shows the Star button's choice under every repo, so hiding it in one clone hides it in
+// the others on the device too.
+func TestHideStarSharedAcrossClones(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app", "theme")
+	start := func() *harness {
+		server := NewWithPRs(newFake(), testToken, noPRs)
+		if err := server.WithPreferences(Preferences{}, path, func(Preferences) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		httpServer := httptest.NewServer(server)
+		t.Cleanup(httpServer.Close)
+		return &harness{t: t, srv: httpServer}
+	}
+	a, b := start(), start()
+	const endpoint = "/api/preferences"
+	decode[Preferences](t, a.do(http.MethodPost, endpoint, "", testToken, `{"hideStar":false}`))
+	if p := decode[Preferences](t, b.do(http.MethodPost, endpoint, "", testToken, `{"hideStar":true}`)); p.HideStar == nil || *p.HideStar {
+		t.Fatalf("an import should fill the shared choice only when it is unset: %+v", p)
+	}
+	if p := decode[Preferences](t, a.do(http.MethodPatch, endpoint, "", testToken, `{"hideStar":true}`)); p.HideStar == nil || !*p.HideStar {
+		t.Fatalf("the answer should carry the saved choice: %+v", p)
+	}
+	if p := decode[Preferences](t, b.do(http.MethodGet, endpoint, "", testToken, "")); p.HideStar == nil || !*p.HideStar {
+		t.Fatalf("the other clone should see the button hidden: %+v", p)
+	}
+	decode[Preferences](t, b.do(http.MethodPatch, endpoint, "", testToken, `{"hideStar":false}`))
+	if p := decode[Preferences](t, a.do(http.MethodGet, endpoint, "", testToken, "")); p.HideStar == nil || *p.HideStar {
+		t.Fatalf("showing it again from the other clone should reach the first: %+v", p)
+	}
+}

@@ -17,6 +17,7 @@ type Preferences struct {
 	Theme      string `json:"theme,omitempty"`
 	OnlyMine   *bool  `json:"onlyMine,omitempty"`
 	TagsFolded *bool  `json:"tagsFolded,omitempty"`
+	HideStar   *bool  `json:"hideStar,omitempty"`
 }
 
 func (p Preferences) theme() string { return cmp.Or(p.Theme, "dim") }
@@ -86,6 +87,7 @@ func (s *Server) currentPreferences() Preferences {
 	if s.themePath != "" {
 		shared, _ := ReadTheme(s.themePath)
 		p.Theme = cmp.Or(shared, p.Theme)
+		p.HideStar = cmp.Or(readHideStar(s.themePath), p.HideStar)
 	}
 	return p
 }
@@ -125,10 +127,22 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var hideStar *bool
+	if s.themePath != "" {
+		// An import fills the shared choice only when no clone has made one, like the theme.
+		if p.HideStar != nil && (!importing || readHideStar(s.themePath) == nil) {
+			if err := saveHideStar(s.themePath, *p.HideStar); err != nil {
+				writeError(w, http.StatusInternalServerError, "couldn't save page preferences")
+				return
+			}
+		}
+		hideStar = readHideStar(s.themePath)
+		p.HideStar = nil // the shared file holds it, not the clone's preferences
+	}
 	was := s.preferences
-	next := Preferences{cmp.Or(p.Theme, was.Theme), cmp.Or(p.OnlyMine, was.OnlyMine), cmp.Or(p.TagsFolded, was.TagsFolded)}
+	next := Preferences{cmp.Or(p.Theme, was.Theme), cmp.Or(p.OnlyMine, was.OnlyMine), cmp.Or(p.TagsFolded, was.TagsFolded), cmp.Or(p.HideStar, was.HideStar)}
 	if importing {
-		next = Preferences{cmp.Or(was.Theme, p.Theme), cmp.Or(was.OnlyMine, p.OnlyMine), cmp.Or(was.TagsFolded, p.TagsFolded)}
+		next = Preferences{cmp.Or(was.Theme, p.Theme), cmp.Or(was.OnlyMine, p.OnlyMine), cmp.Or(was.TagsFolded, p.TagsFolded), cmp.Or(was.HideStar, p.HideStar)}
 	}
 	if s.themePath != "" {
 		// Keep an old clone theme on disk until the shared file can take it.
@@ -145,5 +159,6 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	s.preferences = next
 	next.Theme = cmp.Or(shared, next.Theme)
+	next.HideStar = cmp.Or(hideStar, next.HideStar)
 	writeJSON(w, next)
 }

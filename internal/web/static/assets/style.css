@@ -5515,6 +5515,101 @@ a.g-pr:hover {
   }
 }
 
+/* Hiding the Star button (settings.js starFalls): a sad star drops from under the Off button,
+ * sways as it falls, greys, and crumbles into specks that trail behind it. Clicks pass through. */
+.star-falls {
+  position: fixed;
+  z-index: 200;
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: none;
+  translate: -50% 0;
+  animation: star-fall 3s cubic-bezier(0.4, 0, 0.75, 0.6) forwards;
+}
+@keyframes star-fall {
+  to {
+    transform: translateY(8rem);
+  }
+}
+.star-sway {
+  width: 100%;
+  height: 100%;
+  animation: star-sway 3s ease-in-out forwards;
+}
+@keyframes star-sway {
+  25% {
+    transform: translateX(-0.3rem);
+  }
+  55% {
+    transform: translateX(0.35rem);
+  }
+  85% {
+    transform: translateX(-0.2rem);
+  }
+}
+.sad-star {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: #fbbf24;
+  transform-origin: 50% 55%;
+  animation: star-crumbles 3s ease-in forwards;
+}
+.sad-star-eye {
+  fill: #6b4a0a;
+}
+.sad-star-face {
+  fill: none;
+  stroke: #6b4a0a;
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+@keyframes star-crumbles {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+    filter: drop-shadow(0 0 5px #fbbf24aa);
+  }
+  10% {
+    opacity: 1;
+    transform: rotate(-6deg);
+  }
+  45% {
+    color: #b59a52;
+    transform: rotate(-24deg) scale(0.9);
+    filter: none;
+  }
+  100% {
+    opacity: 0;
+    color: var(--muted-foreground);
+    transform: rotate(-55deg) scale(0.3);
+    filter: none;
+  }
+}
+.star-speck {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px;
+  border-radius: 999px;
+  background: #d9b14a;
+  opacity: 0;
+  animation: star-speck 1.4s ease-out forwards;
+}
+/* Each speck lags behind the falling star, so they read as a trail breaking off it. */
+@keyframes star-speck {
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), -1.75rem);
+    background: var(--muted-foreground);
+  }
+}
+
 /* Motion only for those who want it. */
 @media (prefers-reduced-motion: reduce) {
   *,
