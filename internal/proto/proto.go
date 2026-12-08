@@ -113,10 +113,16 @@ const (
 //	29: OpTransferOwner carries the next owner's device ID.
 //	30: OpRepoMode and per-repo encryption modes (#1264).
 //	31: OpRepoMode's RequireSigned (#1430). A daemon of 30 or less would ignore it and say the mode.
-const Protocol = 31
+//	32: OpRepoMode's RequireSigned as v0.5.7 has it (#1471): on is refused, and off writes nothing
+//	    over a policy with no setting. A daemon of 31 (a nightly, or v0.5.7-rc.1) would turn it on,
+//	    or write an Off that outlasts the release.
+const Protocol = 32
 
-// SignedPolicyProtocol is the first protocol that accepts RequireSigned in OpRepoMode.
-const SignedPolicyProtocol = 31
+// SignedPolicyProtocol is the first protocol whose daemon is asked to change RequireSigned with
+// OpRepoMode. One of 30 or less would ignore it and say the mode; one of 31, a nightly or
+// v0.5.7-rc.1 still running after its binary was replaced, would turn the setting on, or write Off
+// where there was no setting, which no release may (#1471).
+const SignedPolicyProtocol = 32
 
 // MaxPrompt is how much of a prompt a hook sends as Request.Prompt: a turn Murmur hands over
 // begins with its sender and subject, well within it.

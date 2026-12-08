@@ -748,17 +748,28 @@ func TestAReleaseKeepsRequireSignedAndCanTurnItOff(t *testing.T) {
 		t.Run("off from "+from, func(t *testing.T) {
 			t.Parallel()
 			remote := newRemote(t)
-			a := signedDevice(t, remote, "on")
+			a := signedDevice(t, remote, "older")
 			a.session("aaaaaa", "")
 			r := signedDevice(t, remote, "release")
 			rAddr, _ := r.session("rrrrrr", "")
 			eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
+			in := &inbox{d: r, sess: "rrrrrr"}
+			// The setting goes on with logs to record, so that there are tips to keep.
+			send(t, a, "aaaaaa", rAddr, "before")
+			eventually(t, "r reads what a sent before", func() bool { return in.has("before") })
+			a.stop()
+			a.signing = "on"
+			a.start()
+			a.session("aaaaaa", "")
 			eventually(t, "r reads the setting, on", func() bool { return r.page().state().RequireSigned })
 			a.stop() // the owner takes the release
 			a.signing = "release"
 			a.start()
 			a.session("aaaaaa", "")
 			was := policies(t, remote)
+			if tips := was[len(was)-1].SignedTips; tips[a.self()] == "" {
+				t.Fatalf("the policy that turned it on recorded %+v, want the owner's log", tips)
+			}
 			p := a.page()
 			if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"allowFiles":false}`); code != http.StatusNoContent {
 				t.Fatalf("turning files off: %d %s", code, body)
@@ -768,7 +779,6 @@ func TestAReleaseKeepsRequireSignedAndCanTurnItOff(t *testing.T) {
 			if last, before := ps[len(ps)-1], was[len(was)-1]; len(ps) != len(was)+1 || !last.Signed() || last.AllowFiles || !maps.Equal(last.SignedTips, before.SignedTips) {
 				t.Fatalf("the policy signed again: %+v, after %+v; want the setting and its tips kept", last, before)
 			}
-			in := &inbox{d: r, sess: "rrrrrr"}
 			fake := onLog(t, remote, a.self(), unsealedFrom(t, a.self(), "aaaaaa", rAddr, "fake"))
 			send(t, a, "aaaaaa", rAddr, "real")
 			eventually(t, "r reads the real one and refuses the fake", func() bool { return in.has("real") && refusedOn(r, fake) })

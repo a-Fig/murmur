@@ -919,7 +919,13 @@ func (f *fixtures) SetRepoPolicy(_ context.Context, change web.RepoPolicyChange)
 	case change.AllowFiles != nil:
 		f.policy.AllowFiles = *change.AllowFiles
 	case change.RequireSigned != nil:
-		f.policy.RequireSigned = change.RequireSigned
+		// As the daemon's setRepoSigned (#1471): on is refused, and off writes nothing over no setting.
+		if *change.RequireSigned {
+			return fmt.Errorf("Require signed messages can't be turned on in this version of Murmur. A later release brings it, once every device signs what it sends.")
+		}
+		if f.policy.RequireSigned != nil {
+			f.policy.RequireSigned = change.RequireSigned
+		}
 	case change.AutoRotate != nil:
 		f.policy.AutoRotate = *change.AutoRotate
 	}
