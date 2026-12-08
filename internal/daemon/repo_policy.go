@@ -58,7 +58,8 @@ var errSignedLater = errors.New("Require signed messages can't be turned on in t
 // turns it on (#1471): a device on v0.5.6 or older can't sign, so its messages would stop arriving
 // the moment the owner did. v0.5.7 only signs, and a later release brings the switch back, when
 // every updated device already signs (#1473). Off is always taken, for a mesh that a nightly or a
-// release candidate turned on. Tests turn it on, with MeshSigning set.
+// release candidate turned on, and changes nothing where the policy has no setting
+// (nextRepoPolicyLocked). Tests turn it on, with MeshSigning set.
 func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
 	if on && d.opt.MeshSigning == "" {
 		return errSignedLater
@@ -104,7 +105,9 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	}
 	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
 		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
-	} else if change.signed != nil && !*change.signed {
+	} else if change.signed != nil && !*change.signed && (policy.RequireSigned != nil || d.opt.MeshSigning != "") {
+		// In a release, Off is written only over a setting: a policy that has none keeps none, as an
+		// explicit Off there would keep a later release from turning it on (#1471, #1473).
 		policy.RequireSigned, policy.SignedTips = change.signed, nil
 	}
 	return policy, nil

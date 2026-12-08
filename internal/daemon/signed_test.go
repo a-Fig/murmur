@@ -667,7 +667,8 @@ func signedOnRefused(t *testing.T, a *device) {
 // A release's daemon turns "require signed messages" on nowhere (#1471): not in a mesh it makes, and
 // not as the owner of a mesh from before the setting once it has updated, where it changes another
 // setting and still writes none for this one. So a teammate on v0.5.6, which signs nothing, goes on
-// being heard, and isn't marked older. Asked to turn it on, from mur owner or the page, it refuses.
+// being heard, and isn't marked older. Asked to turn it on, from mur owner or the page, it refuses,
+// and asked to turn it off it writes nothing, leaving the policy with no setting.
 func TestAReleaseTurnsSigningOnNowhere(t *testing.T) {
 	t.Parallel()
 	for _, made := range []string{"release", "older"} {
@@ -711,6 +712,14 @@ func TestAReleaseTurnsSigningOnNowhere(t *testing.T) {
 			}
 
 			signedOnRefused(t, a)
+			// Off, where there is no setting, writes none: an explicit Off would outlast this release.
+			off := false
+			if resp := a.do(proto.Request{Op: proto.OpRepoMode, RequireSigned: &off}); resp.Error != "" || !strings.Contains(resp.Note, "Require signed messages: off.") {
+				t.Fatalf("mur owner signed off: %+v", resp)
+			}
+			if code, body := p.call("PATCH", "/api/repo-policy", p.token, `{"requireSigned":false}`); code != http.StatusNoContent {
+				t.Fatalf("the page turning it off: %d %s", code, body)
+			}
 			send(t, a, "aaaaaa", rAddr, "after")
 			eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
 			if a.page().state().RequireSigned || r.page().state().RequireSigned {

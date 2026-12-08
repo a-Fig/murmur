@@ -72,7 +72,8 @@ key replaced it.
     is refused. Until then a policy is left with no setting, never an explicit Off: an explicit
     setting survives updates, so an Off would keep a later release from turning it on. A mesh that
     a nightly or a release candidate turned on keeps it, enforced as below; its owner turns it off
-    with `mur owner signed off` or on the page, whose row shows only while it is on. The daemon
+    with `mur owner signed off` or on the page, whose row shows only while it is on. Off in a
+    mesh with no setting writes nothing. The daemon
     still reads, keeps and enforces the setting, so a v0.5.7 owner that signs a policy again
     doesn't drop it.
   - *What readers take.* Turning it on records the freshest 1,000 known log tips plus the owner's tip if needed (`signedTips`).
