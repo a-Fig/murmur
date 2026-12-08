@@ -37,6 +37,10 @@ func signedDevice(t *testing.T, remote, signing string) *device {
 
 // commitOn writes msg on ref on the remote as a commit with parents (none: on the ref's tip), and
 // returns it. The ref's device may write at the same moment, so a push that loses is made again.
+// On the tip, the push is leased to the tip it was built on: a daemon writes in the background, as
+// the session.started a session's start queues, and a plain --force that landed after such a write
+// threw it away. Readers that had read it then took the log for rewritten and skipped the rest, the
+// commit written here among it (#1482). With parents, the caller means to replace what is there.
 func commitOn(t *testing.T, remote, ref, msg string, parents ...string) string {
 	t.Helper()
 	work, tree := junkTree(t)
@@ -44,8 +48,9 @@ func commitOn(t *testing.T, remote, ref, msg string, parents ...string) string {
 	for try := 0; ; try++ {
 		args := []string{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-F", "-"}
 		ps := parents
+		tip := ""
 		if len(ps) == 0 {
-			if tip := gitOK(remote, "rev-parse", "--verify", "-q", ref); tip != "" {
+			if tip = gitOK(remote, "rev-parse", "--verify", "-q", ref); tip != "" {
 				git(t, work, "fetch", "-q", remote, ref)
 				ps = []string{tip}
 			}
@@ -54,7 +59,11 @@ func commitOn(t *testing.T, remote, ref, msg string, parents ...string) string {
 			args = append(args, "-p", p)
 		}
 		sha := strings.TrimSpace(gitIn(t, work, msg, args...))
-		push := exec.Command("git", "push", "-q", "--force", remote, sha+":"+ref)
+		force := "--force"
+		if len(parents) == 0 {
+			force = "--force-with-lease=" + ref + ":" + tip
+		}
+		push := exec.Command("git", "push", "-q", force, remote, sha+":"+ref)
 		push.Dir = work
 		out, err := push.CombinedOutput()
 		if err == nil {
