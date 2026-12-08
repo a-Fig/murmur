@@ -262,8 +262,8 @@ func (d *Daemon) signNoticeLocked(c bus.Commit, dev string) {
 	}
 	notice := bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: bus.Addr(d.device, signNoticeFrom),
 		To: e.From, At: now.UTC(), Subject: "Your message to " + to + " wasn't delivered",
-		Body: fmt.Sprintf("Your message %q to %s wasn't delivered: this repo needs %s %s or newer. To update, run `curl -fsSL %s | sh`, or on Windows `irm %s | iex`. %s restarts onto it within seconds once no `%s ui` page is open; then send it again.",
-			e.Subject, to, brand.Product, SignedVersion, brand.InstallSh, brand.InstallPs1, brand.Product, brand.Command)}
+		Body: fmt.Sprintf("Your message %q to %s wasn't delivered: this repo needs %s %s or newer. To update, run `curl -fsSL %s | sh`, or on Windows `irm %s | iex`, then `%s stop` in this repo, and send it again.",
+			e.Subject, to, brand.Product, SignedVersion, brand.InstallSh, brand.InstallPs1, brand.Command)}
 	d.log.Printf("telling %s that its message %s wasn't delivered, as the repo requires signed messages", e.From, e.ID)
 	go func() {
 		if err := d.appendEvent(d.bgCtx, notice); err != nil {
