@@ -49,6 +49,7 @@ func main() {
 	taken := flag.Bool("taken", false, "start with an account named maya, a name the registry gives to the person on maya-mbp (#268)")
 	offer := flag.String("offer", "", "semicolon-separated cross-repo account offers as name[:nick]@repo (for #1277 screenshots/testing)")
 	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off. With -repos, each repo has a policy of its own")
+	signed := flag.Bool("signed", false, "with -owner or -member: the repo already requires signed messages, as one a nightly turned on, so Repo settings shows that row. No release turns it on (#1471)")
 	member := flag.Bool("member", false, "maya's device owns the mesh, so Repo settings shows that policy and can't change it")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
@@ -97,8 +98,10 @@ func main() {
 		log.Fatalf("-owner and -member are different people's views: give one")
 	}
 	if *owner || *member {
-		on := true
-		src.policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, RequireSigned: &on}
+		src.policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
+		if *signed {
+			src.policy.RequireSigned = signed
+		}
 		src.meshOwner = src.self
 		if *member {
 			src.meshOwner = "maya-mbp-91c0"
