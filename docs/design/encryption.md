@@ -62,11 +62,19 @@ key replaced it.
   its log with its signing key, bound to the log and to the commit it is written on, whatever the
   policy says. What the seal signs opens with another context than a record's, so an event's seal
   never passes for a presence's. Versions from before this write no seal and ignore one.
-  - *The setting.* Change "Require signed messages" in the page's repo settings or with
-    `mur owner signed on|off`. A plain stable release enables it in a new mesh and upgrades an
-    owner's policy that has no setting yet. Nightlies, release candidates and development builds
-    leave it off by default. An explicit setting survives updates to newer daemons, including an
-    explicit Off.
+  - *The setting.* "Require signed messages" is the owner's, in the signed policy. Nothing turns
+    it on in v0.5.7 (#1471, Tyler, 2026-12-08): no daemon does by itself, in a new mesh or an
+    existing one, `mur owner signed on` is refused, and the page shows no row for it. A device on
+    v0.5.6 or older can't sign, and daemons update up to an hour apart, so an owner that turned it
+    on as it updated (as v0.5.7-rc.1 did, in a stable build) would have refused each teammate's
+    messages until that teammate updated. v0.5.7 has every device sign, and the stable release
+    after it brings the switch back and turns it on (#1473), when only a device stuck below v0.5.7
+    is refused. Until then a policy is left with no setting, never an explicit Off: an explicit
+    setting survives updates, so an Off would keep a later release from turning it on. A mesh that
+    a nightly or a release candidate turned on keeps it, enforced as below; its owner turns it off
+    with `mur owner signed off` or on the page, whose row shows only while it is on. The daemon
+    still reads, keeps and enforces the setting, so a v0.5.7 owner that signs a policy again
+    doesn't drop it.
   - *What readers take.* Turning it on records the freshest 1,000 known log tips plus the owner's tip if needed (`signedTips`).
     An event must verify against the sender's pinned signing key, or be unsealed and at or before
     its device's recorded tip on the first-parent chain. Murmur also rejects merges while signing

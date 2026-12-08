@@ -25,9 +25,10 @@ import (
 // refused, as Murmur never writes one. A seal that doesn't hold, or one with another key, is refused
 // whatever the policy says.
 //
-// A stable owner turns the setting on by itself once, if the policy has no setting yet
-// (nextRepoPolicyLocked). A refused message from a device on an older
-// version gets its sender one notice saying which version it needs (signNoticeLocked).
+// Nothing turns the setting on in v0.5.7 (#1471, setRepoSigned): this release has every device
+// sign, and a later one requires it (#1473). A mesh that already has it on keeps it. A refused
+// message from a device on an older version gets its sender one notice saying which version it
+// needs (signNoticeLocked).
 
 // SignedVersion is the first release with "require signed messages": what a refused sender is
 // told to update to. The release sets it.
