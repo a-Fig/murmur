@@ -6,7 +6,7 @@ import { ui, me, myName, accountOffers, primaryOffer, offeredNick, repoLabel } f
 import { THEMES, theme, setTheme, starHidden, setStarHidden } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { saveSettings, loadSettings, deny, poll } from "./sync.js";
-import { announce, render, plainGhost } from "./render.js";
+import { announce, render } from "./render.js";
 import { versionSection } from "./sidebar.js";
 import { deviceLabel, host } from "./sessions.js";
 import { REPO_FILES_OFF } from "./files.js";
@@ -507,7 +507,7 @@ function themeSection() {
         "Star us on GitHub",
         "The button at the top right that asks for a star.",
         onOffControl("star", !starHidden, (on) => {
-          if (!on && !starHidden) ghostLeaves(root.querySelector('[data-key="star-off"]'));
+          if (!on && !starHidden) starFalls(root.querySelector('[data-key="star-off"]'));
           setStarHidden(!on);
         }, ["Hide the button", "Show the button"], { label: "Star us on GitHub", again: true }),
       ),
@@ -515,16 +515,37 @@ function themeSection() {
   );
 }
 
-// An easter egg for hiding the Star button: a ghost, the one from its tip without the pleading,
-// rises out of the Off button and drifts away. Someone who asked for reduced motion never gets it.
-function ghostLeaves(from) {
+// An easter egg for hiding the Star button (Tyler, 2026-12-08: "like a dream dying"): a star with
+// a sad face drops from under the Off button, loses its color as it falls, and crumbles into specks.
+// Someone who asked for reduced motion never gets it.
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+function starFalls(from) {
   if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const r = from.getBoundingClientRect();
-  const ghost = h("div", { class: "ghost-leaves", "aria-hidden": "true" }, plainGhost());
-  ghost.style.left = r.left + r.width / 2 + "px";
-  ghost.style.top = r.top + "px";
-  ghost.addEventListener("animationend", () => ghost.remove());
-  document.body.append(ghost);
+  const star = svgEl("svg", { viewBox: "0 0 24 24", class: "sad-star" });
+  star.append(
+    svgEl("path", { fill: "currentColor", stroke: "currentColor", "stroke-width": 1.2, "stroke-linejoin": "round", d: "M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z" }),
+    svgEl("path", { class: "sad-star-face", d: "M9.3 10.9l1.6.5M14.7 10.9l-1.6.5M10.9 15.1q1.1-.8 2.2 0" }),
+    svgEl("circle", { class: "sad-star-eye", cx: 10.4, cy: 12.3, r: 0.75 }),
+    svgEl("circle", { class: "sad-star-eye", cx: 13.6, cy: 12.3, r: 0.75 }),
+  );
+  // Specks shed one after another, each drifting a little to its own side.
+  const specks = [-7, 5, -2, 8, -5, 2, 0].map((dx, i) => {
+    const s = h("span", { class: "star-speck" });
+    s.style.setProperty("--dx", dx + "px");
+    s.style.animationDelay = 0.7 + i * 0.25 + "s";
+    return s;
+  });
+  const el = h("div", { class: "star-falls", "aria-hidden": "true" }, h("div", { class: "star-sway" }, star), specks);
+  el.style.left = r.left + r.width / 2 + "px";
+  el.style.top = r.bottom + 4 + "px";
+  specks.at(-1).addEventListener("animationend", () => el.remove());
+  document.body.append(el);
 }
 
 // Settings (#775, Tyler, 2026-11-16) is one screen for the repo that is open, grouped by what each
