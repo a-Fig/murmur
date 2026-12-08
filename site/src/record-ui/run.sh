@@ -8,7 +8,8 @@
 # page in headless Chromium and writes the clips and stills to out-dir (default /tmp/record-ui/out).
 # Nothing reaches GitHub: the remote is a folder. A take is about 3 minutes. Session names are the
 # registry's random picks, so each take has new ones; `node site/src/record-ui/apply.mjs <out-dir>`
-# puts a take into site/ with its names. THEME=day records Murmur Day instead of Night.
+# puts a take into site/ with its names. THEME=day records Murmur Day instead of Night;
+# THEMES=team=dim,talk=dim,recent=night,you=night picks one per moment.
 set -euo pipefail
 step() { echo "== $(date +%T) $*"; }
 here=$(cd "$(dirname "$0")" && pwd)

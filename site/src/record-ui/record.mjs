@@ -14,6 +14,10 @@ import path from "node:path";
 
 const { W, OUT, FFMPEG, CHROME } = process.env;
 const VIEW = { width: 1280, height: 800 }, SCALE = 2.5, SIZE = { width: 1600, height: 1000 };
+// Each moment's theme: THEMES=team=dim,talk=dim,recent=night,you=night, or THEME for all of them.
+const THEMES = { team: "", talk: "", recent: "", you: "",
+  ...Object.fromEntries((process.env.THEMES || "").split(",").filter(Boolean).map((kv) => kv.split("="))) };
+for (const k of Object.keys(THEMES)) THEMES[k] ||= process.env.THEME || "night";
 const FPS = 30, SPEED = 1.4, HOLD = 1.4, CUT = 0.25;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -260,7 +264,7 @@ for (const [p, pg] of Object.entries(pages)) {
   await pg.api("/api/account", { method: "PUT", body: JSON.stringify({ name: p }) });
   // Each laptop picks a color, so two of them never draw the same one: teal, violet, ochre.
   await pg.api("/api/color", { method: "PUT", body: JSON.stringify({ color: { alice: 6, bob: 8, carol: 2 }[p] }) });
-  await pg.api("/api/preferences", { method: "POST", body: JSON.stringify({ theme: process.env.THEME || "night" }) }).catch((e) => log("theme:", e.message));
+  await pg.api("/api/preferences", { method: "POST", body: JSON.stringify({ theme: THEMES.team }) }).catch((e) => log("theme:", e.message));
 }
 
 // What the team said before the clips start.
@@ -293,7 +297,16 @@ const glide = async (sel) => {
 };
 const appears = (text) => tab.getByText(text).first().waitFor({ timeout: 120000 });
 
+// theme sets the page's theme for the moment about to be recorded, as Settings would.
+const theme = async (moment) => {
+  await pages.alice.api("/api/preferences", { method: "POST", body: JSON.stringify({ theme: THEMES[moment] }) });
+  await tab.evaluate((t) => (document.documentElement.dataset.theme = t), THEMES[moment]);
+  await tab.waitForTimeout(400);
+};
+fs.writeFileSync(`${OUT}/themes.json`, JSON.stringify(THEMES));
+
 // See every agent: a still of Sessions.
+await theme("team");
 await go("top-sessions");
 await tab.evaluate(() => (document.getElementById("rec-cursor").hidden = true));
 await tab.waitForTimeout(1500);
@@ -329,6 +342,7 @@ for (const [name, f] of Object.entries(faces)) {
 fs.writeFileSync(`${OUT}/ghosts.json`, JSON.stringify(faces, null, 2));
 
 // Watch them talk.
+await theme("talk");
 await go("all");
 await tab.click('[data-key="c-tag:group:api"]');
 await tab.waitForTimeout(800);
@@ -350,6 +364,7 @@ await tab.waitForTimeout(800);
 }
 
 // Catch up in Recent.
+await theme("recent");
 await go("top-recent");
 await tab.mouse.move(VIEW.width * 0.8, VIEW.height * 0.85);
 await tab.waitForTimeout(800);
@@ -370,6 +385,7 @@ await tab.waitForTimeout(800);
 }
 
 // Message one yourself.
+await theme("you");
 await go("top-sessions");
 await tab.mouse.move(VIEW.width * 0.45, VIEW.height * 0.8);
 await tab.waitForTimeout(800);

@@ -35,5 +35,14 @@ html = html.replace(/(<img class="on" src="\/ui-team\.webp"[^>]*? alt=")[^"]*(")
 for (const clip of ["ui-talk.mp4", "ui-recent.mp4", "ui-you.mp4"]) {
   html = html.replace(new RegExp(`(aria-label=")[^"]*("><source src="/${clip.replace(".", "\\.")}")`), `$1${alt[clip]}$2`);
 }
+// Each moment carries its theme, which the window frame around it takes.
+const themes = fs.existsSync(path.join(out, "themes.json")) ? JSON.parse(fs.readFileSync(path.join(out, "themes.json"), "utf8")) : {};
+const theme = (moment) => themes[moment] || "night";
+html = html.replace(/<img class="on"( data-theme="[a-z]+")? src="\/ui-team\.webp"/, `<img class="on" data-theme="${theme("team")}" src="/ui-team.webp"`);
+for (const [moment, file] of [["talk", "ui-talk"], ["recent", "ui-recent"], ["you", "ui-you"]]) {
+  const video = new RegExp(`<video( data-theme="[a-z]+")? ([^>]*><source src="/${file}\\.mp4")`);
+  html = html.replace(video, `<video data-theme="${theme(moment)}" $2`);
+}
+html = html.replace(/<div class="see-win"( data-theme="[a-z]+")?>/, `<div class="see-win" data-theme="${theme("team")}">`);
 fs.writeFileSync(index, html);
 console.log("applied", out, n);
