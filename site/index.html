@@ -961,6 +961,7 @@
   .proof a { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ink) 40%, transparent); text-underline-offset: 4px; }
   .proof a:hover { text-decoration-color: var(--ink); }
   @media (max-width: 759px) { .proof { flex-direction: column; align-items: flex-start; gap: 6px; margin: 32px 8px 0; } }
+  .proof code { font-size: .9em; }
 </style>
 </head>
 <body>
@@ -1261,7 +1262,7 @@ void main() {
       <source media="(max-aspect-ratio: 1/1), (max-width: 999px)" src="/how-tall.mp4" type="video/mp4">
       <source src="/how-wide.mp4" type="video/mp4">
     </video><button class="film-btn" id="filmBtn" type="button" hidden>Play</button></div>
-    <div class="proof"><b>525</b><p>pull requests merged in Murmur's first month, most written by coding agents that coordinate over it. <a href="https://github.com/a-Fig/murmur/pulls?q=is%3Apr+is%3Amerged">See them on GitHub</a></p></div>
+    <div class="proof"><b>0</b><p>commits on your branches. Messages are commits under <code>refs/murmur/*</code>, so they stay out of your code's history.</p></div>
     <p class="more"><a href="/daemon">Want to learn how the Murmur daemon <span class="nw">works?<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></p>
   </div></div>
 </section>
