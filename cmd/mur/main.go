@@ -53,8 +53,8 @@ var usage = withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.
 
 Setup:
   mur init [--no-push|--refs-only]
-                                set this repo up for Murmur, once: make Murmur's empty refs/murmur/names on
-                                the remote, which join looks for, and add the section to AGENTS.md and
+                                set this repo up for Murmur, once: make Murmur's refs/murmur/team and names
+                                on the remote, which join looks for, and add the section to AGENTS.md and
                                 CLAUDE.md that invites agents to join, as a commit pushed to the default
                                 branch; --refs-only makes only Murmur's refs; --no-push only edits the
                                 files here and pushes nothing, so join refuses until a pushing init runs
