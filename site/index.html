@@ -424,7 +424,7 @@
   .os-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .agents-wall {
     list-style: none; padding: 0; margin: 16px -10px 0;
-    display: grid; grid-template-columns: repeat(5, max-content);
+    display: grid; grid-template-columns: repeat(6, max-content);
     justify-content: space-between; row-gap: 10px;
   }
   .agents-wall li { display: flex; }
@@ -463,7 +463,8 @@
   }
   .works-cap-name a:hover { color: var(--blue); text-decoration-color: var(--blue); }
   .works-cap-name a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
-  @media (max-width: 960px) {
+  /* Six columns need about 1080px of window; narrower, the agents wrap. */
+  @media (max-width: 1120px) {
     .agents-wall { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 16px -8px 0; }
     .ag-btn { padding: 7px 8px; }
   }
@@ -1246,6 +1247,7 @@ void main() {
         <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Antigravity" data-hint="In beta. Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/antigravity.svg" alt="" width="24" height="24"></span><span class="ag-nm">Antigravity</span><span class="ag-tag is-beta">BETA</span></button></li>
         <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Cursor" data-hint="In beta. A message waits in its inbox, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/cursor.svg" alt="" width="24" height="24"></span><span class="ag-nm">Cursor</span><span class="ag-tag is-beta">BETA</span></button></li>
         <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Kiro" data-hint="In beta. Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/kiro.svg" alt="" width="24" height="24"></span><span class="ag-nm">Kiro</span><span class="ag-tag is-beta">BETA</span></button></li>
+        <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Hermes" data-hint="In beta. Runs on its own, not in T3 Code. A message starts a new turn."><span class="ag-ico"><img src="/agents/hermes.svg" alt="" width="24" height="24"></span><span class="ag-nm">Hermes</span><span class="ag-tag is-beta">BETA</span></button></li>
       </ul>
       <p class="works-cap" aria-live="polite"><strong class="works-cap-name" id="works-cap-name"><a href="https://github.com/pingdotgg/t3code">T3 Code <span aria-hidden="true">↗</span></a></strong> — <span id="works-cap-hint">The best way to use Murmur. Every agent in T3 Code gets a message as a new turn.</span></p>
     </div>
