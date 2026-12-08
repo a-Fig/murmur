@@ -129,7 +129,8 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	var hideStar *bool
 	if s.themePath != "" {
-		if p.HideStar != nil && !importing {
+		// An import fills the shared choice only when no clone has made one, like the theme.
+		if p.HideStar != nil && (!importing || readHideStar(s.themePath) == nil) {
 			if err := saveHideStar(s.themePath, *p.HideStar); err != nil {
 				writeError(w, http.StatusInternalServerError, "couldn't save page preferences")
 				return

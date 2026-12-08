@@ -203,6 +203,10 @@ func TestHideStarSharedAcrossClones(t *testing.T) {
 	}
 	a, b := start(), start()
 	const endpoint = "/api/preferences"
+	decode[Preferences](t, a.do(http.MethodPost, endpoint, "", testToken, `{"hideStar":false}`))
+	if p := decode[Preferences](t, b.do(http.MethodPost, endpoint, "", testToken, `{"hideStar":true}`)); p.HideStar == nil || *p.HideStar {
+		t.Fatalf("an import should fill the shared choice only when it is unset: %+v", p)
+	}
 	if p := decode[Preferences](t, a.do(http.MethodPatch, endpoint, "", testToken, `{"hideStar":true}`)); p.HideStar == nil || !*p.HideStar {
 		t.Fatalf("the answer should carry the saved choice: %+v", p)
 	}
