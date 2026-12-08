@@ -17,6 +17,7 @@ type Preferences struct {
 	Theme      string `json:"theme,omitempty"`
 	OnlyMine   *bool  `json:"onlyMine,omitempty"`
 	TagsFolded *bool  `json:"tagsFolded,omitempty"`
+	HideStar   *bool  `json:"hideStar,omitempty"`
 }
 
 func (p Preferences) theme() string { return cmp.Or(p.Theme, "dim") }
@@ -126,9 +127,9 @@ func (s *Server) updatePreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	was := s.preferences
-	next := Preferences{cmp.Or(p.Theme, was.Theme), cmp.Or(p.OnlyMine, was.OnlyMine), cmp.Or(p.TagsFolded, was.TagsFolded)}
+	next := Preferences{cmp.Or(p.Theme, was.Theme), cmp.Or(p.OnlyMine, was.OnlyMine), cmp.Or(p.TagsFolded, was.TagsFolded), cmp.Or(p.HideStar, was.HideStar)}
 	if importing {
-		next = Preferences{cmp.Or(was.Theme, p.Theme), cmp.Or(was.OnlyMine, p.OnlyMine), cmp.Or(was.TagsFolded, p.TagsFolded)}
+		next = Preferences{cmp.Or(was.Theme, p.Theme), cmp.Or(was.OnlyMine, p.OnlyMine), cmp.Or(was.TagsFolded, p.TagsFolded), cmp.Or(was.HideStar, p.HideStar)}
 	}
 	if s.themePath != "" {
 		// Keep an old clone theme on disk until the shared file can take it.

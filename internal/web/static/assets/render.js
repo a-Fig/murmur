@@ -11,6 +11,7 @@ import { recentPage } from "./recent.js";
 import { sessionByAddr, tagMenu, placeProfile, profileCard } from "./tags.js";
 import { conversationsPage, chatScroll, restoreChatScroll, markOpenRead } from "./messages.js";
 import { fitComposers } from "./composer.js";
+import { starHidden } from "./preferences.js";
 import { viewerDialog } from "./files.js";
 import { setupDialog, pickerDialog } from "./picker.js";
 import { settingsPage, loadAllRepos } from "./settings.js";
@@ -19,7 +20,7 @@ import { loadUpdates } from "./updates.js";
 import { refreshTip } from "./tips.js";
 import { refreshPeek } from "./themepeek.js";
 
-export { announce, render, go, goSettings, setView, starRow };
+export { announce, render, go, goSettings, setView, starRow, begGhost };
 
 let content; // the scrolling pane, kept across renders so its scroll position is too
 
@@ -318,7 +319,7 @@ const STAR_LINES = [
 // The two please lines come up twice as often as the others (Tyler, 2026-11-24).
 const STAR_WEIGHTS = [1, 1, 2, 1, 2];
 function starLink() {
-  if (NARROW.matches) return null;
+  if (NARROW.matches || starHidden) return null;
   const a = h(
     "a",
     {
@@ -370,7 +371,7 @@ function begGhost() {
 // Conversations has no top bar on a wide page, so with nothing open the link gets a row of the top
 // bar's height to itself, and lands where the top bar's would.
 function starRow() {
-  return !NARROW.matches && h("div", { class: "star-row" }, starLink());
+  return !NARROW.matches && !starHidden && h("div", { class: "star-row" }, starLink());
 }
 
 function page() {

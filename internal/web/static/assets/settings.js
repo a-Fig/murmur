@@ -3,10 +3,10 @@
 import { icon } from "./icons.js";
 import { h, when, agoEl, plural, root, committing } from "./dom.js";
 import { ui, me, myName, accountOffers, primaryOffer, offeredNick, repoLabel } from "./state.js";
-import { THEMES, theme, setTheme } from "./preferences.js";
+import { THEMES, theme, setTheme, starHidden, setStarHidden } from "./preferences.js";
 import { AuthError, api } from "./api.js";
 import { saveSettings, loadSettings, deny, poll } from "./sync.js";
-import { announce, render } from "./render.js";
+import { announce, render, begGhost } from "./render.js";
 import { versionSection } from "./sidebar.js";
 import { deviceLabel, host } from "./sessions.js";
 import { REPO_FILES_OFF } from "./files.js";
@@ -502,8 +502,29 @@ function themeSection() {
           ),
         ),
       ),
+      settingsRow(
+        "star",
+        "Star us on GitHub",
+        "The button at the top right that asks for a star.",
+        onOffControl("star", !starHidden, (on) => {
+          if (!on) ghostLeaves(root.querySelector('[data-key="star-off"]'));
+          setStarHidden(!on);
+        }, ["Hide the button", "Show the button"], { label: "Star us on GitHub" }),
+      ),
     ),
   );
+}
+
+// An easter egg for hiding the Star button: the pleading ghost from its tip rises out of the Off
+// button and drifts away. Someone who asked for reduced motion never gets it.
+function ghostLeaves(from) {
+  if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = from.getBoundingClientRect();
+  const ghost = h("div", { class: "ghost-leaves", "aria-hidden": "true" }, begGhost());
+  ghost.style.left = r.left + r.width / 2 + "px";
+  ghost.style.top = r.top + "px";
+  ghost.addEventListener("animationend", () => ghost.remove());
+  document.body.append(ghost);
 }
 
 // Settings (#775, Tyler, 2026-11-16) is one screen for the repo that is open, grouped by what each

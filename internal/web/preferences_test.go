@@ -165,3 +165,25 @@ func TestRemovedMurmurThemeMigratesToDim(t *testing.T) {
 		t.Fatalf("POST murmur migration = %+v; want dim", p)
 	}
 }
+
+// Hiding the Star button is saved like the filters, and a change to another choice keeps it.
+func TestHideStarPreference(t *testing.T) {
+	var saved Preferences
+	var server Server
+	if err := server.WithPreferences(Preferences{}, "", func(p Preferences) error {
+		saved = p
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"hideStar":true}`, `{"onlyMine":true}`} {
+		w := httptest.NewRecorder()
+		server.updatePreferences(w, httptest.NewRequest(http.MethodPatch, "/api/preferences", strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", body, w.Code)
+		}
+	}
+	if saved.HideStar == nil || !*saved.HideStar {
+		t.Fatalf("hideStar should stay saved: %+v", saved)
+	}
+}

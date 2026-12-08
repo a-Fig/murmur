@@ -1,4 +1,5 @@
-// The theme and the two other preferences the daemon keeps for the person (only mine, folded tags):
+// The theme and the other preferences the daemon keeps for the person (only mine, folded tags, the
+// hidden Star button):
 // loading, saving and migrating them from the browser's own storage.
 
 import { h } from "./dom.js";
@@ -7,7 +8,7 @@ import { AuthError, api } from "./api.js";
 import { deny, tokenEra } from "./sync.js";
 import { render } from "./render.js";
 
-export { THEMES, theme, loadPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded };
+export { THEMES, theme, loadPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded, starHidden, setStarHidden };
 
 // The theme is chosen in Settings. style.css reads it from <html data-theme>.
 const THEMES = [
@@ -47,6 +48,7 @@ async function loadPreferences(era) {
     document.documentElement.dataset.theme = theme;
     onlyMine = saved.onlyMine ?? false;
     tagsFolded = saved.tagsFolded ?? false;
+    starHidden = saved.hideStar ?? false;
     try {
       for (const field of fields) localStorage.removeItem(NAME + legacyKeys[field]);
     } catch {}
@@ -62,6 +64,7 @@ async function loadPreferences(era) {
     if (saved.theme) document.documentElement.dataset.theme = theme = saved.theme;
     onlyMine = saved.onlyMine ?? legacy.onlyMine ?? false;
     tagsFolded = saved.tagsFolded ?? legacy.tagsFolded ?? false;
+    starHidden = saved.hideStar ?? false;
   }
 }
 
@@ -128,5 +131,13 @@ let tagsFolded = false;
 function setTagsFolded(v) {
   tagsFolded = v;
   savePreference("tagsFolded", v);
+  render();
+}
+
+// Whether the top bar's Star us on GitHub button is hidden (Settings, Appearance).
+let starHidden = false;
+function setStarHidden(v) {
+  starHidden = v;
+  savePreference("hideStar", v);
   render();
 }

@@ -5515,6 +5515,44 @@ a.g-pr:hover {
   }
 }
 
+/* Hiding the Star button (settings.js ghostLeaves): its pleading ghost rises from the Off button,
+ * sways, and fades out. Clicks pass through it. */
+.ghost-leaves {
+  position: fixed;
+  z-index: 200;
+  color: var(--foreground);
+  font-size: 1.75rem;
+  pointer-events: none;
+  translate: -50% -100%;
+  animation: ghost-leaves 2.2s ease-in forwards;
+}
+.ghost-leaves .beg-ghost {
+  margin: 0;
+}
+.ghost-leaves .beg-hi {
+  fill: var(--background);
+}
+.ghost-leaves .beg-line {
+  stroke: var(--background);
+}
+@keyframes ghost-leaves {
+  0% {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: none;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5rem);
+  }
+}
+
 /* Motion only for those who want it. */
 @media (prefers-reduced-motion: reduce) {
   *,
