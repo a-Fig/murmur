@@ -3,6 +3,7 @@ package client
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -791,14 +792,23 @@ func (c *Client) Hello(ctx context.Context, h proto.Hello) (net.Conn, proto.Resp
 			return nil, proto.Response{}, err
 		}
 	}
+	// The daemon answers a hello after its first sync, which can take seconds. A caller that gives up
+	// meanwhile (its agent closed the server, or the session left or moved) gets its answer at once,
+	// as for any other request (open), and no session is registered for it (#1370). The connection
+	// lives on past the answer, so the tie to ctx ends there.
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
 	if err := writeLine(conn, proto.Request{Token: info.Token, Op: proto.OpHello, Hello: &h}); err != nil {
+		stop()
 		conn.Close()
-		return nil, proto.Response{}, err
+		return nil, proto.Response{}, cmp.Or(ctx.Err(), err)
 	}
 	line, err := readLine(r, maxReply)
+	if !stop() && err == nil {
+		err = ctx.Err() // given up on just as the answer came: the deadline may already be set
+	}
 	if err != nil {
 		conn.Close()
-		return nil, proto.Response{}, err
+		return nil, proto.Response{}, cmp.Or(ctx.Err(), err)
 	}
 	conn.SetDeadline(time.Time{})
 	var resp proto.Response

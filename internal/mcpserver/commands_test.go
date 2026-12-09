@@ -341,6 +341,29 @@ func TestAgentsInChain(t *testing.T) {
 	}
 }
 
+// `mur send` to several names, one of them refused, says so in its exit status as well as in what it
+// prints, as a send to that name alone does: a script goes by the status (#1370).
+func TestACommandSendThatMissesOneFails(t *testing.T) {
+	f := &fakeDaemon{
+		sendReply: func(req proto.Request) proto.Response {
+			if req.To == "brave-heron" {
+				return proto.Response{Error: `not sent: "brave-heron" isn't a recipient.`, Refused: proto.RefusedRecipient}
+			}
+			return proto.Response{OK: true, Self: "dev/" + req.Session,
+				Messages: []proto.MessageView{{ID: "m-" + req.To, To: "dev/" + req.To, ToName: req.To, Subject: req.Subject}}}
+		},
+	}
+	commandRepo(t, f)
+	var out strings.Builder
+	err := Command(context.Background(), "send", []string{"quiet-otter,brave-heron,calm-finch", "hello all"}, nil, &out, io.Discard)
+	if err == nil {
+		t.Errorf("a send that missed one of three succeeded:\n%s", out.String())
+	}
+	if len(f.sends()) != 3 || !strings.Contains(out.String(), "brave-heron") {
+		t.Errorf("%d sends, and printed:\n%s", len(f.sends()), out.String())
+	}
+}
+
 // A send to several names, whose session Codex's server takes over at an ID of its own partway,
 // still reaches them all: the send the daemon refuses as not registered goes again, once, as the
 // session a new hello finds, and the ones before it don't (#953).
