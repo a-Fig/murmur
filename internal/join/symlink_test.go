@@ -135,3 +135,32 @@ func TestRegisterClaudeReadsWhereItWritesThroughADotDotLink(t *testing.T) {
 		t.Errorf("the file next to the link was written:\n%s", got)
 	}
 }
+
+// OpenCode's opencode.json through a link whose target goes back up with `..` past another link
+// is read where it is written, as Claude Code's is (#1365, Sol's review).
+func TestRegisterOpenCodeReadsWhereItWritesThroughADotDotLink(t *testing.T) {
+	sb := newSandbox(t, false)
+	withAgents(sb)
+	withOpenCode(t, sb, "1.19.5")
+	elsewhere := filepath.Join(sb.root, "dotfiles", "subdir")
+	real := filepath.Join(sb.root, "dotfiles", "oc.json")
+	write(t, real, "{\n  \"model\": \"real/one\"\n}\n")
+	write(t, filepath.Join(sb.OpenCodeDir, "oc.json"), "{\n  \"model\": \"sibling/one\"\n}\n")
+	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkOrSkip(t, elsewhere, filepath.Join(sb.OpenCodeDir, "alias"))
+	sep := string(filepath.Separator)
+	link := filepath.Join(sb.OpenCodeDir, "opencode.json")
+	linkOrSkip(t, "alias"+sep+".."+sep+"oc.json", link)
+	if _, _, err := sb.registerOpenCodeAt(context.Background(), openCodeHome(sb)); err != nil {
+		t.Fatal(err)
+	}
+	mustBeLink(t, link)
+	if got := read(t, real); !strings.Contains(got, "real/one") || !strings.Contains(got, `"murmur"`) {
+		t.Errorf("the file the link leads to:\n%s", got)
+	}
+	if got := read(t, filepath.Join(sb.OpenCodeDir, "oc.json")); strings.Contains(got, "murmur") {
+		t.Errorf("the file next to the link was written:\n%s", got)
+	}
+}
