@@ -299,7 +299,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 			other := errors.Is(err, errNotAsked)
 			turnedOff := errors.Is(err, errTurnedOff)
 			off = off || turnedOff
-			if errors.Is(err, os.ErrPermission) || errors.Is(err, errNoLink) {
+			if unwritable(err) || errors.Is(err, errNoLink) {
 				stopped = err
 			}
 			s := Status{Latest: latest, Off: off, Failed: err != nil && !other && !turnedOff, Asked: now, Stopped: stopped != nil}
@@ -311,7 +311,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				timer.Reset(checkGap)
 				continue
 			}
-			if errors.Is(err, os.ErrPermission) {
+			if unwritable(err) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
 			} else if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
@@ -397,6 +397,13 @@ func keepHTTPS(req *http.Request, via []*http.Request) error {
 // errNotAsked says the release a person asked to install isn't the one the check found, or the one
 // a check picked isn't the one to install by the time it has downloaded.
 var errNotAsked = errors.New("another release is out")
+
+// unwritable says err means the binary's folder can't be written, so no install there will work
+// until something outside the daemon changes: permission denied, or a read-only file system, as a
+// Nix store or a mount made read-only is (EROFS, which isn't os.ErrPermission, #1407).
+func unwritable(err error) bool {
+	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS)
+}
 
 // errBusy says another daemon's updater holds the binary's update lock: it is checking or installing.
 var errBusy = errors.New("another updater is checking")

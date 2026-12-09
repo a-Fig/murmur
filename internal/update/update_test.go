@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -592,7 +593,10 @@ func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
 	for _, c := range []struct {
 		err     error
 		stopped bool
-	}{{os.ErrPermission, true}, {errNoLink, true}, {errors.New("the swap failed"), false}} {
+	}{
+		{os.ErrPermission, true}, {errNoLink, true}, {errors.New("the swap failed"), false},
+		{&os.PathError{Op: "open", Path: "mur.update.lock", Err: syscall.EROFS}, true}, // a read-only file system (#1407)
+	} {
 		t.Run(c.err.Error(), func(t *testing.T) {
 			osFiles = files{rename: func(_, _ string) error { return c.err }, link: os.Link}
 			srv := releases(t, "v1.2.4", []rel{{"v1.2.4", false}})
