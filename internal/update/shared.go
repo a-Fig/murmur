@@ -104,7 +104,13 @@ func pick(ctx context.Context, o Options, prerelease bool) (*release, error) {
 	}
 	all.Answers[key] = a
 	before := all.Seq
-	all.Seq++
+	// A write wakes every other daemon to check (Run). One with an answer they would refuse wakes
+	// them only for a person's check, whose setting they read again: each of them refuses it and
+	// asks GitHub itself, and if their writes woke the rest too, every daemon would ask every
+	// checkGap (#1372). Written all the same, it takes the place of an older answer they would take.
+	if o.fresh || rel == nil || takeable(o, key, rel) {
+		all.Seq++
+	}
 	if writeAnswers(o.Shared, all) && o.seen != nil && *o.seen == before {
 		*o.seen = all.Seq // nobody else's write went unseen
 	}
@@ -123,8 +129,7 @@ func recorded(o Options, all answers, key string) (rel *release, ok bool, err er
 	if age >= o.Every || a.Error != "" && age >= sharedFailLife {
 		return nil, false, nil
 	}
-	// A daemon from before #1374 can record a prerelease as the latest stable release.
-	if a.Release != nil && (!recordedAssetsOK(o.URL, a.Release) || key == o.URL+" stable" && prerelease(a.Release.Tag)) {
+	if a.Release != nil && !takeable(o, key, a.Release) {
 		return nil, false, nil
 	}
 	noteAnswered(o, a.At)
@@ -135,6 +140,13 @@ func recorded(o Options, all answers, key string) (rel *release, ok bool, err er
 		a.Release.checked = a.At
 	}
 	return a.Release, true, nil
+}
+
+// takeable says another daemon may take rel from the record under key: its download URLs are on
+// GitHub's own, and, as a stable one, its tag is stable. A daemon from before #1374 can record a
+// prerelease as the latest stable release.
+func takeable(o Options, key string, rel *release) bool {
+	return recordedAssetsOK(o.URL, rel) && !(key == o.URL+" stable" && prerelease(rel.Tag))
 }
 
 // recordedTag is the only shape of tag a recorded release may have: a release version, with no
