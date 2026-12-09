@@ -533,8 +533,8 @@ func TestALongPersonLogIsCutBack(t *testing.T) {
 	if !strings.Contains(string(got), fmt.Sprintf(`"message %d"`, total-1)) {
 		t.Error("the newest message isn't among those kept")
 	}
-	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
-		t.Errorf("the temporary file is still there: %v", err)
+	if left, _ := filepath.Glob(path + ".tmp*"); len(left) > 0 {
+		t.Errorf("the temporary file is still there: %v", left)
 	}
 }
 

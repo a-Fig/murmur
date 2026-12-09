@@ -112,9 +112,9 @@ func TestAFailedFlushKeepsTheFileThatWasThere(t *testing.T) {
 	if read(t, state) != good || read(t, keys) != "good\n" {
 		t.Error("a failed flush replaced the file that was there")
 	}
-	for _, p := range []string{state + ".tmp", keys + ".tmp"} {
-		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s is left: %v", p, err)
+	for _, p := range []string{state, keys} {
+		if left, _ := filepath.Glob(p + ".tmp*"); len(left) > 0 {
+			t.Errorf("%v is left", left)
 		}
 	}
 }

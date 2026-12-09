@@ -15,14 +15,9 @@ import (
 
 // How state.json and the daemon's other private files are written and kept (#1380).
 
-// writeSynced writes b to a new file at path and flushes it to the disk before it returns. A file
-// renamed into place unflushed can be empty, or null bytes, after a power cut, with the old one
-// already gone (#1380). A write or flush that fails takes the file out again, so nothing is renamed
-// over the good one.
-func writeSynced(path string, b []byte) error { return writeSyncedFlag(path, b, os.O_TRUNC) }
-
-// writeSyncedNew is writeSynced for a file that mustn't be there yet: one that is, is os.ErrExist,
-// and left as it was.
+// writeSyncedNew writes b to a new file at path, which mustn't be there yet (one that is, is
+// os.ErrExist, and left as it was), and flushes it to the disk before it returns. A write or flush
+// that fails takes the file out again. A file that replaces another goes through writeFileAtomic.
 func writeSyncedNew(path string, b []byte) error { return writeSyncedFlag(path, b, os.O_EXCL) }
 
 // syncFile flushes f to the disk; a test makes it fail.

@@ -454,14 +454,8 @@ func (d *Daemon) rewriteMsgLog(path string, events []bus.Event, what string) boo
 			return false
 		}
 	}
-	tmp := path + ".tmp"
-	err := writeSynced(tmp, []byte(b.String()))
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
+	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
 		d.log.Printf("cutting back %s: %v", what, err)
-		os.Remove(tmp)
 		return false
 	}
 	return true
