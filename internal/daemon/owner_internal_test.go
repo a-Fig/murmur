@@ -13,6 +13,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/proto"
 )
 
 func TestMeshOwnerOrdersTeamAdministration(t *testing.T) {
@@ -147,6 +148,17 @@ func TestTransferWaitsForActiveDevicesToUnderstandIt(t *testing.T) {
 	d.peers[old] = &peer{pres: bus.Presence{Device: old}}
 	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil {
 		t.Fatal("transferred ownership with an older device online")
+	}
+	d.peers[old].pres.TeamAdmin = signedLevel
+	// A bystander peer at v0.5.7 (signedLevel) understands TeamTransfer and does not block a
+	// transfer between two updated clones, while the recipient itself must be at teamAdminLevel (#1499).
+	d.peers[to].pres.TeamAdmin = signedLevel
+	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil || !strings.Contains(err.Error(), "update Murmur on") {
+		t.Fatalf("transferred ownership to a recipient below teamAdminLevel: %v", err)
+	}
+	d.peers[to].pres.TeamAdmin = teamAdminLevel
+	if _, err := d.ownerTransferLocked(to, time.Now()); err != nil {
+		t.Fatalf("transfer blocked by an active v0.5.7 bystander peer: %v", err)
 	}
 	d.peers[old].pres.TeamAdmin = teamAdminLevel
 	// The recipient also has to follow the automatic rotation setting: as owner, an older version
@@ -380,5 +392,26 @@ func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
 	if restarted.st.TeamOwner.Policy.SubagentsDisabled() || !restarted.repoAllowsSubagents() || !restarted.subagentsAllowed() {
 		t.Fatalf("after explicit subagentsOff=false: subagentsOff=%v repoAllows=%v allowed=%v",
 			restarted.st.TeamOwner.Policy.SubagentsOff, restarted.repoAllowsSubagents(), restarted.subagentsAllowed())
+	}
+
+	// Between pages of a live team sync (e.g. a grant-only update setting TeamReplayThrough), a
+	// readiness query (OpSubagents) or refreshRepoSubagentsLocked must not clear child inboxes or
+	// advance subagentsEpoch (#1499).
+	restarted.firstSync = make(chan struct{})
+	close(restarted.firstSync)
+	restarted.kids = map[string]kid{"kid1": {}}
+	restarted.st.Inbox["kid1"] = []*inMsg{{Event: bus.Event{ID: "m1", Subject: "keep me"}}}
+	epochBefore := restarted.subagentsEpoch.Load()
+	restarted.st.TeamReplayThrough = "deadbeef"
+	resp := restarted.handle(t.Context(), proto.Request{Op: proto.OpSubagents, Subagent: true})
+	restarted.refreshRepoSubagentsLocked()
+	if !resp.OK || !resp.SubagentsAllowed {
+		t.Fatalf("OpSubagents during live mid-page sync: %+v, want allowed", resp)
+	}
+	if len(restarted.st.Inbox["kid1"]) != 1 {
+		t.Fatalf("child inbox cleared during live mid-page sync: %d messages left", len(restarted.st.Inbox["kid1"]))
+	}
+	if got := restarted.subagentsEpoch.Load(); got != epochBefore {
+		t.Fatalf("subagentsEpoch advanced during live mid-page sync: %d -> %d", epochBefore, got)
 	}
 }

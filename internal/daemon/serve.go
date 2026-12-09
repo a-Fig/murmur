@@ -855,10 +855,10 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			}
 		}
 		// Wait for the first sync so the repo policy is known before answering a subagent check or
-		// printing the combined status (#1499).
+		// printing the combined status (#1499). Read the shared policy view without mutating it
+		// so a mid-page team sync cannot flap subagents off during a readiness query.
 		d.awaitFirstSync(ctx)
 		d.mu.Lock()
-		d.refreshRepoSubagentsLocked()
 		allowed := d.subagentsAllowed()
 		var note string
 		if req.Subagent {

@@ -233,7 +233,10 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 	}
 	for _, dev := range sortedKeys(d.peers) {
 		p := d.peers[dev]
-		if (dev == to || !d.staleLocked(p)) && !teamAdminKnown(p) {
+		// The new owner must understand every current policy field (teamAdminLevel), while other
+		// active peers only need to understand the signed transfer record (signedLevel / v0.5.7) so
+		// an unrelated v0.5.7 peer online doesn't block a transfer between updated clones (#1499).
+		if dev == to && !teamAdminKnown(p) || dev != to && !d.staleLocked(p) && p.pres.TeamAdmin < signedLevel {
 			return bus.TeamRecord{}, fmt.Errorf("update Murmur on %s before transferring ownership", d.deviceCalledLocked(dev))
 		}
 	}

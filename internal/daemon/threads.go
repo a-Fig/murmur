@@ -498,8 +498,13 @@ func (d *Daemon) subagentsAllowed() bool {
 // refreshRepoSubagentsLocked applies the verified repo policy for subagents without changing this
 // device's own setting. Until team history is verified (for example on a fresh clone before first
 // sync or during an upgrade replay), subagentPolicyKnown stays false so subagents stay off without
-// misreporting the repo policy as turned off (#1499). Caller holds mu.
+// misreporting the repo policy as turned off. If a policy was already verified and a live sync is
+// mid-page (TeamReplayThrough set), the last verified view stands until the page completes so a
+// grant-only or unrelated update never flaps subagents off (#1499). Caller holds mu.
 func (d *Daemon) refreshRepoSubagentsLocked() {
+	if d.checkOwnerHistoryLocked() != nil && d.subagentPolicyKnown.Load() {
+		return
+	}
 	was := d.subagentsAllowed()
 	known := d.subagentPolicyKnownLocked()
 	d.subagentPolicyKnown.Store(known)
@@ -530,7 +535,9 @@ func (d *Daemon) applySubagentsLocked(was bool) {
 			}
 		}
 		d.kickNames()
-	} else {
+	} else if !d.deviceSubagents.Load() || (d.subagentPolicyKnown.Load() && d.repoSubagentsOff.Load()) {
+		// Only a verified switch-off (device off or verified repo off) clears child inboxes and
+		// advances subagentsEpoch. An unverified/pending state must never drop messages or sends (#1499).
 		d.subagentsEpoch.Add(1)
 		for _, id := range sortedKeys(d.st.Inbox) {
 			d.clearChildInboxLocked(id)

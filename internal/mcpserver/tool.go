@@ -181,9 +181,19 @@ func hermesSession(ctx context.Context) (func() (func(proto.Request) (proto.Resp
 	if os.Getenv(hermesPluginVersionEnv) == "" {
 		// An already-running Hermes gateway loaded the pre-#1499 plugin, which substitutes the
 		// parent's session ID for subagent calls so mur tool cannot tell subagents apart. Refresh
-		// the plugin on disk and refuse the call until the gateway restarts and loads it.
-		_, _ = join.RefreshHermes()
-		return nil, fmt.Errorf("%s's Hermes plugin was updated and this running Hermes gateway is still using the older plugin, which can't tell subagents from their parent session. Restart Hermes so the updated plugin loads.", brand.Product)
+		// the plugin on disk and report whether it is ready on disk so Hermes cannot loop on restarts.
+		ready, _, err := join.RefreshHermesStatus()
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("%s's Hermes plugin needs an update so %s can tell subagents from their parent session, but updating it failed (%v). Fix permissions or run `%s join`, then restart Hermes.",
+				brand.Product, brand.Product, err, brand.Command)
+		case ready:
+			return nil, fmt.Errorf("%s's Hermes plugin on disk is updated, but this running Hermes gateway is still using the older plugin, which can't tell subagents from their parent session. Restart Hermes so the updated plugin loads.",
+				brand.Product)
+		default:
+			return nil, fmt.Errorf("%s's running Hermes gateway is using an older plugin that can't tell subagents from their parent session, and `%s` did not update the installed copy (it may have custom edits or point to another binary). Update the plugin or run `%s join`, then restart Hermes.",
+				brand.Product, brand.Command, brand.Command)
+		}
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
