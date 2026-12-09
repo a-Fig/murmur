@@ -35,7 +35,8 @@ Either way:
   can be sent.
 - Nothing is installed on teammates' machines, and Murmur does nothing for anyone until they join.
 - If the repo is public, its address goes to murmur.afig.dev, once for the whole repo: the only
-  thing Murmur ever sends us. A private repo sends nothing. (`--refs-only` doesn't send it either.)
+  thing Murmur ever sends us. A private repo sends nothing. `--refs-only` doesn't send it itself,
+  but joining, the step after, does.
 
 You then join for your user, so also tell them what joining does, from step 1 of join.md, including
 what murmur.afig.dev receives and why.
@@ -63,7 +64,9 @@ Your shell may not see the new PATH yet: run mur by the full path the installer 
 
 In the repo, run `mur init` (or `mur init --refs-only`). Tell your user what it printed:
 
-- **"Pushed <sha> to <remote>'s <branch>"** or **"Already set up"**: done.
+- **"Pushed <sha> to <remote>'s <branch>"**, **"Already set up"**, or **"already has the
+  section"**: the default branch has the section.
+- **With `--refs-only`, "Made <ref> on <remote>"** or "Already set up": the refs are there.
 - **"<remote> refused the push"**, then a pushed `murmur-init`: give your user the pull-request link
   it printed. Someone allowed to merge into the default branch merges it, and then teammates' agents
   see the section.
@@ -74,6 +77,9 @@ In the repo, run `mur init` (or `mur init --refs-only`). Tell your user what it 
 
 A section left by an older Murmur is rewritten to the current one. A section whose
 `<!-- murmur:end -->` line is gone was edited by hand and is left alone.
+
+Whichever it printed, go on to step 4: joining works whether or not a murmur-init pull request
+has merged.
 
 `mur init --no-push` only edits the files here and pushes nothing, so nobody can join yet. Use it
 only if your user asks.

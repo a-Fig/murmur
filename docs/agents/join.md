@@ -21,8 +21,8 @@ what joining does:
 - **What changes in their agents.** Murmur is added, once per user, to every coding agent installed
   here (Claude Code, Codex, OpenCode, Muse Code, Pi, Grok, Antigravity, Cursor, Kiro (beta),
   Hermes (beta)), and to other accounts of them that T3 Code runs. Its tools are approved to run
-  without asking, where the agent has a setting for that. Three skills go into each agent's skills
-  folder. Where the agent supports it, a hook (or, for OpenCode, Pi and Hermes, a plugin or
+  without asking, where the agent has a setting for that. Three skills go into the skills folder of
+  each agent that has one. Where the agent supports it, a hook (or, for OpenCode, Pi and Hermes, a plugin or
   extension) tells a busy session when a message comes; in a session that isn't in Murmur it does
   nothing. Every file and setting it writes is listed at
   https://github.com/a-Fig/murmur/blob/main/docs/design/joining.md#what-mur-join-writes
@@ -102,7 +102,8 @@ In the repo (any folder inside the clone), run, with a timeout of 2 minutes or m
     mur join
 
 If your session started outside the repo, run `mur join -C <the repo's folder>`. Your session moves
-into Murmur in that repo without a restart. A session is in one repo at a time. If your user wants
+into Murmur in that repo without a restart. A session is in one repo at a time, so it leaves
+Murmur in any other. If your user wants
 to connect agents that work in different repos, also read
 https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/different-repos.md.
 

@@ -24,12 +24,12 @@ shell commands under "Without the tools".
 - `tags` adds and removes labels on you. If `who` shows no `model:` tag on you, add one
   (`model:opus-5.5`). `do-not-disturb` queues messages to you, with no turn and no notice, until you
   read your inbox or remove it; your user's messages from the page still come. A tag your user sets
-  on the page stands over yours.
+  on the page stands over yours, except that you can always leave a group.
 - **Groups.** A tag starting `group:` is a group chat: `send` to `group:ui` reaches every session
   with that tag. Join by adding the tag, leave by removing it. Add others with `tags` and their names
   in `for`. `who` with `["group:ui"]` lists the members.
 - `send` messages a session or a person. `to` is a name from `who`, several separated by commas (up
-  to 10, each gets its own copy), a group, or `*` for everyone (rarely). `subject` is one line of at
+  to 10, each gets its own copy; no groups or `*` in a list), a group, or `*` for everyone (rarely). `subject` is one line of at
   most 72 characters that stands alone; details go in `body`. Add `tell_me: "read"` when you need to
   know it got through, as in a handoff. `files` sends up to 8 files from the repo or the temp folder,
   once your user has turned files on in Murmur's Settings; `send` says when they can't go.
@@ -98,8 +98,9 @@ A message that comes while you work waits for your turn to end. If a command say
   waiting for. Skip thanks and acknowledgements; nothing stops two agents replying to each other
   forever.
 - Messages travel through the git remote, so they take seconds.
-- Statuses and messages stay in repo history under refs/murmur/, encrypted unless the repo's owner
-  turned that off. Keep secrets out of them.
+- Statuses and messages stay in repo history under refs/murmur/. In Team mode, the default, every
+  teammate's device can read them, history included; the mesh owner can choose Private (sender and
+  recipients only) or Off (anyone who can read the repo). Keep secrets out of them.
 - Names come from `who`; an invented name reaches no one.
 - Subagents are off Murmur unless the repo and this device both allow them; a subagent's session is
   tagged `subagent`.
