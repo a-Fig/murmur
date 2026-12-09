@@ -174,6 +174,9 @@ func Run(ctx context.Context, o Options, restart func()) {
 	var checked time.Time
 	asked := ""        // the release a person asked to install (Install), which the next check does
 	requested := false // a person asked for the next check (Check), which asks GitHub
+	// A stop is this updater's, not the last daemon's: the folder may be writable since, and until
+	// a lookup works the old note would have mur version say no update comes (#1406).
+	noteStopped(o.GitDir, false)
 	// seen is the write of the machine's shared answers this daemon has taken account of: another
 	// daemon's write since asks for a check, which takes its answer (shared.go). pick moves it on
 	// past this daemon's own write, unless another's came first.
@@ -217,7 +220,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				continue
 			}
 			// Not before it runs: an installer may still be writing it, and a daemon restarted onto
-			// a binary that doesn't start is no daemon. The hourly check doesn't wait for this.
+			// a binary that doesn't start is no daemon. The hourly check waits too (#1375).
 			v := binaryVersion(o.Executable)
 			if v == "" {
 				if !waiting {
@@ -273,7 +276,23 @@ func Run(ctx context.Context, o Options, restart func()) {
 			}
 			report(Status{Latest: latest, Off: true})
 		} else {
-			done, latest, err := install(ctx, o, original, want)
+			done, own, latest, err := installFrom(ctx, o, original, want)
+			// A binary another clone or an installer put in place is restarted onto only once it
+			// runs, as the watch does: it may be half copied, built for another machine, or held by
+			// antivirus, and a daemon restarted onto it would be no daemon (#1375). The watch,
+			// every few seconds, restarts once it answers.
+			if done && !own && binaryVersion(o.Executable) == "" {
+				if !waiting {
+					o.Log.Printf("self-update: another binary is in place, but it doesn't say its version yet; waiting for it")
+				}
+				waiting = true
+				if now {
+					// A person's Update now is answered, not left saying "Installing" (Sol's review).
+					report(Status{Failed: true, Asked: true, Error: "another binary was put in place, and it doesn't run yet"})
+				}
+				timer.Reset(nextCheck(answered, o.Every))
+				continue
+			}
 			if done {
 				// The binary in place says which release a restart starts: another may have put
 				// one in, not the release this check found, or none it read.
@@ -299,8 +318,9 @@ func Run(ctx context.Context, o Options, restart func()) {
 			other := errors.Is(err, errNotAsked)
 			turnedOff := errors.Is(err, errTurnedOff)
 			off = off || turnedOff
-			if errors.Is(err, os.ErrPermission) || errors.Is(err, errNoLink) {
+			if unwritable(err) || errors.Is(err, errNoLink) {
 				stopped = err
+				markStopped(o.GitDir) // install may have recorded the release before it failed
 			}
 			s := Status{Latest: latest, Off: off, Failed: err != nil && !other && !turnedOff, Asked: now, Stopped: stopped != nil}
 			if err != nil && now {
@@ -311,7 +331,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				timer.Reset(checkGap)
 				continue
 			}
-			if errors.Is(err, os.ErrPermission) {
+			if unwritable(err) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
 			} else if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
@@ -398,6 +418,16 @@ func keepHTTPS(req *http.Request, via []*http.Request) error {
 // a check picked isn't the one to install by the time it has downloaded.
 var errNotAsked = errors.New("another release is out")
 
+// unwritable says err means the binary's folder can't be written, so no install there will work
+// until something outside the daemon changes: permission denied, or a read-only file system, as a
+// Nix store or a mount made read-only is (EROFS, which isn't os.ErrPermission, #1407).
+func unwritable(err error) bool {
+	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS)
+}
+
+// updateLock is proc.Lock, for the binary's update lock. A variable, for the test.
+var updateLock = proc.Lock
+
 // errBusy says another daemon's updater holds the binary's update lock: it is checking or installing.
 var errBusy = errors.New("another updater is checking")
 
@@ -412,25 +442,32 @@ func attempt(ctx context.Context, o Options, original os.FileInfo) (done bool, l
 
 // install is attempt, and if want isn't "", installs only that release: a person asked for it.
 func install(ctx context.Context, o Options, original os.FileInfo, want string) (done bool, latest string, err error) {
+	done, _, latest, err = installFrom(ctx, o, original, want)
+	return done, latest, err
+}
+
+// installFrom is install, and says whether a binary in place is its own (own) or one another
+// updater or an installer put there, which hasn't been seen to run.
+func installFrom(ctx context.Context, o Options, original os.FileInfo, want string) (done, own bool, latest string, err error) {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
 	// Serialize daemons from different clones sharing this install. Never replace a binary
 	// another updater has already installed with a release selected by this older process.
-	lock, err := proc.Lock(o.Executable + ".update.lock")
+	lock, err := updateLock(o.Executable + ".update.lock")
 	if errors.Is(err, proc.ErrLocked) {
-		return false, latest, errBusy
+		return false, false, latest, errBusy
 	}
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	defer lock.Close()
 	current, err := Identity(o.Executable)
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	if !os.SameFile(original, current) {
-		return true, latest, nil
+		return true, false, latest, nil
 	}
 	// Going back to stable from a prerelease (Back) takes the latest stable release, older or not.
 	// After that, no prerelease installs that isn't newer than the one gone back from, on either
@@ -439,84 +476,84 @@ func install(ctx context.Context, o Options, original os.FileInfo, want string) 
 	clearSkip(ctx, o, o.Version)
 	rel, back, err := target(ctx, o, skip)
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	if rel == nil {
 		if want != "" {
-			return false, "", fmt.Errorf("%s isn't a release to install now", want)
+			return false, false, "", fmt.Errorf("%s isn't a release to install now", want)
 		}
-		return false, "", nil
+		return false, false, "", nil
 	}
 	recordRelease(o.GitDir, rel)
 	latest = strings.TrimPrefix(rel.Tag, "v")
 	if want != "" && !same(want, rel.Tag) {
-		return false, latest, fmt.Errorf("%w: %s is the release to install now, not %s", errNotAsked, latest, want)
+		return false, false, latest, fmt.Errorf("%w: %s is the release to install now, not %s", errNotAsked, latest, want)
 	}
 	if !back && !newer(rel.Tag, o.Version) {
-		return false, latest, nil
+		return false, false, latest, nil
 	}
 	name := assetName(o.OS, o.Arch)
 	if name == "" {
-		return false, latest, fmt.Errorf("no release binary for %s/%s", o.OS, o.Arch)
+		return false, false, latest, fmt.Errorf("no release binary for %s/%s", o.OS, o.Arch)
 	}
 	urls := map[string]string{}
 	for _, a := range rel.Assets {
 		urls[a.Name] = a.URL
 	}
 	if urls[name] == "" || urls["SHA256SUMS"] == "" {
-		return false, latest, errors.New("missing release assets")
+		return false, false, latest, errors.New("missing release assets")
 	}
 	sums, err := get(ctx, o, urls["SHA256SUMS"], 1<<20)
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	data, err := get(ctx, o, urls[name], 128<<20)
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	if err = verify(data, sums, name); err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	if ctx.Err() != nil {
-		return false, latest, ctx.Err()
+		return false, false, latest, ctx.Err()
 	}
 	// An install.ps1 from before #1198 takes no lock, and a binary swapped by hand takes none. Do
 	// not overwrite a reinstall that completed while the release was downloading; restart onto it
 	// instead.
 	current, err = Identity(o.Executable)
 	if err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	if !os.SameFile(original, current) {
-		return true, latest, nil
+		return true, false, latest, nil
 	}
 	// A person may have gone back to stable from this version while the release downloaded: that
 	// choice wins over a release picked before it, and the next check, which Back asks for, goes back.
 	if !back && same(skipped(ctx, o.GitDir, o.Version), o.Version) {
-		return false, latest, nil
+		return false, false, latest, nil
 	}
 	// Or turned updates off, or moved to stable releases, which the check read before the download
 	// (#1197). Off doesn't stop an install a person asked for (want), which is for updates off; a
 	// prerelease after a move to stable isn't installed even then, as the person asked for it
 	// on the channel they have since left.
 	if want == "" && Off(ctx, o.Getenv, o.GitDir) {
-		return false, latest, errTurnedOff
+		return false, false, latest, errTurnedOff
 	}
 	if !back && prerelease(rel.Tag) && !Prerelease(ctx, o.GitDir) {
-		return false, latest, fmt.Errorf("%w: updates moved to stable releases while %s downloaded", errNotAsked, latest)
+		return false, false, latest, fmt.Errorf("%w: updates moved to stable releases while %s downloaded", errNotAsked, latest)
 	}
 	// Or gone back to stable from the very prerelease downloaded, in another install or clone
 	// (#1212): the hold is read again here against the release about to go in, not the one
 	// running, which the check above compares. Update now too: it asks for what the page showed.
 	if hold := last(configValues(ctx, o.GitDir, skipKey), "").value; !back && validVersion(hold) && prerelease(rel.Tag) && !newer(rel.Tag, hold) {
-		return false, latest, fmt.Errorf("%w: %s is held back, since this machine went back to stable from %s", errNotAsked, latest, strings.TrimPrefix(hold, "v"))
+		return false, false, latest, fmt.Errorf("%w: %s is held back, since this machine went back to stable from %s", errNotAsked, latest, strings.TrimPrefix(hold, "v"))
 	}
 	if err = replace(o.Executable, data, o.OS, osFiles); err != nil {
-		return false, latest, err
+		return false, false, latest, err
 	}
 	clearSkip(ctx, o, latest)
 	o.Log.Printf("self-update: %s -> %s", o.Version, latest)
-	return true, latest, nil
+	return true, true, latest, nil
 }
 
 // target is the release a check would install, nil for none, given skip, the release gone back to
@@ -555,6 +592,7 @@ func lookStopped(ctx context.Context, o Options) Status {
 	if !envOff(o.Getenv) {
 		s.Latest, _ = look(ctx, o)
 	}
+	markStopped(o.GitDir)
 	return s
 }
 
@@ -684,14 +722,37 @@ var osFiles = files{renameRetried, os.Link}
 // and Windows refuses to rename a file over one that any process has open, whatever it shares:
 // another daemon's install that met a look failed, and waited an hour for its next check.
 // Antivirus opens a new binary to scan it as well.
+//
+// One still refused at the end is errRenameBusy, not the access-denied error Windows gives, which
+// Go reports as os.ErrPermission: Run takes that to mean the folder can't be written and stops
+// updating until the daemon restarts, where the next hour's try would likely work (#1375).
+//
+// Windows gives the same error for a rename over a file marked read-only, which no wait fixes, so
+// that one is returned as it came, at once, and Run stops on it as before #1375 (#1545).
 func renameRetried(from, to string) error {
 	err := os.Rename(from, to)
+	if err != nil && runtime.GOOS == "windows" && busy(err) && readOnly(to) {
+		return err
+	}
 	for deadline := time.Now().Add(renameTries); err != nil && runtime.GOOS == "windows" && busy(err) && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 		err = os.Rename(from, to)
 	}
+	if err != nil && runtime.GOOS == "windows" && busy(err) {
+		return fmt.Errorf("%w: %v", errRenameBusy, err)
+	}
 	return err
 }
+
+// readOnly says the file at path is marked read-only, which Go reports on Windows as a mode with no
+// write bits.
+func readOnly(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode().Perm()&0o200 == 0
+}
+
+// errRenameBusy is a rename Windows kept refusing for renameTries, as the file was open.
+var errRenameBusy = errors.New("the binary stayed in use")
 
 // renameTries is how long renameRetried tries a rename Windows refuses while a file is open.
 const renameTries = 5 * time.Second
@@ -862,6 +923,10 @@ func Identity(path string) (os.FileInfo, error) {
 // latest is the latest release last seen on the clone's channel, kept in its state dir.
 type latest struct {
 	Latest string `json:"latest"` // its version, without the v
+	// Stopped says the daemon's updater had stopped (Status.Stopped) when it last wrote this, so
+	// Latest isn't coming on its own (#1406). A check by a working updater writes the file anew,
+	// without it.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 func latestPath(gitDir string) string { return filepath.Join(gitDir, brand.StateDir, "latest.json") }
@@ -882,6 +947,37 @@ func recordLatest(gitDir, tag string) {
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		os.Rename(tmp, path)
 	}
+}
+
+// markStopped notes in the clone's latest.json that its updater has stopped, keeping the file's
+// time, which is when GitHub answered (Checked). With no file, there is no release to note it on.
+func markStopped(gitDir string) { noteStopped(gitDir, true) }
+
+// noteStopped sets or clears latest.json's Stopped, keeping the file's time.
+func noteStopped(gitDir string, stopped bool) {
+	path := latestPath(gitDir)
+	b, err := os.ReadFile(path)
+	fi, statErr := os.Stat(path)
+	var l latest
+	if gitDir == "" || err != nil || statErr != nil || json.Unmarshal(b, &l) != nil || l.Latest == "" || l.Stopped == stopped {
+		return
+	}
+	l.Stopped = stopped
+	b, _ = json.Marshal(l)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, path) == nil {
+		os.Chtimes(path, fi.ModTime(), fi.ModTime())
+	}
+}
+
+// Stopped says the updater of the clone at gitDir had stopped when it last noted the latest
+// release, so `mur version` doesn't say a newer one installs on its own.
+func Stopped(gitDir string) bool {
+	var l latest
+	if b, err := os.ReadFile(latestPath(gitDir)); err == nil {
+		json.Unmarshal(b, &l)
+	}
+	return l.Stopped
 }
 
 // recordRelease records rel as the latest, as of when GitHub said so, which may be another

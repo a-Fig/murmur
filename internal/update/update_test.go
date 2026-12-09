@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -592,7 +593,10 @@ func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
 	for _, c := range []struct {
 		err     error
 		stopped bool
-	}{{os.ErrPermission, true}, {errNoLink, true}, {errors.New("the swap failed"), false}} {
+	}{
+		{os.ErrPermission, true}, {errNoLink, true}, {errors.New("the swap failed"), false},
+		{&os.PathError{Op: "open", Path: "mur.update.lock", Err: syscall.EROFS}, true}, // a read-only file system (#1407)
+	} {
 		t.Run(c.err.Error(), func(t *testing.T) {
 			osFiles = files{rename: func(_, _ string) error { return c.err }, link: os.Link}
 			srv := releases(t, "v1.2.4", []rel{{"v1.2.4", false}})
@@ -612,6 +616,33 @@ func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
 				t.Errorf("reported %+v, want one failed check that found 1.2.4, with Stopped %v", got, c.stopped)
 			}
 		})
+	}
+}
+
+// On a read-only file system the update lock can't be opened (EROFS): the updater stops, and
+// looks up the release out at once, so About doesn't say "Up to date" while one is (#1407).
+func TestAReadOnlyFileSystemStopsAndLooks(t *testing.T) {
+	was := updateLock
+	t.Cleanup(func() { updateLock = was })
+	updateLock = func(path string) (*proc.Held, error) {
+		return nil, &os.PathError{Op: "open", Path: path, Err: syscall.EROFS}
+	}
+	srv := releases(t, "v1.2.4", []rel{{"v1.2.4", false}})
+	path := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var got []Status
+	Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64",
+		Client: srv.Client(), Getenv: noEnv, Report: func(s Status) {
+			if got = append(got, s); len(got) == 2 {
+				cancel()
+			}
+		}}, func() { t.Error("restarted") })
+	if len(got) != 2 || !got[0].Stopped || got[0].Latest != "" || !got[1].Stopped || !got[1].Failed || got[1].Latest != "1.2.4" {
+		t.Errorf("reported %+v, want a stop, then the release it looked up, still stopped", got)
 	}
 }
 
@@ -890,22 +921,20 @@ func TestManualReinstallDuringDownload(t *testing.T) {
 }
 
 // A reinstall between the process starting and the updater starting (it waits for the daemon's first
-// sync) is not this process's binary to replace, even with a release newer than this process.
+// sync) is not this process's binary to replace, even with a release newer than this process. The
+// reinstall runs, as one the check restarts onto must (#1375).
 func TestReinstallBeforeTheUpdaterStarted(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mur")
+	path := exeName(t.TempDir())
 	if err := os.WriteFile(path, []byte("running"), 0755); err != nil {
 		t.Fatal(err)
 	}
+	holdRunning(t, path)
 	running, err := Identity(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manual := []byte("manual prerelease")
-	for _, err := range []error{os.WriteFile(path+".manual", manual, 0755), os.Rename(path, path+".old"), os.Rename(path+".manual", path)} {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	t.Setenv(standInEnv, "1.3.0-rc.1")
+	standIn(t, path) // the manual reinstall, a prerelease
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("asked for %s instead of restarting onto the reinstall", r.URL.Path)
 		http.NotFound(w, r)
@@ -919,8 +948,8 @@ func TestReinstallBeforeTheUpdaterStarted(t *testing.T) {
 	if !restarted {
 		t.Error("no restart onto the reinstall")
 	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, manual) {
-		t.Errorf("reinstall overwritten: %q (%v)", got, err)
+	if v := binaryVersion(path); v != "1.3.0-rc.1" {
+		t.Errorf("reinstall overwritten: it says %q", v)
 	}
 }
 
@@ -940,6 +969,34 @@ func TestNewerFromRecordedLatest(t *testing.T) {
 	recordLatest(gitDir, "not-a-version")
 	if got := Newer(gitDir, "0.2.0"); got != "0.3.0" {
 		t.Errorf("a malformed tag replaced the record: %q", got)
+	}
+}
+
+// A stopped updater's note sticks to the recorded release without moving when it was checked, and
+// a working updater's next record takes it off (#1406).
+func TestStoppedIsNotedOnTheLatest(t *testing.T) {
+	gitDir := t.TempDir()
+	markStopped(gitDir)
+	if Stopped(gitDir) {
+		t.Fatal("stopped with no release recorded")
+	}
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	recordRelease(gitDir, &release{Tag: "v0.3.0", checked: at})
+	if Stopped(gitDir) {
+		t.Fatal("stopped before it was noted")
+	}
+	markStopped(gitDir)
+	if !Stopped(gitDir) || Newer(gitDir, "0.2.0") != "0.3.0" || !Checked(gitDir).Equal(at) {
+		t.Fatalf("after markStopped: stopped %v, newer %q, checked %v (want %v)", Stopped(gitDir), Newer(gitDir, "0.2.0"), Checked(gitDir), at)
+	}
+	noteStopped(gitDir, false) // a new updater starting
+	if Stopped(gitDir) || Newer(gitDir, "0.2.0") != "0.3.0" || !Checked(gitDir).Equal(at) {
+		t.Errorf("after a new updater's start: stopped %v, newer %q, checked %v", Stopped(gitDir), Newer(gitDir, "0.2.0"), Checked(gitDir))
+	}
+	markStopped(gitDir)
+	recordLatest(gitDir, "v0.3.0")
+	if Stopped(gitDir) {
+		t.Error("a working updater's record kept the stop")
 	}
 }
 
@@ -1116,5 +1173,40 @@ func TestBackupsAreClearedAtEveryCheck(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the binary itself: %v", err)
+	}
+}
+
+// A daemon that starts clears the last one's stop, even when its first lookup fails: its updater
+// hasn't stopped, so mur version mustn't say no update comes (#1406, Sol's review).
+func TestANewUpdaterClearsTheLastOnesStop(t *testing.T) {
+	srv, _, fail := releasesServer(t, "v1.2.4")
+	fail.Store(true)
+	gitDir := repo(t)
+	recordLatest(gitDir, "v1.2.4")
+	markStopped(gitDir)
+	path := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(path, []byte("running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	reports := make(chan Status, 8)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, Options{Version: "1.2.3", GitDir: gitDir, Executable: path, URL: srv.URL, Client: srv.Client(),
+			Every: time.Hour, Watch: time.Hour, Getenv: noEnv, Report: func(s Status) { reports <- s }}, func() { t.Error("restarted") })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case s := <-reports:
+		if !s.Failed || s.Stopped {
+			t.Errorf("first check reported %+v, want a failed check, not stopped", s)
+		}
+	case <-ctx.Done():
+		t.Fatal("no report")
+	}
+	if Stopped(gitDir) {
+		t.Error("the last daemon's stop outlived the restart")
 	}
 }

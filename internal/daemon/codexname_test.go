@@ -162,6 +162,9 @@ func TestACodexThreadMovesAtRegistrationAndStaysMoved(t *testing.T) {
 
 	// The app's server drops, and in its grace a third program goes on with the thread.
 	appConn.Close()
+	// Until the daemon has seen the drop, cccccc is still connected, and its return below would be
+	// refused as an ID in use (#1424).
+	b.dropped(app)
 	third, _ := b.agentSession("dddddd", "codex", 900, codexIn("thread-1"))
 	b.nameIs(third, name)
 	back, _ := b.agentSession("cccccc", "codex", 800, codexIn("thread-1"))

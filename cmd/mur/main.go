@@ -217,7 +217,7 @@ func main() {
 	case "docs":
 		err = runDocs(args, os.Stdout)
 	case "version", "--version":
-		fmt.Println(brand.Command, version)
+		fmt.Println(versionLine(version))
 		noteNewer(ctx, os.Stderr)
 	case "help", "-h", "--help":
 		err = runHelp(args, os.Stdout)
@@ -467,6 +467,11 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 	return err
 }
 
+// versionLine is the first line `mur version` prints, "mur 0.9.1". Running daemons read it from a
+// new binary in place before they restart onto it (update.binaryVersion), older releases'
+// included, so its form stays: the command, one space, the version, nothing after.
+func versionLine(v string) string { return brand.Command + " " + v }
+
 // noteNewer says so when the clone in the current directory last heard of a newer release, from its
 // daemon's update check. It writes to stderr, so stdout stays the one line scripts read.
 func noteNewer(ctx context.Context, w io.Writer) {
@@ -475,10 +480,19 @@ func noteNewer(ctx context.Context, w io.Writer) {
 		return
 	}
 	if latest := update.Newer(gitDir, version); latest != "" {
-		fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\n", brand.Product, latest)
 		// The installer's line only where the installer would replace this binary, as the page
 		// gives it (#1217): elsewhere it would add a second copy beside this one.
-		_, fromInstaller := installerBinary()
+		exe, fromInstaller := installerBinary()
+		if update.Stopped(gitDir) {
+			// The daemon's updater can't replace the binary, so the release won't come on its own
+			// (#1406).
+			if exe == "" {
+				exe = "this binary"
+			}
+			fmt.Fprintf(w, "%s %s is out. %s's daemon can't replace %s, so it won't update on its own.\n", brand.Product, latest, brand.Product, exe)
+		} else {
+			fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\n", brand.Product, latest)
+		}
 		if line := installLine(latest); line != "" && fromInstaller && !update.EnvOff(os.Getenv) {
 			fmt.Fprintf(w, "To update by hand, run the install again:\n  %s\n", line)
 		}

@@ -338,6 +338,7 @@ func (d *Daemon) checkPresenceLocked(dev, ref string, c bus.Commit, pres bus.Pre
 		switch {
 		case pin == nil:
 			d.st.Pins[dev] = &keyPin{Sign: seal.Key, Box: pres.BoxKey}
+			clear(d.keyWaits) // a pin changes how a log is judged (keyWait)
 			d.saveLocked()
 			d.kickHistory() // the page's history can now take the device's signed events (signed.go)
 		case pin.Box != pres.BoxKey:

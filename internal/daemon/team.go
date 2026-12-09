@@ -108,7 +108,8 @@ func (d *Daemon) addTeamKeysLocked(keys bus.Keyring) bool {
 	if !added {
 		return false
 	}
-	d.kickHistory() // the page's earlier messages that this key opens
+	clear(d.keyWaits) // a log that waited for a key is read again: this may be it
+	d.kickHistory()   // the page's earlier messages that this key opens
 	raw := map[string]string{}
 	for id, k := range d.teamKeys {
 		raw[id] = hex.EncodeToString(k.Bytes())
@@ -305,6 +306,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 				if checkOwner {
 					d.repoModeStamp.Add(1)
 					d.st.TeamOwner = nil
+					clear(d.keyWaits)
 					d.autoRotateChangedLocked()
 				}
 			}

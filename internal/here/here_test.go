@@ -41,6 +41,12 @@ func TestCallerOfASharedProcess(t *testing.T) {
 	if got := Caller([]Session{a, b}, []int{100}, 0, "bbb"); !slices.Equal(got, []Session{b}) {
 		t.Errorf("by session ID: %+v, want %+v", got, b)
 	}
+	// An ID neither has (a /clear changed it) says nothing about which is the command's, and the
+	// agent that started this one (200) is never it (#1370).
+	outer := Session{ServerPID: 20, ClientPID: 200, ClaudeSession: "ccc"}
+	if got := Caller([]Session{a, b, outer}, []int{100, 200}, 0, "zzz"); len(got) != 2 || slices.Contains(got, outer) {
+		t.Errorf("an ID neither has: %+v, want both of process 100's", got)
+	}
 }
 
 // A move reaches the server of that agent process, and only with the same start time and Claude

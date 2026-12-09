@@ -101,6 +101,88 @@ func TestAnotherBinaryInPlaceRestartsTheDaemon(t *testing.T) {
 	}
 }
 
+// The hourly check, like the watch, restarts onto another binary in place only once it says its
+// version: before #1375 it restarted onto one half written (Sonnet's review of main at 4c4aca1e).
+// A person's Update now meanwhile is answered as failed (Sol's review).
+func TestTheHourlyCheckWaitsForAnotherBinaryToRun(t *testing.T) {
+	was := checkGap
+	checkGap = 10 * time.Millisecond
+	t.Cleanup(func() { checkGap = was })
+	path := exeName(t.TempDir())
+	if err := os.WriteFile(path, []byte("running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	holdRunning(t, path)
+	checks := make(chan struct{}, 64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checks <- struct{}{}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	restarted := make(chan struct{})
+	install := make(chan string)
+	reports := make(chan Status, 64)
+	logs := &lockedBuf{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// The watch is an hour away, so only the "hourly" check, every 50 ms, can restart.
+		Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, Client: srv.Client(),
+			Every: 50 * time.Millisecond, Watch: time.Hour, Log: log.New(logs, "", 0), Getenv: noEnv,
+			Install: install, Report: func(s Status) { reports <- s }},
+			func() { close(restarted) })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-checks:
+	case <-ctx.Done():
+		t.Fatal("no first check")
+	}
+	if err := os.WriteFile(path+".new", []byte("another clone's install, half written"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameRetried(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+	for !strings.Contains(logs.String(), "doesn't say its version yet") {
+		select {
+		case <-restarted:
+			t.Fatal("the hourly check restarted onto a binary that doesn't say its version")
+		case <-ctx.Done():
+			t.Fatalf("no check found the binary in place; logged %q", logs.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	for len(reports) > 0 {
+		<-reports
+	}
+	install <- "1.2.4"
+	for asked := false; !asked; {
+		select {
+		case s := <-reports:
+			if asked = s.Asked; asked && (!s.Failed || s.Error == "") {
+				t.Errorf("Update now while waiting reported %+v, want a failure", s)
+			}
+		case <-ctx.Done():
+			t.Fatal("Update now while waiting wasn't answered")
+		}
+	}
+	select {
+	case <-restarted:
+		t.Fatal("restarted onto a binary that doesn't say its version")
+	default:
+	}
+	t.Setenv(standInEnv, "1.2.4")
+	standIn(t, path)
+	select {
+	case <-restarted:
+	case <-ctx.Done():
+		t.Fatal("no restart once the binary in place ran")
+	}
+}
+
 // A binary moved aside and not yet replaced, as an installer of the old kind leaves it for a moment,
 // is no replacement.
 func TestAMissingBinaryIsNoReplacement(t *testing.T) {

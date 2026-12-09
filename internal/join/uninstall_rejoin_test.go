@@ -469,19 +469,12 @@ func TestUninstallDoesNotSayToDeleteWhatMayRecordAClone(t *testing.T) {
 				return os.ReadDir(dir)
 			})
 		}, "Problems above"},
-		{"a link to a folder that isn't there", func(t *testing.T, dir string, _ clones.Clone) {
-			real := filepath.Join(t.TempDir(), "real")
-			if err := os.Rename(dir, real); err != nil {
-				t.Fatal(err)
-			}
-			linkOrSkip(t, real, dir)
-			if err := os.Rename(real, real+"-away"); err != nil {
-				t.Fatal(err)
-			}
-		}, "Problems above"},
+		// A record's folder that is a link to one that isn't there is refused before anything is
+		// changed since #1352, so there is no report to look at: TestUninstallRefusesARecordAway.
+		// Kept as a clone since #1356, its target away or not.
 		{"a clone's file that is a link", func(t *testing.T, dir string, _ clones.Clone) {
 			linkOrSkip(t, filepath.Join(filepath.Dir(dir), "away.json"), filepath.Join(dir, "0123456789abcdef.json"))
-		}, "what the record still holds, above,"},
+		}, "Not done above"},
 	} {
 		for _, at := range []string{"a folder", "a link", "a folder whose sessions are a link"} {
 			t.Run(c.name+", in "+at, func(t *testing.T) {
