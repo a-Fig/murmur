@@ -507,6 +507,8 @@ type SessionInfo struct {
 	// TurnRoute says the session's daemon has a way to hand over a message as a turn without a
 	// hook. A daemon from before #888 leaves this unset, so peers make no promise of a turn.
 	TurnRoute bool `json:"turnRoute,omitempty"`
+	// MuseRoute says the session can take a turn through Muse's session messaging.
+	MuseRoute bool `json:"museRoute,omitempty"`
 	// Muted is the names of the sessions this one has muted (#27), at most MaxMuted: it gets
 	// nothing they send. A daemon from before mutes ignores it, and still delivers to this
 	// session's device, which is the one that drops the message.

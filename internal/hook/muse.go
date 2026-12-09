@@ -1,6 +1,9 @@
 package hook
 
-import "os"
+import (
+	"encoding/json"
+	"os"
+)
 
 // Muse Code's hook (#461). Muse takes Claude Code's hooks in its settings.json, with Claude Code's
 // payload and answers: PostToolUse's additionalContext and UserPromptSubmit's reach the model, and
@@ -23,8 +26,18 @@ import "os"
 // museSessionEnv is where Muse gives what it runs the session's ID.
 const museSessionEnv = "MUSE_SESSION_ID"
 
-// museSideSession says a Muse hook payload is a side session's, not the session's.
+// museSideSession recognizes the side sessions Muse runs after Stop. On 1.4.28 (2026-12-08)
+// the reminder model's PreLLMCall used the terminal's own session_id, with only its decision tool.
 func museSideSession(in input) bool {
 	own := os.Getenv(museSessionEnv)
-	return own != "" && in.SessionID != own
+	if own != "" && in.SessionID != own {
+		return true
+	}
+	if in.Event != preLLM {
+		return false
+	}
+	var tools []struct {
+		Name string `json:"name"`
+	}
+	return json.Unmarshal(in.Tools, &tools) == nil && len(tools) == 1 && tools[0].Name == "submit_reminder_decision"
 }

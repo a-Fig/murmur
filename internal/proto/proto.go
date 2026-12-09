@@ -36,6 +36,8 @@ const (
 	// worktree at the start and credits the commits that appeared by the end (#21).
 	OpToolStart = "toolstart"
 	OpToolEnd   = "toolend"
+	// OpTurnStart marks the session busy without taking notices from its inbox.
+	OpTurnStart = "turnstart"
 	// OpTurnEnd is the hook at the end of a turn (Claude Code's Stop): what the session was told of
 	// and didn't read keeps the turn going, where the hook can do that (Continues), and the session
 	// is idle otherwise (#202).
@@ -264,6 +266,9 @@ type Request struct {
 	// Continues says, on OpTurnEnd, that the hook can keep the turn going with messages (Claude
 	// Code's Stop hook, by blocking the stop): the reply's Read is what it should give.
 	Continues bool `json:"continues,omitempty"`
+	// MuseTurn identifies the turn on Muse's start and failure hooks. An async Interrupt may
+	// reach the daemon after the next turn has started.
+	MuseTurn string `json:"museTurn,omitempty"`
 	// Whole says, on OpNotices, that the hook prints the reply's Read. A hook from before it
 	// prints only Messages, so the daemon gives it a message's subject, and keeps the message in the
 	// inbox, even where the page says to give it whole (#229). An older daemon ignores it, and gives
@@ -374,12 +379,24 @@ type Route struct {
 	// XDG_STATE_HOME is that of whichever session started it (#486). Only a server from before #486
 	// leaves it empty, and the command then has the daemon's.
 	OpenCodeState string `json:"openCodeState,omitempty"`
+	// MuseCLI is the Muse executable that started the server. Its directories can differ from
+	// the daemon's when sessions run with separate configurations.
+	MuseCLI string  `json:"museCli,omitempty"`
+	MuseEnv MuseEnv `json:"museEnv,omitzero"`
 	// Child says the client started the conversation Native names for another of its own: Codex
 	// marks a tool call of a thread it spawned as a subagent's (thread_source "subagent" in
 	// x-codex-turn-metadata), and ParentNative is the thread that spawned it, as the call names
 	// it. The daemon takes it only outside T3, as it takes Codex's state (#454, #487).
 	Child        bool   `json:"child,omitempty"`
 	ParentNative string `json:"parentNative,omitempty"`
+}
+
+// MuseEnv names the directories Muse needs to find the session's local registry.
+type MuseEnv struct {
+	Home       string `json:"home,omitempty"`
+	ConfigHome string `json:"configHome,omitempty"`
+	DataHome   string `json:"dataHome,omitempty"`
+	RuntimeDir string `json:"runtimeDir,omitempty"`
 }
 
 // Hello registers a session.

@@ -61,12 +61,11 @@ is what the page shows. The states are defined in [delivery](delivery.md).
   The page shows no ticks for it.
   The sender is told once: when every recipient whose
   device writes marks has got that far, or after `TellWait` (30 minutes) with where it is with each.
-  A message handed over as a turn counts as delivered: the client holds the turn whole, and it is
-  how an idle session in T3 gets a message. The notice says which recipients got it as a turn. It
-  doesn't count as read, as the turn may still wait in T3's queue: the mark becomes read once the
-  turn's prompt comes (#611), and the sender is told then (#654). A recipient that sends no prompt
-  stays handed over, so asking it for read waits the 30 minutes: Pi, OpenCode and Grok, a
-  session with no hook, and a device whose daemon is older than #611.
+  A handoff counts as delivered. The notice says which clients the message went to. The mark
+  becomes read once the hook reports the turn's prompt (#611), and the sender is told then (#654).
+  A handoff to a client that sends no matching prompt stays handed over. A sender asking for a
+  read receipt waits the 30 minutes. This includes Muse session messaging on Linux, where a peer
+  turn has no `UserPromptSubmit` event.
   A message with nobody to wait for (every recipient's device too old, or nobody there) is told so in
   `send`'s result, and nothing is kept.
 - **The telling is a notice from Murmur itself**, in the sender's inbox: a message from this device's

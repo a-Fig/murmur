@@ -956,7 +956,15 @@ func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 	}
 	var byID, byProcess []*session
 	for _, s := range sessions {
-		if !s.dropped.IsZero() || !isAgent(s.agent, req.Agent) {
+		if !isAgent(s.agent, req.Agent) {
+			continue
+		}
+		if !s.dropped.IsZero() {
+			// Muse can finish a turn while its MCP server reconnects. Record the end by the
+			// registered conversation ID so the terminal can take a handoff when it returns.
+			if req.Agent == "muse" && req.Op == proto.OpTurnEnd && s.route.Native == req.ClaudeSession {
+				byID = append(byID, s)
+			}
 			continue
 		}
 		if kiroPID != 0 && s.clientPID != kiroPID {
@@ -1034,21 +1042,22 @@ func (d *Daemon) hookOffLocked(s *session) bool {
 // session's first call may come at the start of a turn whose prompt preceded the hook's install.
 const hookGrace = time.Minute
 
-// peerHookOffLocked reports whether the hook is off and whether the daemon has a route to deliver
-// a turn without it, from the live session here or another device's presence. Caller holds mu.
-func (d *Daemon) peerHookOffLocked(dev, sess string) (off, turnRoute bool) {
+// peerDeliveryLocked reads the hook and turn routes from a local session or another device's
+// presence. Caller holds mu.
+func (d *Daemon) peerDeliveryLocked(dev, sess string) (off, turnRoute, museRoute bool) {
 	if dev == d.device {
 		if s := d.sessions[sess]; s != nil {
-			return d.hookOffLocked(s), viaOf(s.route, s.dropped.IsZero()) != ""
+			via := viaOf(s.route, s.dropped.IsZero())
+			return d.hookOffLocked(s), via != "", via == viaMuse
 		}
-		return false, false
+		return false, false, false
 	}
 	if p := d.peers[dev]; p != nil {
 		for _, s := range p.pres.Sessions {
 			if s.ID == sess {
-				return s.HookOff, s.TurnRoute
+				return s.HookOff, s.TurnRoute, s.MuseRoute
 			}
 		}
 	}
-	return false, false
+	return false, false, false
 }

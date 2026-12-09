@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -62,6 +63,38 @@ func TestCodexRouteNamesTheCodexThatStartedTheServer(t *testing.T) {
 	t.Setenv("T3CODE_CLI_PATH", "/home/u/.t3/bin/t3")
 	if r := routeFromEnv("codex"); r.CodexCLI != "" {
 		t.Errorf("inside T3 the route names Codex's program: %+v", r)
+	}
+}
+
+func TestMuseRouteNamesTheMuseThatStartedTheServer(t *testing.T) {
+	t.Setenv("T3CODE_CLI_PATH", "")
+	t.Setenv("T3CODE_HOME", "")
+	t.Setenv("MUSE_SESSION_ID", "muse-test")
+	t.Setenv("HOME", "/session")
+	t.Setenv("XDG_CONFIG_HOME", "/session/config")
+	t.Setenv("XDG_DATA_HOME", "/session/data")
+	t.Setenv("XDG_RUNTIME_DIR", "/session/run")
+	exe := abs(t, "muse-bin-1.4.28-R10562.1")
+	startedBy(t, 4242, exe)
+	h := helloFor("muse", t.TempDir())
+	if h.Native != "muse-test" {
+		t.Fatalf("native session = %q", h.Native)
+	}
+	if runtime.GOOS != "linux" {
+		if h.MuseCLI != "" {
+			t.Fatalf("%s has a Muse CLI route: %+v", runtime.GOOS, h.Route)
+		}
+		return
+	}
+	want := proto.Route{Native: "muse-test", MuseCLI: exe, MuseEnv: proto.MuseEnv{
+		Home: "/session", ConfigHome: "/session/config", DataHome: "/session/data", RuntimeDir: "/session/run",
+	}}
+	if h.Route != want {
+		t.Errorf("route = %+v, want %+v", h.Route, want)
+	}
+	t.Setenv("T3CODE_CLI_PATH", "/t3/bin/t3")
+	if r := routeFromEnv("muse"); r.MuseCLI != "" || r.T3CLI == "" {
+		t.Errorf("inside T3: %+v", r)
 	}
 }
 

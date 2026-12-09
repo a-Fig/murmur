@@ -48,6 +48,8 @@ func museEnv() []string {
 	vars := []string{t3CLIEnv, "T3CODE_HOME"}
 	if runtime.GOOS == "windows" {
 		vars = append(vars, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME", "PROGRAMDATA")
+	} else if runtime.GOOS == "linux" {
+		vars = append(vars, "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")
 	}
 	return vars
 }
@@ -130,14 +132,21 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 	return did, changed, herr
 }
 
-// museHookEvents are the events join puts the hook on, the fewest that do its work, as in Codex: a
-// prompt marks the session at work, and its words mark a message handed over as the turn read
-// (#611); a tool call brings the notices; and Stop ends the turn, keeping it going with what wasn't
-// read (#202).
-var museHookEvents = []struct{ name, matcher string }{
-	{"UserPromptSubmit", ""},
-	{"PostToolUse", "*"},
-	{"Stop", ""},
+const museInterrupt = "Interrupt"
+
+// A prompt marks the session at work, and its words mark a message handed over as the turn read
+// (#611). A tool call brings notices, and Stop keeps the turn going with what wasn't read (#202).
+// Linux also sees peer-started turns and ends by Escape or model failure.
+var museHookEvents = []struct {
+	name, matcher string
+	linuxOnly     bool
+}{
+	{"UserPromptSubmit", "", false},
+	{"PreLLMCall", "", true},
+	{"PostToolUse", "*", false},
+	{"Stop", "", false},
+	{museInterrupt, "", true},
+	{"StopFailure", "", true},
 }
 
 // museHookCommand is the hook's command line for Murmur's binary at exe. On Windows Muse runs it
@@ -153,20 +162,22 @@ func museHookCommand(exe string) (string, error) {
 
 // museGroup is a hook group in Muse's settings: what its one handler runs, and its matcher. ours
 // says it is join's, by that command (`mur hook muse`).
-func museGroup(g any) (command, matcher string, ours bool) {
+func museGroup(g any) (command, matcher string, async, ours bool) {
 	o, _ := g.(*jsonedit.Object)
 	list, _ := o.Get("hooks")
 	hs, _ := list.([]any)
 	if len(hs) != 1 {
-		return "", "", false
+		return "", "", false, false
 	}
 	h, _ := hs[0].(*jsonedit.Object)
 	c, _ := h.Get("command")
 	command, _ = c.(string)
 	m, _ := o.Get("matcher")
 	matcher, _ = m.(string)
+	a, _ := h.Get("async")
+	async, _ = a.(bool)
 	ours = strings.HasSuffix(strings.TrimSpace(command), " hook muse") && isAgentHookCommand(command)
-	return command, matcher, ours
+	return command, matcher, async, ours
 }
 
 // editMuseHooks returns the settings' text with join's hook on each of museHookEvents, running
@@ -186,6 +197,9 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		doc.Set("hooks", hooks)
 	}
 	for _, ev := range museHookEvents {
+		if ev.linuxOnly && runtime.GOOS != "linux" {
+			continue
+		}
 		var groups []any
 		if v, ok := hooks.Get(ev.name); ok {
 			if groups, ok = v.([]any); !ok {
@@ -195,6 +209,9 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		handler := jsonedit.New()
 		handler.Set("type", "command")
 		handler.Set("command", command)
+		if ev.name == museInterrupt {
+			handler.Set("async", true) // Muse admits only asynchronous Interrupt handlers.
+		}
 		group := jsonedit.New()
 		if ev.matcher != "" {
 			group.Set("matcher", ev.matcher)
@@ -202,13 +219,13 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		group.Set("hooks", []any{handler})
 		kept, placed := []any{}, false
 		for _, g := range groups {
-			c, m, ours := museGroup(g)
+			c, m, async, ours := museGroup(g)
 			switch {
 			case !ours:
 				kept = append(kept, g)
 			case placed:
 				changed = true // a second group of join's
-			case c == command && m == ev.matcher:
+			case c == command && m == ev.matcher && (ev.name != museInterrupt || async):
 				kept, placed = append(kept, g), true
 			default:
 				kept, placed, changed = append(kept, group), true, true
@@ -245,7 +262,7 @@ func removeMuseHooks(text string) (out string, changed bool, err error) {
 		}
 		var kept []any
 		for _, g := range groups {
-			if _, _, ours := museGroup(g); !ours {
+			if _, _, _, ours := museGroup(g); !ours {
 				kept = append(kept, g)
 			}
 		}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/a-Fig/murmur/internal/bus"
+	"github.com/a-Fig/murmur/internal/clientcli"
 	"github.com/a-Fig/murmur/internal/proto"
 	"github.com/a-Fig/murmur/internal/web"
 )
@@ -123,6 +124,68 @@ func subjects(ms []proto.MessageView) []string {
 		out = append(out, m.Subject)
 	}
 	return out
+}
+
+func TestMuseModelCallMarksBusyWithoutTakingNotices(t *testing.T) {
+	t.Parallel()
+	d := stopRig(t)
+	d.mu.Lock()
+	s := d.sessions["bbbbbb"]
+	s.agent, s.claudeSession = "muse", ""
+	s.route = proto.Route{MuseCLI: "/muse", Native: "muse-bob"}
+	d.mu.Unlock()
+	req := proto.Request{Op: proto.OpTurnStart, Native: "muse-bob", Agent: "muse"}
+	if r := d.handle(context.Background(), req); !r.OK || len(r.Messages) != 0 || len(r.Read) != 0 {
+		t.Fatalf("model call hook: %+v", r)
+	}
+	arrive(d, "during the peer turn")
+	d.mu.Lock()
+	busy := d.hookBusyLocked(s.id)
+	next, _, _ := d.candidateLocked(s.id, pageSettings{})
+	d.mu.Unlock()
+	if !busy || next != nil {
+		t.Fatalf("on the first model call: busy %v, CLI candidate %+v", busy, next)
+	}
+	req.Op, req.Whole = proto.OpNotices, true
+	if r := d.handle(context.Background(), req); !slices.Equal(subjects(r.Messages), []string{"during the peer turn"}) {
+		t.Fatalf("tool hook notices: %+v", r)
+	}
+	req.Op, req.Continues = proto.OpTurnEnd, true
+	if r := d.handle(context.Background(), req); !slices.Equal(subjects(r.Read), []string{"during the peer turn"}) {
+		t.Fatalf("Stop continuation: %+v", r)
+	}
+	if r := d.handle(context.Background(), req); len(r.Read) != 0 {
+		t.Fatalf("another Stop repeated the message: %+v", r)
+	}
+}
+
+func TestMuseUnavailableDisablesTheRouteUntilRegistration(t *testing.T) {
+	t.Parallel()
+	d := stopRig(t)
+	s := d.sessions["bbbbbb"]
+	route := proto.Route{MuseCLI: "/muse", Native: "muse-bob"}
+	s.route = route
+	arrive(d, "refused by Muse")
+	d.mu.Lock()
+	job := d.nextPushLocked(s.id, pageSettings{})
+	d.mu.Unlock()
+	if job == nil || job.via != viaMuse {
+		t.Fatalf("first message had no Muse handoff: %+v", job)
+	}
+	d.finishPush(job, clientcli.ErrMuseUnavailable)
+	arrive(d, "next message")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.st.Inbox[s.id]) != 2 {
+		t.Fatalf("refusal dropped an inbox message: %+v", d.st.Inbox[s.id])
+	}
+	if next, _, _ := d.candidateLocked(s.id, pageSettings{}); next != nil {
+		t.Fatal("another message would run the refused route")
+	}
+	d.setRouteLocked(s, route)
+	if next, via, _ := d.candidateLocked(s.id, pageSettings{}); via != viaMuse || next == nil || next.Event.Subject != "next message" {
+		t.Fatalf("after restoring the route: %s, %+v", via, next)
+	}
 }
 
 // Claude Code ends a turn after eight continuations in a row, whatever the hook says: the ninth
