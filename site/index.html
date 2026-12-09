@@ -1240,7 +1240,7 @@ void main() {
   .cr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .cr-line { position: relative; z-index: 2; width: max-content; max-width: 100%; margin: 0 auto; text-align: center; font-size: clamp(26px, 3.05vw, 46px); font-weight: 700; line-height: 1.22; letter-spacing: -.038em; }
-  .cr-js .cr-line { position: absolute; left: 50%; top: var(--cr-cy, 50%); translate: -50% -50%; margin: 0; transition: line-height .9s cubic-bezier(.65, 0, .35, 1); }
+  .cr-js .cr-line { position: absolute; left: 50%; top: var(--cr-cy, 50%); translate: -50% -50%; margin: 0; transition: line-height .9s cubic-bezier(.65, 0, .35, 1), top .9s cubic-bezier(.65, 0, .35, 1); }
   .cr-js.cr-intro:not(.cr-measure) .cr-line { line-height: 1.98; }
   .cr-l { display: block; white-space: nowrap; }
   .cr-w { display: inline-block; white-space: nowrap; }
@@ -1318,10 +1318,13 @@ void main() {
   @media (max-width: 799px) {
     .cr-line { font-size: min(34px, calc((100vw - 64px) / 24.6)); }
     .cr-js .cr-line { top: 92px; translate: -50% 0; }
+    .cr-msg { max-width: var(--cr-cw, calc(100% - 32px)); }
   }
   @media (max-width: 679px) {
     .cr-line { width: calc(100% - 32px); font-size: clamp(25px, 7.4vw, 32px); line-height: 1.2; text-wrap: balance; }
-    .cr-js.cr-intro:not(.cr-measure) .cr-line { line-height: 1.9; }
+    /* While they type, the sentence sits in the middle of the section; once all five have landed
+       it closes up and moves to the top, making room for the ring. */
+    .cr-js.cr-intro:not(.cr-measure):not(.cr-top) .cr-line { top: var(--cr-top0, 92px); line-height: 1.9; }
     .cr-l { display: inline; white-space: normal; }
     .cr-tag { gap: 6px; padding: 3px 9px 3px 3px; border-radius: 10px; top: 15px; left: 12px; }
     .cr-tile { width: 24px; height: 24px; border-radius: 7px; }
@@ -1454,7 +1457,7 @@ void main() {
   }
 
   // ---- Geometry (the polished ring's) ------------------------------------------------------------
-  let W = 0, H = 0, cx = 0, cy = 0, A = 1, B = 1, size = 80, S = 94, phone = false, fs = 40, tilt = 0, cosT = 1, sinT = 0, dpr = 1, slotTop = 0;
+  let W = 0, H = 0, cx = 0, cy = 0, A = 1, B = 1, size = 80, S = 94, phone = false, fs = 40, tilt = 0, cosT = 1, sinT = 0, dpr = 1;
   let X = 0, Y = 0, D = 0;
   // A point on an ellipse into X, Y and depth D (1 at the front, -1 at the back).
   const atE = (th, x0, y0, rx, ry, c, s) => { const x = rx * Math.cos(th), y = ry * Math.sin(th); X = x0 + x * c - y * s; Y = y0 + x * s + y * c; D = Math.sin(th); };
@@ -1474,8 +1477,7 @@ void main() {
     // The sentence's size with the logos gone and the line height settled: what the ring must clear.
     const tw = line.offsetWidth, th = line.offsetHeight, top = line.offsetTop;
     root.classList.remove('cr-measure');
-    void line.offsetWidth;
-    root.classList.remove('cr-hold');
+    const introH = line.offsetHeight;
     fs = parseFloat(getComputedStyle(line).fontSize);
     cx = W / 2;
     if (!phone) {
@@ -1494,16 +1496,21 @@ void main() {
       tilt = -.07;
       stage.style.setProperty('--cr-cy', cy + 'px');
     } else {
-      size = clamp(W * .135, 50, 64);
+      // Smaller agents so eight fit round a ring as wide as the screen; the card sits in the
+      // ring's middle, so the section ends just under the names of the agents at the front.
+      size = clamp(W * .115, 42, 58);
       const half = size * .59;
-      A = Math.min(W / 2 - half - 10, 300);
-      B = A * (W > 520 ? .58 : .68);
+      A = Math.min(W / 2 - half - 8, 300);
+      B = A * (W > 520 ? .58 : .66);
       tilt = 0;
-      cy = top + th + 50 + B + size * .35;
-      slotTop = cy + B + half + 32;
-      H = Math.ceil(slotTop + 100);
+      cy = top + th + 44 + B + size * .35;
+      H = Math.ceil(cy + B + half + 56);
+      stage.style.setProperty('--cr-cw', Math.round(2 * (A - size * .72)) + 'px');
     }
     stage.style.setProperty('--cr-h', H + 'px');
+    if (phone) stage.style.setProperty('--cr-top0', Math.round(Math.max(top, (H - introH) / 2 - 10)) + 'px');
+    void line.offsetWidth;
+    root.classList.remove('cr-hold');
     cosT = Math.cos(tilt); sinT = Math.sin(tilt);
     Object.assign(FULL, { x: cx, y: cy, rx: A, ry: B, tl: tilt });
     S = Math.round(size * 1.18);
@@ -1714,7 +1721,7 @@ void main() {
   }
   function spot(cd, side) {
     const half = size * PK / 2;
-    if (phone) { ST = slotTop; SL = PX - cd.w / 2; }
+    if (phone) { ST = cy - cd.h / 2 + (side === 'a' ? -6 : 6); SL = cx - cd.w / 2; }
     else if (side === 'a') { ST = PY - half - 18 - cd.h; SL = PX - cd.w / 2; }
     else if (side === 'b') { ST = PY + half + 32; SL = PX - cd.w / 2; }
     else { ST = PY - cd.h / 2; SL = side === 'l' ? PX - half - 16 - cd.w : PX + half + 16; }
@@ -1747,7 +1754,7 @@ void main() {
     return costAt(cd, a, side, v * after) + costAt(cd, a, side, v * (after + SHOW / 2)) + costAt(cd, a, side, v * (after + SHOW));
   }
   function sides(a) {
-    if (phone) return ['b'];
+    if (phone) return [Math.sin(a.base + spin) > 0 ? 'a' : 'b'];
     const s = Math.sin(a.base + spin), inward = Math.cos(a.base + spin) * cosT > 0 ? 'l' : 'r';
     return s > .5 ? ['a', 'b', inward] : s < -.5 ? ['b', 'a', inward] : [inward, s > 0 ? 'b' : 'a', s > 0 ? 'a' : 'b'];
   }
@@ -1781,6 +1788,11 @@ void main() {
   function moveCard(cd) {
     const a = cd.tile;
     PX = a.x; PY = a.y; PD = a.d; PK = a.sc;
+    // On a phone the card stays in the ring's middle and its pointer follows the agent round.
+    if (phone) {
+      const side = a.y > cy ? 'a' : 'b';
+      if (side !== cd.side) { cd.el.classList.replace(SIDE[cd.side], SIDE[side]); cd.side = side; cd.tf = ''; }
+    }
     spot(cd, cd.side);
     // If a drag carries it into the sentence, it goes.
     if (!phone && hits(SL, ST, cd.w, cd.h, box)) { hideCard(cd); return; }
@@ -1872,7 +1884,7 @@ void main() {
     for (const a of TYPISTS) typist(a, dt);
 
     // All five are in the sentence: the ring ripples out of "git".
-    if (ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + .55) {
+    if (ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + (phone ? 1.05 : .55)) {
       ringT0 = T;
       const r = rel(git);
       gitBox = { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h };
@@ -1881,6 +1893,7 @@ void main() {
       git.classList.add('cr-on', 'cr-pulse');
     }
     if (ringT0 >= 0 && T > ringT0 + .9) git.classList.remove('cr-on');
+    if (phone && ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + .1) root.classList.add('cr-top');
     const R = ringShape();
 
     // A steady slow turn from the moment the ring appears; a drag adds its own spin, which coasts
