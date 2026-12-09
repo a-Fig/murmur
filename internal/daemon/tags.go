@@ -151,12 +151,16 @@ func (d *Daemon) releaseLocked(key string) {
 	d.kickPush()
 }
 
-// derivedTagsLocked is the tags the daemon works out for session id: its model, where T3 records
-// the thread's. Caller holds mu.
+// derivedTagsLocked is the tags the daemon works out for session id: do-not-disturb while the
+// device is on it, subagent for a session another session started (#1499), and its model where T3
+// records the thread's. Caller holds mu.
 func (d *Daemon) derivedTagsLocked(id string) []string {
 	var out []string
 	if d.dnd.Load() {
 		out = append(out, tags.DoNotDisturb) // the device is on do not disturb (mode.go)
+	}
+	if _, child := d.parentOfLocked(id); child {
+		out = append(out, tags.Subagent)
 	}
 	return append(out, d.modelTagsLocked(id)...)
 }

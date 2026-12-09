@@ -37,6 +37,7 @@ type AllRepos struct {
 	ReceiveFiles     *bool   `json:"receiveFiles,omitempty"`
 	AgentsSendOff    *bool   `json:"agentsSendOff,omitempty"`
 	AgentsReceiveOff *bool   `json:"agentsReceiveOff,omitempty"`
+	AllowSubagents   *bool   `json:"allowSubagents,omitempty"`
 }
 
 // AllReposRecord is the file.
@@ -79,6 +80,7 @@ func (a *AllRepos) fields(s *Settings) []allField {
 		{"receiveFiles", a.ReceiveFiles != nil, func() { s.ReceiveFiles = *a.ReceiveFiles }},
 		{"agentsSendOff", a.AgentsSendOff != nil, func() { s.AgentsSendOff = *a.AgentsSendOff }},
 		{"agentsReceiveOff", a.AgentsReceiveOff != nil, func() { s.AgentsReceiveOff = *a.AgentsReceiveOff }},
+		{"allowSubagents", a.AllowSubagents != nil, func() { s.AllowSubagents = *a.AllowSubagents }},
 	}
 }
 
@@ -277,6 +279,9 @@ func merge(into *AllRepos, change AllRepos) {
 	}
 	if change.AgentsReceiveOff != nil {
 		into.AgentsReceiveOff = change.AgentsReceiveOff
+	}
+	if change.AllowSubagents != nil {
+		into.AllowSubagents = change.AllowSubagents
 	}
 }
 

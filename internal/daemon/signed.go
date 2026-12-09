@@ -195,7 +195,7 @@ func (d *Daemon) sealedLocked(c bus.Commit, dev, ref string, ls *logSeal) (ok, w
 }
 
 // older says p's device is on a version from before "require signed messages".
-func older(p *peer) bool { return !teamAdminKnown(p) }
+func older(p *peer) bool { return p.pres.TeamAdmin < signedLevel }
 
 // signNoticeCap is how many notices one device sends in signNoticeEvery, to all devices together.
 const signNoticeCap = 20

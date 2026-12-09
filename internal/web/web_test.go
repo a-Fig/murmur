@@ -486,15 +486,19 @@ func TestARepoPolicyChangeNamesOneSetting(t *testing.T) {
 	h := start(t, src, noPRs)
 	h.ok("PATCH", "/api/repo-policy", `{"autoRotate":true}`)
 	h.ok("PATCH", "/api/repo-policy", `{"autoRotate":false}`)
-	for _, body := range []string{`{}`, `{"autoRotate":true,"allowFiles":true}`, `{"autoRotate":false,"encryptionMode":"team"}`} {
+	h.ok("PATCH", "/api/repo-policy", `{"allowSubagents":false}`)
+	h.ok("PATCH", "/api/repo-policy", `{"allowSubagents":true}`)
+	for _, body := range []string{`{}`, `{"autoRotate":true,"allowFiles":true}`, `{"autoRotate":false,"encryptionMode":"team"}`, `{"allowSubagents":false,"allowFiles":true}`} {
 		if resp := h.do("PATCH", "/api/repo-policy", "127.0.0.1:"+h.port, testToken, body); resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("PATCH %s: %d, want 400", body, resp.StatusCode)
 		}
 	}
 	src.mu.Lock()
 	defer src.mu.Unlock()
-	if len(src.policies) != 2 || src.policies[0].AutoRotate == nil || !*src.policies[0].AutoRotate ||
-		src.policies[1].AutoRotate == nil || *src.policies[1].AutoRotate {
+	if len(src.policies) != 4 || src.policies[0].AutoRotate == nil || !*src.policies[0].AutoRotate ||
+		src.policies[1].AutoRotate == nil || *src.policies[1].AutoRotate ||
+		src.policies[2].AllowSubagents == nil || *src.policies[2].AllowSubagents ||
+		src.policies[3].AllowSubagents == nil || !*src.policies[3].AllowSubagents {
 		t.Fatalf("the source was asked for %+v", src.policies)
 	}
 }

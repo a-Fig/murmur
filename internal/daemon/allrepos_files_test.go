@@ -256,13 +256,13 @@ func TestAllReposSettingsAllReachARepoJoinedLater(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ change, lookup string }{
 		"sending on, with the agents": {
-			`{"wake":{"when":"never"},"busy":"whole","sendFiles":true,"receiveFiles":false,"agentsSendOff":false,"agentsReceiveOff":true}`,
+			`{"wake":{"when":"never"},"busy":"whole","sendFiles":true,"receiveFiles":false,"agentsSendOff":false,"agentsReceiveOff":true,"allowSubagents":true}`,
 			"  files: sends them, takes none from other devices (Receive files is off for agents here)\n"},
 		"receiving on, with the agents": {
-			`{"wake":{"when":"within","minutes":42},"busy":"whole","sendFiles":false,"receiveFiles":true,"agentsSendOff":true,"agentsReceiveOff":false}`,
+			`{"wake":{"when":"within","minutes":42},"busy":"whole","sendFiles":false,"receiveFiles":true,"agentsSendOff":true,"agentsReceiveOff":false,"allowSubagents":false}`,
 			"  files: sends none (Send files is off for agents here), takes them\n"},
 		"both on, without the agents": {
-			`{"wake":{"when":"always"},"busy":"whole","sendFiles":true,"receiveFiles":true,"agentsSendOff":true,"agentsReceiveOff":true}`,
+			`{"wake":{"when":"always"},"busy":"whole","sendFiles":true,"receiveFiles":true,"agentsSendOff":true,"agentsReceiveOff":true,"allowSubagents":true}`,
 			"  files: sends none (Send files is off for agents here), takes none from other devices (Receive files is off for agents here)\n"},
 	} {
 		t.Run(name, func(t *testing.T) {

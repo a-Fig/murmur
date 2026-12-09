@@ -596,12 +596,15 @@ async function saveRepoPolicy(change) {
   }
 }
 
+const REPO_SUBAGENTS_OFF = "The mesh owner turned off subagents for this repo.";
+
 function repoPolicySection() {
   const state = ui.state;
   if (!state?.meshOwner) return null;
   const mode = state.encryptionMode || "team";
   const [label, help] = REPO_MODES[mode] || [mode, ""];
   const allowFiles = !state.repoFilesOff;
+  const allowSubagents = !state.repoSubagentsOff;
   const owner = state.devices.find((d) => d.id === state.meshOwner);
   const ownerName = owner?.person?.name || (owner ? deviceLabel(owner) : state.meshOwner);
   const pending = state.ownsMesh && ui.repoModeChoice !== mode ? ui.repoModeChoice : null;
@@ -642,6 +645,14 @@ function repoPolicySection() {
       "Allow files",
       allowFiles ? "People and agents can attach files when their device settings allow it." : REPO_FILES_OFF + " Older devices may still publish attachments.",
       state.ownsMesh ? onOffControl("repo-files", allowFiles, (value) => saveRepoPolicy({ allowFiles: value }), null, { disabled: ui.repoPolicyBusy, label: "Allow files" }) : h("span", null, allowFiles ? "On" : "Off"),
+    ),
+    settingsRow(
+      "repo-subagents",
+      "Subagents can use Murmur",
+      allowSubagents
+        ? "Subagents can join the mesh when a person turns them on for their device. Each gets a subagent tag."
+        : REPO_SUBAGENTS_OFF + " No subagent can join or send.",
+      state.ownsMesh ? onOffControl("repo-subagents", allowSubagents, (value) => saveRepoPolicy({ allowSubagents: value }), null, { disabled: ui.repoPolicyBusy, label: "Subagents can use Murmur" }) : h("span", null, allowSubagents ? "On" : "Off"),
     ),
     settingsRow(
       "repo-rotate",
@@ -791,6 +802,34 @@ function deviceSettings() {
         ),
       ),
     );
+    if (ui.state?.repoSubagentsOff) {
+      sections.push(settingsSection("subagents", "Subagents", REPO_SUBAGENTS_OFF));
+    } else {
+      sections.push(
+        settingsSection(
+          "subagents",
+          "Subagents",
+          null,
+          settingsRow(
+            "allow-subagents",
+            "Let this device's subagents use Murmur",
+            set.allowSubagents
+              ? "Subagents on this device can join the mesh and send messages. Each gets a subagent tag."
+              : "Subagents stay off Murmur. Their parent session works as usual.",
+            onOffControl(
+              "allow-subagents",
+              !!set.allowSubagents,
+              (v) => saveSettings({ ...ui.settings, allowSubagents: v }, false, "allowSubagents"),
+              [
+                "Keep subagents on this device off Murmur; their parent session works as usual",
+                "Let subagents on this device join Murmur and send messages, tagged subagent",
+              ],
+              { label: "Let this device's subagents use Murmur" },
+            ),
+          ),
+        ),
+      );
+    }
     const fileRows = (...args) => filesRows((prop, v) => saveSettings({ ...ui.settings, [prop]: v }, false, prop), ...args);
     if (ui.state?.repoFilesOff) {
       sections.push(settingsSection("files", "Files", REPO_FILES_OFF));
@@ -966,6 +1005,30 @@ function allReposSettings() {
         wakeControl("all-wake", all.wake || null, (w) => saveAllRepos({ wake: w || { when: "within" } }), false, true),
       ),
       settingsRow("all-busy", "While a session is working", all.busy ? "What it is shown when a message arrives mid-turn." : ALL_UNSET, busyControl("all-busy", all.busy || null, (b) => saveAllRepos({ busy: b }), false, true)),
+    ),
+    settingsSection(
+      "all-subagents",
+      "Subagents",
+      "A repo's mesh owner can turn subagents off there.",
+      settingsRow(
+        "all-allow-subagents",
+        "Let this device's subagents use Murmur",
+        all.allowSubagents
+          ? "Subagents can join the mesh in every repo that allows them. Each gets a subagent tag."
+          : all.allowSubagents === false
+            ? "Subagents stay off Murmur in every repo."
+            : ALL_UNSET,
+        onOffControl(
+          "all-allow-subagents",
+          all.allowSubagents,
+          (v) => save("allowSubagents", v),
+          [
+            "Keep subagents off Murmur in every repo on this device",
+            "Let subagents join Murmur in every repo that allows them, tagged subagent",
+          ],
+          { label: "Let this device's subagents use Murmur", again: true },
+        ),
+      ),
     ),
     settingsSection(
       "all-files",

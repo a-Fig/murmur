@@ -109,9 +109,8 @@ import { dirname, join, resolve } from "node:path";
 const mur = {{exe}};
 const windows = process.platform === "win32";
 
-// joined says the user joined {{product}} in the clone that dir is in, as ` + "`{{command}} join`" + ` records it in
-// the clone's .git: outside one, the extension runs no hook and opens no socket. A few stats, no process.
-const joined = (dir: string): boolean => {
+// gitDir returns the clone's common .git directory for dir, or "" outside a git clone.
+const gitDir = (dir: string): string => {
   try {
     for (let d = resolve(dir); ; d = dirname(d)) {
       const dot = join(d, ".git");
@@ -119,15 +118,33 @@ const joined = (dir: string): boolean => {
         let git = dot;
         if (!statSync(dot).isDirectory()) {
           const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dot, "utf8"));
-          if (!m) return false;
+          if (!m) return "";
           git = resolve(d, m[1].trim());
           const common = join(git, "commondir");
           if (existsSync(common)) git = resolve(git, readFileSync(common, "utf8").trim());
         }
-        return existsSync(join(git, "{{state}}", "{{consent}}"));
+        return git;
       }
-      if (dirname(d) === d) return false;
+      if (dirname(d) === d) return "";
     }
+  } catch {
+    return "";
+  }
+};
+
+// joined says the user joined {{product}} in the clone that dir is in, as ` + "`{{command}} join`" + ` records it in
+// the clone's .git: outside one, the extension runs no hook and opens no socket. A few stats, no process.
+const joined = (dir: string): boolean => {
+  const git = gitDir(dir);
+  return !!git && existsSync(join(git, "{{state}}", "{{consent}}"));
+};
+
+// subagentsOnDevice says this clone's settings.json has allowSubagents on.
+const subagentsOnDevice = (dir: string): boolean => {
+  try {
+    const git = gitDir(dir);
+    if (!git) return false;
+    return JSON.parse(readFileSync(join(git, "{{state}}", "settings.json"), "utf8"))?.allowSubagents === true;
   } catch {
     return false;
   }
@@ -142,10 +159,12 @@ const sockPath = (id: string): string => {
 };
 
 export default function (pi: any) {
-  // A subagent stays off {{product}}: the pi-subagents package runs each one as a pi of its own, which
-  // loads this extension as any pi does, and would be a session of its own to everyone else. Its
-  // parent is the one on {{product}}, and says what the subagent needs said.
-  if (process.env.PI_SUBAGENT_CHILD === "1") return;
+  // A subagent stays off {{product}} unless this device allows subagents: the pi-subagents package
+  // runs each one as a pi of its own, which loads this extension as any pi does. When allowed on
+  // this device, it registers marked as a subagent so the daemon enforces repo policy and adds the
+  // subagent tag (#457, #1499).
+  const isSubagent = process.env.PI_SUBAGENT_CHILD === "1";
+  if (isSubagent && !subagentsOnDevice(process.cwd())) return;
   let file = "";
   // from is the file the session left on /new, /resume or /fork, which Pi's session_start names.
   // The server tells the daemon, so the session keeps its address and is reached at its old name.
@@ -170,6 +189,7 @@ export default function (pi: any) {
       env: {
         MURMUR_PI_SESSION_FILE: file, MURMUR_PI_PREVIOUS_SESSION_FILE: from,
         MURMUR_PI_MESSAGING_SOCKET: sock, MURMUR_PI_MESSAGING_TOKEN: token,
+        ...(isSubagent ? { MURMUR_PI_SUBAGENT: "1" } : {}),
       },
     });
   // Registered as Pi loads, the server is one Pi waits for before the first prompt; registered

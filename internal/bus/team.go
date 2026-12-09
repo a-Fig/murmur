@@ -55,10 +55,11 @@ type TeamRecord struct {
 	NextOwnerKey string      `json:"nextOwnerKey,omitempty"`
 }
 
-// RepoPolicy is the owner's repo-wide settings. Team encryption and file transfers are the
-// original defaults. Readers support additional values as they implement those behaviors.
+// RepoPolicy is the owner's repo-wide settings. Team encryption, file transfers and allowing
+// subagents are the defaults. Readers support additional values as they implement those behaviors.
 // AutoRotate is off unless the owner turns it on (#1285), so a policy written before it existed
-// reads as off.
+// reads as off. SubagentsOff is off (subagents allowed) unless the owner turns it off (#1499), so
+// a policy written before it existed allows subagents.
 //
 // RequireSigned is "require signed messages" (#1430). A nil value leaves it off, and leaves a later
 // release free to turn it on (#1473), which an explicit false doesn't. While it is on, a reader takes an event from
@@ -70,14 +71,19 @@ type RepoPolicy struct {
 	AutoRotate     bool              `json:"autoRotate,omitempty"`
 	RequireSigned  *bool             `json:"requireSigned,omitempty"`
 	SignedTips     map[string]string `json:"signedTips,omitempty"`
+	SubagentsOff   bool              `json:"subagentsOff,omitempty"`
 }
 
 // Signed says the policy requires signed messages.
 func (p RepoPolicy) Signed() bool { return p.RequireSigned != nil && *p.RequireSigned }
 
+// AllowsSubagents says the repo policy allows subagents to use Murmur (on by default, #1499).
+func (p RepoPolicy) AllowsSubagents() bool { return !p.SubagentsOff }
+
 // Same says p and q are the same settings.
 func (p RepoPolicy) Same(q RepoPolicy) bool {
 	return p.EncryptionMode == q.EncryptionMode && p.AllowFiles == q.AllowFiles && p.AutoRotate == q.AutoRotate &&
+		p.SubagentsOff == q.SubagentsOff &&
 		(p.RequireSigned == nil) == (q.RequireSigned == nil) && p.Signed() == q.Signed() && maps.Equal(p.SignedTips, q.SignedTips)
 }
 

@@ -81,13 +81,13 @@ live agent and a subagent.
 | | New thread | Delegate | Subagent |
 |---|---|---|---|
 | Who sees it | Your user, in their sidebar | Only you | Only you |
-| On the mesh | Yes | No: you're its only channel | No |
+| On the mesh | Yes | Off by default (device & repo settings; tagged `subagent` when on) | Off by default |
 | Lives | Until your user closes it | Until it reports, though it can be continued | One task |
 | Models | Any | Any provider | Your provider only |
 
 - **A delegate or subagent starts with nothing.** Its brief carries the goal, what you already
-  know, what done looks like, and where the rules are. A delegate is off the mesh, so claim its
-  issue for it and tell it who else is in its files.
+  know, what done looks like, and where the rules are. Unless subagents are enabled, a delegate is
+  off the mesh, so claim its issue for it and tell it who else is in its files.
 - **Delegates often stop early.** Check the result yourself, send it the rest, or finish it once
   it has stopped for good. One stopped by a rate limit can come back on its own: check before you
   start another on the same work.

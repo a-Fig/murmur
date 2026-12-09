@@ -593,9 +593,11 @@ func (f *fixtures) State(ctx context.Context) (web.State, error) {
 	st.Mode = f.settings.Mode
 	st.SendFiles, st.ReceiveFiles = f.settings.SendFiles, f.settings.ReceiveFiles
 	st.AgentsSendOff, st.AgentsReceiveOff = f.settings.AgentsSendOff, f.settings.AgentsReceiveOff
+	st.AllowSubagents = f.settings.AllowSubagents
 	if p := f.policy; p != nil {
 		st.MeshOwner, st.OwnsMesh = f.meshOwner, f.meshOwner == f.self
-		st.EncryptionMode, st.RepoFilesOff, st.AutoRotate, st.RequireSigned = p.EncryptionMode, !p.AllowFiles, p.AutoRotate, p.Signed()
+		st.EncryptionMode, st.RepoFilesOff, st.RepoSubagentsOff = p.EncryptionMode, !p.AllowFiles, p.SubagentsOff
+		st.AutoRotate, st.RequireSigned = p.AutoRotate, p.Signed()
 	}
 	for _, d := range f.devices {
 		d.Sessions = append([]web.Session(nil), d.Sessions...)
@@ -928,6 +930,8 @@ func (f *fixtures) SetRepoPolicy(_ context.Context, change web.RepoPolicyChange)
 		}
 	case change.AutoRotate != nil:
 		f.policy.AutoRotate = *change.AutoRotate
+	case change.AllowSubagents != nil:
+		f.policy.SubagentsOff = !*change.AllowSubagents
 	}
 	return nil
 }

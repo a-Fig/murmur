@@ -33,6 +33,10 @@ const (
 	// the address, never kept or read off the bus, so no session can take it and nobody can take it
 	// off. Clean refuses it, CleanRead and Effective drop it, and Person gives it.
 	Human = "human"
+	// Subagent marks a session another session started (a T3 delegate, Codex subagent, OpenCode
+	// child, Pi subagent or Hermes subagent) when subagents are allowed on the mesh (#1499).
+	// Derived by its device's daemon, so the subagent itself can't take it off.
+	Subagent = "subagent"
 	// ModelPrefix starts the tag naming the session's model. A session has at most one.
 	ModelPrefix = "model:"
 	// GroupPrefix starts a group's tag (#184), such as group:ui. The sessions that have the tag are

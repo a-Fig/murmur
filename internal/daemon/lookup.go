@@ -150,7 +150,7 @@ func (d *Daemon) detailLocked(addr, you string, limit int) *proto.SessionDetail 
 		}
 		if d.offMeshLocked(sess) {
 			det.Offline, det.Reachable = true, false
-			if parent, child := d.parentOfLocked(sess); child {
+			if parent, child := d.parentOfLocked(sess); child && !d.subagentsAllowed() {
 				det.DelegateOf = d.parentNameLocked(parent)
 			}
 		}

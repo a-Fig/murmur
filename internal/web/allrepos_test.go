@@ -231,4 +231,20 @@ func TestAllReposAPI(t *testing.T) {
 	if r, _ := ReadAllRepos(path); r.Set["receiveFiles"] != r.Seq || r.Seq != 1 {
 		t.Errorf("the record: %+v", r)
 	}
+	// allowSubagents saves, validates its type, and marks itself in FilesSet when applied (#1499).
+	if resp := h.do("PUT", "/api/settings/all", "127.0.0.1:"+h.port, testToken, `{"allowSubagents":"yes"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("allowSubagents of wrong type: %d, want 400", resp.StatusCode)
+	}
+	got = decode[AllRepos](t, h.ok("PUT", "/api/settings/all", `{"allowSubagents":true}`))
+	if got.AllowSubagents == nil || !*got.AllowSubagents || changed != 2 {
+		t.Errorf("after allowSubagents=true: %+v, changed=%d", got, changed)
+	}
+	r, err := ReadAllRepos(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied Settings
+	if !r.Since(&applied, r.ID, 1) || !applied.AllowSubagents || !slices.Equal(applied.FilesSet, []string{"allowSubagents"}) {
+		t.Errorf("Since after allowSubagents: %+v", applied)
+	}
 }

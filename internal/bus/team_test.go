@@ -121,3 +121,31 @@ func TestAPolicyWithoutAutoRotateReadsOff(t *testing.T) {
 		t.Fatalf("wrote %s", b)
 	}
 }
+
+// A policy written before subagent settings existed reads as allowing subagents (on by default),
+// and turning them off persists subagentsOff (#1499).
+func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
+	var p RepoPolicy
+	if err := json.Unmarshal([]byte(`{"encryptionMode":"team","allowFiles":true}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.AllowsSubagents() || p.SubagentsOff {
+		t.Fatalf("policy without subagentsOff: %+v, want AllowsSubagents true", p)
+	}
+	off := p
+	off.SubagentsOff = true
+	if off.AllowsSubagents() || p.Same(off) {
+		t.Fatalf("SubagentsOff=true: allows=%v same=%v", off.AllowsSubagents(), p.Same(off))
+	}
+	b, err := json.Marshal(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded RepoPolicy
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Same(off) || decoded.AllowsSubagents() {
+		t.Fatalf("round-trip %s -> %+v", b, decoded)
+	}
+}

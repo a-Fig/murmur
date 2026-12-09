@@ -261,7 +261,8 @@ func (s pageSource) State(ctx context.Context) (web.State, error) {
 	self.DND = d.dnd.Load()
 	st := web.State{Repo: d.repoName, Slug: d.repoSlug, Device: d.device, Devices: []web.Device{self}, Version: version, Account: d.accountWithOffersLocked(offers),
 		Mode: d.modeView(), SendFiles: d.pageSend.Load(), ReceiveFiles: d.pageRecv.on.Load(),
-		AgentsSendOff: d.agentsSendOff.Load(), AgentsReceiveOff: d.agentsReceiveOff.Load(), RepoFilesOff: !d.repoAllowsFiles()}
+		AgentsSendOff: d.agentsSendOff.Load(), AgentsReceiveOff: d.agentsReceiveOff.Load(), AllowSubagents: d.deviceSubagents.Load(),
+		RepoFilesOff: !d.repoAllowsFiles(), RepoSubagentsOff: !d.repoAllowsSubagents()}
 	if owner := d.st.TeamOwner; owner != nil && d.checkOwnerHistoryLocked() == nil {
 		st.MeshOwner, st.OwnsMesh = owner.Device, d.isOwnerLocked()
 		st.EncryptionMode = owner.Policy.EncryptionMode
@@ -538,6 +539,9 @@ type pageSettings struct {
 	ReceiveFiles     bool `json:"receiveFiles,omitempty"`
 	AgentsSendOff    bool `json:"agentsSendOff,omitempty"`
 	AgentsReceiveOff bool `json:"agentsReceiveOff,omitempty"`
+	// AllowSubagents lets this device's subagents use Murmur in this repo when the repo policy
+	// allows them (#1499). Off unless saved on.
+	AllowSubagents bool `json:"allowSubagents,omitempty"`
 	// Away is when the device last left online for another mode, kept so that going back
 	// releases what arrived since (mode.go), across restarts too.
 	Away time.Time `json:"away,omitzero"`
@@ -563,7 +567,7 @@ func (p pageSettings) clone() pageSettings {
 func (p pageSettings) view() web.Settings {
 	return web.Settings{Wake: p.Wake, SessionWake: maps.Clone(p.SessionWake), Busy: p.Busy,
 		SessionBusy: maps.Clone(p.SessionBusy), Mode: p.Mode, SendFiles: p.SendFiles, ReceiveFiles: p.ReceiveFiles,
-		AgentsSendOff: p.AgentsSendOff, AgentsReceiveOff: p.AgentsReceiveOff,
+		AgentsSendOff: p.AgentsSendOff, AgentsReceiveOff: p.AgentsReceiveOff, AllowSubagents: p.AllowSubagents,
 		DefaultMinutes: defaultWakeMinutes}
 }
 
@@ -592,12 +596,14 @@ func (d *Daemon) useSettings(b []byte, err error) {
 		d.log.Printf("settings.json isn't usable, so the defaults stand: %v", err)
 		d.settings.AllSeq = allUnknown
 		d.settings.AgentsSendOff, d.settings.AgentsReceiveOff = true, true
+		d.deviceSubagents.Store(false)
 		d.applyFiles(d.settings)
 		return
 	}
 	d.settings = read
 	d.hidden.Store(read.Mode == web.ModeInvisible)
 	d.dnd.Store(read.Mode == web.ModeDND)
+	d.deviceSubagents.Store(read.AllowSubagents)
 	d.applyFiles(read)
 }
 
@@ -633,6 +639,9 @@ func (s pageSource) SetRepoPolicy(ctx context.Context, change web.RepoPolicyChan
 	if change.AutoRotate != nil {
 		return s.d.setRepoAutoRotate(ctx, *change.AutoRotate)
 	}
+	if change.AllowSubagents != nil {
+		return s.d.setRepoSubagentsAllowed(ctx, *change.AllowSubagents)
+	}
 	return s.d.setRepoMode(ctx, change.EncryptionMode)
 }
 
@@ -654,7 +663,8 @@ func (s pageSource) SetSettings(ctx context.Context, set web.Settings) (web.Sett
 func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64) (web.Settings, error) {
 	next := pageSettings{Wake: set.Wake, SessionWake: maps.Clone(set.SessionWake),
 		Busy: cmp.Or(set.Busy, web.BusySubject), SessionBusy: maps.Clone(set.SessionBusy), Mode: set.Mode,
-		SendFiles: set.SendFiles, ReceiveFiles: set.ReceiveFiles, AgentsSendOff: set.AgentsSendOff, AgentsReceiveOff: set.AgentsReceiveOff}
+		SendFiles: set.SendFiles, ReceiveFiles: set.ReceiveFiles, AgentsSendOff: set.AgentsSendOff, AgentsReceiveOff: set.AgentsReceiveOff,
+		AllowSubagents: set.AllowSubagents}
 	if next.Mode == web.ModeOnline {
 		next.Mode = ""
 	}
@@ -686,6 +696,7 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 		{"receiveFiles", &next.ReceiveFiles, &d.settings.ReceiveFiles},
 		{"agentsSendOff", &next.AgentsSendOff, &d.settings.AgentsSendOff},
 		{"agentsReceiveOff", &next.AgentsReceiveOff, &d.settings.AgentsReceiveOff},
+		{"allowSubagents", &next.AllowSubagents, &d.settings.AllowSubagents},
 	} {
 		if !slices.Contains(set.FilesSet, sw.name) {
 			*sw.next = *sw.cur
@@ -708,6 +719,9 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 	// between could be queued as if its files had been fetched, or an inbox read could take one out
 	// before its files were sent for (Opus review).
 	d.mu.Lock()
+	wasSubagents := d.subagentsAllowed()
+	d.deviceSubagents.Store(next.AllowSubagents)
+	d.applySubagentsLocked(wasSubagents)
 	agents, page := d.applyFiles(next)
 	if page && next.ReceiveFiles {
 		clear(d.fileMiss) // a fetch the switch's going off ended isn't one to wait out

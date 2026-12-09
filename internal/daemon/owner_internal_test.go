@@ -291,3 +291,58 @@ func TestTeamReadPausesWritesThroughAnInterruptedModeChange(t *testing.T) {
 		t.Fatalf("expected writing to resume with Private encryption: %v", err)
 	}
 }
+
+// Upgrading from a cached teamPolicyVersion before #1499 replays team history and restores
+// SubagentsOff so the repo policy takes effect without waiting for another policy commit.
+func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
+	d, _ := keyRig(t)
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", dir)
+	d.repo = &bus.Repo{
+		Git: gitx.Git{Dir: filepath.Join(dir, ".git")}, Page: 10,
+		Name: "Fixture Owner", Email: "owner@example.invalid",
+	}
+	d.maxRecord = bus.MaxRecord
+	sign := bus.NewSignKey()
+	add := func(parent string, r bus.TeamRecord) string {
+		t.Helper()
+		msg, err := bus.EncodeSealed(r, r.Subject(), sign, "owner-0001", brand.TeamRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sha, err := d.repo.NewCommit(t.Context(), parent, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sha
+	}
+	now := time.Now().UTC()
+	epoch, err := bus.NewEpoch(bus.NewBoxKey(), map[string]string{"owner-0001": bus.BoxPublic(bus.NewBoxKey())}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch.AdminSeq = 1
+	epoch.Policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
+	root := add("", epoch)
+	tip := add(root, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 2,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, SubagentsOff: true}})
+
+	// Simulate state saved by an older release that cached TeamTip at cache version 2 without SubagentsOff.
+	d.st.TeamTip = tip
+	d.st.TeamPolicyV = 2
+	d.st.TeamOwner = &meshOwner{Device: "owner-0001", Key: bus.SignPublic(sign), Seq: 2,
+		Policy: bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}}
+	d.st.TeamOwnerChecked = true
+	d.saveLocked()
+
+	restarted, _ := keyRig(t)
+	restarted.dir, restarted.repo, restarted.maxRecord = d.dir, d.repo, d.maxRecord
+	if err := restarted.loadState(); err != nil {
+		t.Fatal(err)
+	}
+	restarted.processTeam(t.Context(), tip)
+	if restarted.st.TeamPolicyV != teamPolicyVersion || !restarted.st.TeamOwner.Policy.SubagentsOff || restarted.repoAllowsSubagents() {
+		t.Fatalf("after replay: cacheV=%d subagentsOff=%v repoAllows=%v",
+			restarted.st.TeamPolicyV, restarted.st.TeamOwner.Policy.SubagentsOff, restarted.repoAllowsSubagents())
+	}
+}

@@ -1992,6 +1992,15 @@ func (d *Daemon) appendSoon(e bus.Event) {
 		return // invisible: never written, then or later (mode.go)
 	}
 	d.mu.Lock()
+	d.appendSoonLocked(e)
+	d.mu.Unlock()
+}
+
+// appendSoonLocked is appendSoon for a caller that holds mu.
+func (d *Daemon) appendSoonLocked(e bus.Event) {
+	if d.hidden.Load() {
+		return // invisible: never written, then or later (mode.go)
+	}
 	d.st.Unwritten = append(d.st.Unwritten, e)
 	if n := len(d.st.Unwritten) - maxUnwritten; n > 0 {
 		for _, old := range d.st.Unwritten[:n] {
@@ -2000,8 +2009,7 @@ func (d *Daemon) appendSoon(e bus.Event) {
 		d.st.Unwritten = slices.Delete(d.st.Unwritten, 0, n)
 	}
 	d.saveLocked()
-	d.mu.Unlock()
-	d.writeUnwritten()
+	d.writeUnwrittenLocked()
 }
 
 // writeUnwritten writes st.Unwritten to this device's log in the background, oldest first, one
@@ -2009,13 +2017,16 @@ func (d *Daemon) appendSoon(e bus.Event) {
 // it again (presenceLoop). Each is taken out once it has landed.
 func (d *Daemon) writeUnwritten() {
 	d.mu.Lock()
+	d.writeUnwrittenLocked()
+	d.mu.Unlock()
+}
+
+func (d *Daemon) writeUnwrittenLocked() {
 	if d.unwriting || len(d.st.Unwritten) == 0 || d.bgCtx == nil || d.bgCtx.Err() != nil || d.hidden.Load() {
-		d.mu.Unlock()
 		return
 	}
 	d.unwriting = true
 	d.bg.Add(1)
-	d.mu.Unlock()
 	go func() {
 		defer d.bg.Done()
 		for {

@@ -357,7 +357,7 @@ func (s *Server) patchRepoPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	named := 0
-	for _, set := range []bool{change.EncryptionMode != "", change.AllowFiles != nil, change.AutoRotate != nil, change.RequireSigned != nil} {
+	for _, set := range []bool{change.EncryptionMode != "", change.AllowFiles != nil, change.AutoRotate != nil, change.RequireSigned != nil, change.AllowSubagents != nil} {
 		if set {
 			named++
 		}

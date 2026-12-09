@@ -1,8 +1,26 @@
 # Settled threads and delegates
 
 Some sessions stay off the mesh: T3 threads that are settled, and threads that another thread
-started.
+started unless both the repo and this device allow subagents (#1499).
 
+- **Subagent settings** (2026-12-08, #1499). Subagents stay off the mesh unless two switches are
+  both on:
+  - *Per repo:* **Subagents can use Murmur** (`RepoPolicy.SubagentsOff`, on by default). Set by
+    the mesh owner in Repo settings or `mur owner subagents [on|off]`.
+  - *Per device:* **Let this device's subagents use Murmur** (`settings.json`'s `allowSubagents`,
+    off by default). Set per repo in This device, across repos in All repos, or with
+    `mur subagents [on|off]`.
+  - With either off, a recognized subagent does not join the mesh, takes no new name from the pool,
+    is not listed in `who` (even to itself), cannot send, set status, tag or mute, and receives a
+    refusal naming which switch is off and its parent so it stops trying. Its commits are credited
+    to its parent.
+  - With both on, recognized subagents join the mesh as their own sessions, automatically carry
+    the derived `subagent` tag (`internal/tags.Subagent`), keep their own commits and inbox, and
+    can send and receive like any session.
+  - *Claude Code's `Agent` tool* runs inside its parent's process sharing one MCP server, so it
+    never registers a session of its own; when subagents are off, Murmur's `PreToolUse` hook sees
+    `agent_id` on `mcp__murmur__*` calls, asks the daemon (`OpSubagents`), and denies the call so
+    the subagent cannot act through its parent's server.
 - **Settled T3 threads are offline** (Tyler, 2026-11-07, #189). A thread T3 shows as settled
   (`settledOverride` in the thread's payload), archived or deleted leaves presence, so `who`,
   `lookup` and the page show it gone. Its device lists it in presence's `offline`, and a daemon that
@@ -36,11 +54,17 @@ started.
   by nobody. A Claude Code session in T3 has its thread from its environment, and still goes on
   when the read fails (#945).
   A Claude Code subagent inside one session never registers at all.
-- **Pi** (2026-11-11, #457) has no subagents of its own; packages add them. `pi-subagents` (0.31.0)
-  runs each as a child `pi` that loads the user's extensions, Murmur's among them, and sets
-  `PI_SUBAGENT_CHILD=1`, in which Murmur's extension does nothing (seen with Pi 0.99.0). Not
-  covered: `@gotgenes/pi-subagents` (16.6.0) makes its subagents inside the parent's process, where
-  nothing tells them apart; nobody has run one to see whether it registers.
+- **Pi** (2026-11-11, #457; updated #1499) has no subagents of its own; packages add them.
+  `pi-subagents` (0.31.0) runs each as a child `pi` that loads the user's extensions, Murmur's
+  among them, and sets `PI_SUBAGENT_CHILD=1`. When `allowSubagents` is off in `.git/murmur/settings.json`
+  (the default), Murmur's extension does nothing; when on, it registers with `MURMUR_PI_SUBAGENT=1`
+  so the daemon marks the session as a child (`Route.Child`), enforces repo policy, and adds the
+  `subagent` tag. Not covered: `@gotgenes/pi-subagents` (16.6.0) makes its subagents inside the
+  parent's process, where nothing tells them apart; nobody has run one to see whether it registers.
+- **Hermes** (#1499): Murmur's plugin learns `parent_session_id` from `subagent_start` and passes
+  `MURMUR_HERMES_PARENT` to `mur tool`, which marks the session as a child (`Route.Child`,
+  `Route.ParentNative`), so the daemon keeps it off when subagents are off and lists it with the
+  `subagent` tag when allowed.
 - **Muse Code** (2026-11-15, #458): a subagent shares its parent's `MUSE_SESSION_ID` and `mur mcp`,
   so it stays off the mesh and speaks as its parent (seen with Muse 1.4.14 in T3).
 - **The subagents Codex spawns are delegates too** (Tyler, 2026-11-12, #454), outside T3 Code, where

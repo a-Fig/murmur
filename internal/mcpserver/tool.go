@@ -41,6 +41,7 @@ import (
 // Claude Code's messaging socket is given.
 const (
 	hermesSessionEnv = "MURMUR_HERMES_SESSION"
+	hermesParentEnv  = "MURMUR_HERMES_PARENT"
 	hermesSocketEnv  = "MURMUR_HERMES_SOCKET"
 	hermesTokenEnv   = "MURMUR_HERMES_TOKEN"
 	// hermesNewSocketEnv says the plugin opened the socket for this hook, so the hook registers the
@@ -197,6 +198,9 @@ func hermesSession(ctx context.Context) (func() (func(proto.Request) (proto.Resp
 func hermesHello(id, cwd string) proto.Hello {
 	native := hook.HermesNative(id)
 	r := proto.Route{Native: native}
+	if parent := os.Getenv(hermesParentEnv); parent != "" && hermesSessionOK(parent) == nil {
+		r.Child, r.ParentNative = true, hook.HermesNative(parent)
+	}
 	if sock, tok := os.Getenv(hermesSocketEnv), os.Getenv(hermesTokenEnv); sock != "" && tok != "" {
 		r.MsgSocket, r.MsgToken, r.MsgReplies = sock, tok, os.Getenv(hermesRepliesEnv) != ""
 	}

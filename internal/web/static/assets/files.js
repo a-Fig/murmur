@@ -155,9 +155,9 @@ function dropFetchedFiles(remoteOnly) {
 
 let receiving = null; // the person's Receive files, as the page last followed it
 
-// The four file switches (#765): the agents' Send files and Receive files, and the person's own on
-// this page (Tyler, 2026-11-16).
-const FILE_SWITCHES = ["sendFiles", "receiveFiles", "agentsSendOff", "agentsReceiveOff"];
+// The device switches mirrored on /api/state (#765, #1499): the four file switches and the
+// subagents switch.
+const FILE_SWITCHES = ["sendFiles", "receiveFiles", "agentsSendOff", "agentsReceiveOff", "allowSubagents"];
 
 // refetchFiles gives the messages the page has the files the daemon now shows for them.
 async function refetchFiles(era) {

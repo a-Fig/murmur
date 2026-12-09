@@ -67,6 +67,7 @@ type RepoPolicyChange struct {
 	AllowFiles     *bool  `json:"allowFiles,omitempty"`
 	AutoRotate     *bool  `json:"autoRotate,omitempty"`
 	RequireSigned  *bool  `json:"requireSigned,omitempty"`
+	AllowSubagents *bool  `json:"allowSubagents,omitempty"`
 }
 
 // ErrNoUpdate is Restart's answer when no installed update is waiting.
@@ -86,10 +87,11 @@ type State struct {
 	Account        Account  `json:"account"`
 	MeshOwner      string   `json:"meshOwner,omitempty"` // verified owner's device ID
 	OwnsMesh       bool     `json:"ownsMesh,omitempty"`
-	EncryptionMode string   `json:"encryptionMode,omitempty"`
-	RepoFilesOff   bool     `json:"repoFilesOff,omitempty"`
-	AutoRotate     bool     `json:"autoRotate,omitempty"`    // the owner's automatic team key rotation
-	RequireSigned  bool     `json:"requireSigned,omitempty"` // the owner's "require signed messages" (#1430)
+	EncryptionMode   string `json:"encryptionMode,omitempty"`
+	RepoFilesOff     bool   `json:"repoFilesOff,omitempty"`
+	RepoSubagentsOff bool   `json:"repoSubagentsOff,omitempty"`
+	AutoRotate       bool   `json:"autoRotate,omitempty"`    // the owner's automatic team key rotation
+	RequireSigned    bool   `json:"requireSigned,omitempty"` // the owner's "require signed messages" (#1430)
 	// Receipts is, for each of the person's recent messages, by its ID, how far it got with each of
 	// its recipients (#26). It changes after the message is sent, so it rides on the state, which
 	// the page asks for every few seconds, and not on the message.
@@ -97,12 +99,13 @@ type State struct {
 	// Mode is this device's mode in this repo (Settings.Mode): while it is ModeInvisible the page
 	// shows none of its agents, and sends nothing.
 	Mode string `json:"mode,omitempty"`
-	// SendFiles and ReceiveFiles are this device's file switches (Settings, #765), here as well so
-	// every open page follows a change made on another, and none saves back what it last saw.
+	// SendFiles, ReceiveFiles and AllowSubagents are this device's switches (Settings, #765, #1499),
+	// here as well so every open page follows a change made on another, and none saves back what it last saw.
 	SendFiles        bool `json:"sendFiles,omitempty"`
 	ReceiveFiles     bool `json:"receiveFiles,omitempty"`
 	AgentsSendOff    bool `json:"agentsSendOff,omitempty"`
 	AgentsReceiveOff bool `json:"agentsReceiveOff,omitempty"`
+	AllowSubagents   bool `json:"allowSubagents,omitempty"`
 }
 
 // Receipt is how far one of the person's messages got with one recipient (#26).
@@ -338,6 +341,9 @@ type Settings struct {
 	ReceiveFiles     bool `json:"receiveFiles"`
 	AgentsSendOff    bool `json:"agentsSendOff"`
 	AgentsReceiveOff bool `json:"agentsReceiveOff"`
+	// AllowSubagents lets this device's subagents join Murmur in this repo when the repo's policy
+	// also allows them (#1499). Off by default.
+	AllowSubagents bool `json:"allowSubagents"`
 	// FilesSet names the file switches a save sets (sendFiles, agentsReceiveOff, ...); the daemon
 	// keeps the rest as they are, so a page that hasn't yet seen another's change can't undo it
 	// (Sol's review of #769). Only a save carries it.

@@ -396,8 +396,10 @@ func (d *Daemon) creditedLocked(sessions []*session) []string {
 	var ids []string
 	for _, s := range sessions {
 		id := s.id
-		if parent, child := d.parentOfLocked(s.id); child && parent != "" {
-			id = parent
+		if !d.subagentsAllowed() {
+			if parent, child := d.parentOfLocked(s.id); child && parent != "" {
+				id = parent
+			}
 		}
 		if !slices.Contains(ids, id) {
 			ids = append(ids, id)

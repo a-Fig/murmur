@@ -174,15 +174,15 @@ from it is in [a person on the page](people.md).
   proposal). It grew a section per feature, with rows named by scope ("Device default" twice). A
   device is one clone, so the settings are the open repo's, and the page says which repo
   and machine at its top. The **Repo settings** tab shows the owner and the shared encryption,
-  file and automatic key rotation policy. Only the verified owner's clone can edit it. The owner badge comes from the
+  file, subagent and automatic key rotation policy. Only the verified owner's clone can edit it. The owner badge comes from the
   same verified identity as the controls. **This device** groups You (name, nickname, colour), Messages to your sessions
   (availability, waking, what a working session is shown, and each session's own, folded until
-  opened), Files and Mutes. Every setting is a segmented control, on/off ones included (Tyler,
+  opened), Subagents, Files and Mutes. Every setting is a segmented control, on/off ones included (Tyler,
   2026-11-17, #862).
   The page says "session", as the rest of it does (Tyler). Grouping by scope was turned down: device
   and repo are nearly the same thing here, and people come with a question, not a scope.
 - **All repos** (#816, Tyler, 2026-11-16: "changes on that page make everything comply") is a tab
-  beside This device. It holds the wake and busy defaults and the file switches. Appearance and
+  beside This device. It holds the wake and busy defaults, the subagent switch and the file switches. Appearance and
   About, machine-wide too, end both tabs below a divider, with no label (Tyler, 2026-12-02, #1453:
   "The divider is enough"): the same settings in both places, and on This device whichever tabs
   show. A change to the wake, busy or file choices on the tab is written to `all-repos.json` in the

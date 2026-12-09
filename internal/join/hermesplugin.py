@@ -18,8 +18,8 @@ import threading
 MUR = {{exe}}
 log = logging.getLogger(__name__)
 
-# A subagent acts as the session that started it: its calls go as its parent's, and it runs no hook,
-# so it never shows to others as a session of its own.
+# A subagent carries its parent's ID to the daemon, which keeps it off the mesh unless both the
+# repo and this device allow subagents (and gives it the subagent tag when allowed, #1499).
 _parents = {}
 # Each session's key, which inject_message takes, as Hermes binds it while the session is at work.
 _keys = {}
@@ -70,12 +70,15 @@ def _session(session_id):
             sid = get_session_env("HERMES_SESSION_ID", "")
         except Exception:
             sid = ""
+    parent = ""
     with _lock:
+        cur = sid
         seen = set()
-        while sid in _parents and sid not in seen:
-            seen.add(sid)
-            sid = _parents[sid]
-    return sid
+        while cur in _parents and cur not in seen:
+            seen.add(cur)
+            cur = _parents[cur]
+            parent = cur
+    return sid, parent
 
 
 def _note_key(sid):
@@ -300,9 +303,13 @@ def _can_inject(ctx):
         return True
 
 
-def _env(ctx, sid, cwd):
+def _env(ctx, sid, cwd, parent=""):
     env = dict(os.environ)
     env["{{sessionEnv}}"] = sid
+    if parent:
+        env["{{parentEnv}}"] = parent
+    else:
+        env.pop("{{parentEnv}}", None)
     # Only once it has the session's key: a message the socket takes is out of the daemon's inbox,
     # and without the key the plugin couldn't put it in.
     with _lock:
@@ -332,7 +339,7 @@ def _error(text):
 
 def _handler(ctx, tool):
     def handle(args, session_id=None, **_):
-        sid = _session(session_id)
+        sid, parent = _session(session_id)
         if not sid:
             return _error("{{product}} can't tell which Hermes session this is, so it can't act for it.")
         cwd = ctx.session_cwd()
@@ -340,10 +347,10 @@ def _handler(ctx, tool):
             return _error("{{product}} can't tell which folder this session works in, so it can't tell which repo it is in.")
         if not os.path.isdir(cwd):
             return _error("this session's folder, %s, isn't there any more." % cwd)
-        if sid == (session_id or sid):
+        if not parent:
             _note_key(sid)
         try:
-            p = _run(["tool", "--agent", "hermes", tool], json.dumps(args or {}), cwd, _env(ctx, sid, cwd))
+            p = _run(["tool", "--agent", "hermes", tool], json.dumps(args or {}), cwd, _env(ctx, sid, cwd, parent))
         except subprocess.TimeoutExpired:
             return _error("{{product}} took over two minutes to answer.")
         except OSError as e:

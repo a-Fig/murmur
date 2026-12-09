@@ -51,6 +51,9 @@ const (
 	OpRepoMode      = "repo.mode"
 	// OpNick shows this device's nickname (#190), sets it to Nick, or with Clear takes it off.
 	OpNick = "nick"
+	// OpSubagents queries whether subagents may use Murmur on this device and in this repo (#1499),
+	// or with AllowSubagents sets this device's switch. Also asked by Claude Code's PreToolUse hook.
+	OpSubagents = "subagents"
 )
 
 // Protocol is the version of this protocol that the daemon speaks, reported in its ping reply. A
@@ -116,7 +119,9 @@ const (
 //	32: OpRepoMode's RequireSigned as v0.5.7 has it (#1471): on is refused, and off writes nothing
 //	    over a policy with no setting. A daemon of 31 (a nightly, or v0.5.7-rc.1) would turn it on,
 //	    or write an Off that outlasts the release.
-const Protocol = 32
+//	33: OpSubagents and OpRepoMode's AllowSubagents (#1499): per-device and per-repo switches for
+//	    letting subagents use Murmur, and automatic subagent tagging.
+const Protocol = 33
 
 // SignedPolicyProtocol is the first protocol whose daemon is asked to change RequireSigned with
 // OpRepoMode. One of 30 or less would ignore it and say the mode; one of 31, a nightly or
@@ -211,6 +216,11 @@ type Request struct {
 	AllowPlaintext bool   `json:"allowPlaintext,omitempty"`
 	// RequireSigned, with OpRepoMode, turns the repo's "require signed messages" on or off (#1430).
 	RequireSigned *bool `json:"requireSigned,omitempty"`
+	// AllowSubagents sets the repo's "Subagents can use Murmur" policy (OpRepoMode) or this
+	// device's "Let this device's subagents use Murmur" setting (OpSubagents, #1499).
+	AllowSubagents *bool `json:"allowSubagents,omitempty"`
+	// ShowSubagents, with OpRepoMode, asks for the repo's "Subagents can use Murmur" setting.
+	ShowSubagents bool `json:"showSubagents,omitempty"`
 
 	Token   string `json:"token"`
 	Op      string `json:"op"`
@@ -481,6 +491,9 @@ type Response struct {
 
 	// PageKey is OpPageKey's key: the page trades it once, within a minute, for its token.
 	PageKey string `json:"pageKey,omitempty"`
+	// SubagentsAllowed says, in an OpSubagents reply, whether subagents may use Murmur here (both
+	// this device and the repo's policy allow them, #1499).
+	SubagentsAllowed bool `json:"subagentsAllowed,omitempty"`
 }
 
 // Device is one device as `who` shows it.

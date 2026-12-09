@@ -241,9 +241,9 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		// may be read now where it couldn't be before.
 		d.noteHelloThreadLocked(thread, o.id)
 		d.touchLocked(o, time.Now())
-		name := o.name
+		name, kid := o.name, d.childOffMeshLocked(o.id)
 		d.mu.Unlock()
-		writeResp(conn, proto.Response{OK: true, Self: bus.Addr(d.device, o.id), Name: name, NamePending: name == ""})
+		writeResp(conn, proto.Response{OK: true, Self: bus.Addr(d.device, o.id), Name: name, NamePending: name == "" && !kid})
 		return
 	}
 	if o := d.sessions[h.ID]; h.Command && h.T3Thread == "" && o != nil && o.dropped.IsZero() && o.route.Native == h.Native {
@@ -255,6 +255,15 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 			}
 			o.cwd, o.branch, o.worktree = h.Cwd, branch, worktree
 		}
+		if h.Child && (!o.route.Child || o.route.ParentNative == "" && h.ParentNative != "") {
+			o.route.Child = true
+			if h.ParentNative != "" {
+				o.route.ParentNative = h.ParentNative
+			}
+			if d.routeChildLocked(o) {
+				d.kickPresence()
+			}
+		}
 		// The socket the plugin opened for it (#1184), which it opens anew where one failed: turns
 		// go to the one named last. A call that names none leaves the one it has.
 		// Whether it answers each message (#1258) comes with it, from the plugin that opened it.
@@ -263,9 +272,9 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 			d.kickPush()
 		}
 		d.touchLocked(o, time.Now())
-		name := o.name
+		name, kid := o.name, d.childOffMeshLocked(o.id)
 		d.mu.Unlock()
-		writeResp(conn, proto.Response{OK: true, Self: bus.Addr(d.device, o.id), Name: name, NamePending: name == ""})
+		writeResp(conn, proto.Response{OK: true, Self: bus.Addr(d.device, o.id), Name: name, NamePending: name == "" && !kid})
 		return
 	}
 	h.ID = d.threadIDLocked(h)
@@ -372,6 +381,16 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		s.byCommand, s.hold = byCommand, hold
 		s.route = route
 		d.rememberRouteLocked(s)
+		if parent, named := d.kidNative[route.Native]; named && route.Native != "" && claude == "" {
+			// A hook named this session a child while it was in its grace: mark it before taking a
+			// name from the pool and tell presence it is no longer listed (#487, #1499).
+			if d.markKidLocked(s.id, parent) {
+				d.kickPresence()
+			}
+		}
+		if d.routeChildLocked(s) {
+			d.kickPresence()
+		}
 		s.worktree = worktree
 		// The name is set again even when the key hasn't changed: while s was in its grace another
 		// session may have taken its key and name, and s, back, holds the name now. As any taking
@@ -414,21 +433,10 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	if len(left) > 0 {
 		d.saveLocked()
 	}
-	if parent, named := d.kidNative[route.Native]; named && route.Native != "" && claude == "" {
-		// A hook named this session a child before its server registered (an OpenCode child's
-		// plugin does as the session is made, #455): it is one from here, not from the next
-		// refresh, so it is never listed (#487).
-		if d.markKidLocked(s.id, parent) && taken {
-			d.kickPresence() // one back from its grace, named while it was away, was listed
-		}
-	}
-	if d.routeChildLocked(s) && taken {
-		d.kickPresence()
-	}
 	if d.readHeldPromptsLocked(s) {
 		d.saveLocked() // a turn handed over started while the session was away (#658)
 	}
-	_, kid := d.parentOfLocked(s.id) // a Codex or hook's child, or a T3 delegate (#945)
+	kid := d.childOffMeshLocked(s.id) // a subagent/delegate kept off the mesh (#945, #1499)
 	d.lastActive = time.Now()
 	d.kickPoll() // a session is live: look at the remote at once, and at the faster rate
 	if h.Reconnect {
@@ -440,13 +448,13 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	name, live := s.name, s.claudeSession
 	unread := d.threadUnreadLocked(h.Route)
 	d.mu.Unlock()
-	if name == "" {
+	if name == "" && !kid {
 		d.kickNames()
 	}
 	d.kickPush() // a session back may have messages waiting that its route can now hand over
 
 	addr := bus.Addr(d.device, h.ID)
-	reply := proto.Response{OK: true, Self: addr, Name: name, NamePending: name == "", ClaudeSession: live, ThreadUnread: unread}
+	reply := proto.Response{OK: true, Self: addr, Name: name, NamePending: name == "" && !kid, ClaudeSession: live, ThreadUnread: unread}
 	if taken {
 		d.log.Printf("session %s reconnected", addr)
 		writeResp(conn, reply)
@@ -675,7 +683,10 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		resp := proto.Response{OK: true, Self: from, Devices: d.whoLocked(sess, filter), Filter: filter.String()}
-		if s := d.sessions[sess]; s != nil {
+		if d.childOffMeshLocked(sess) {
+			resp.Self = ""
+			resp.Note = d.childRefusalLocked(sess)
+		} else if s := d.sessions[sess]; s != nil {
 			resp.Name, resp.NamePending = s.name, s.name == ""
 		}
 		return resp
@@ -716,7 +727,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.clearChildInboxLocked(sess) {
-			return proto.Response{OK: true, Self: from} // a delegate's (#188)
+			return proto.Response{OK: true, Self: from, Note: d.childRefusalLocked(sess)} // a delegate's (#188, #1499)
 		}
 		// A message on its way into the session as a turn is left to arrive as one.
 		var read, left []*inMsg
@@ -790,6 +801,10 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			if err := d.setRepoSigned(ctx, *req.RequireSigned); err != nil {
 				return fail(err.Error())
 			}
+		case req.AllowSubagents != nil:
+			if err := d.setRepoSubagentsAllowed(ctx, *req.AllowSubagents); err != nil {
+				return fail(err.Error())
+			}
 		case req.EncryptionMode != "":
 			if req.EncryptionMode == bus.EncryptionOff && !req.AllowPlaintext {
 				return fail("Switching encryption off requires explicit confirmation. Anyone who can read the remote can read new messages.")
@@ -812,7 +827,46 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			}
 			return proto.Response{OK: true, Note: "Require signed messages: " + signed + "."}
 		}
+		if req.AllowSubagents != nil || req.ShowSubagents {
+			sub := "off"
+			if d.repoAllowsSubagents() {
+				sub = "on"
+			}
+			return proto.Response{OK: true, Note: "Subagents can use " + brand.Product + ": " + sub + "."}
+		}
 		return proto.Response{OK: true, Note: "Repo encryption: " + d.repoModeLocked() + "."}
+	case proto.OpSubagents:
+		if req.AllowSubagents != nil {
+			d.setMu.Lock()
+			cur := d.settings.view()
+			cur.AllowSubagents = *req.AllowSubagents
+			cur.FilesSet = []string{"allowSubagents"}
+			cur.Set = []string{}
+			_, err := d.setSettingsLocked(cur, d.settings.AllID, d.settings.AllSeq)
+			d.setMu.Unlock()
+			if err != nil {
+				return fail(err.Error())
+			}
+		} else if !req.Subagent {
+			d.awaitFirstSync(ctx)
+		}
+		allowed := d.subagentsAllowed()
+		var note string
+		if req.Subagent {
+			if !allowed {
+				note = d.subagentHookRefusal()
+			}
+		} else {
+			onOff := func(b bool) string {
+				if b {
+					return "on"
+				}
+				return "off"
+			}
+			note = fmt.Sprintf("This device: %s\nThis repo: %s\nSubagents can use %s here: %s",
+				onOff(d.deviceSubagents.Load()), onOff(d.repoAllowsSubagents()), brand.Product, onOff(allowed))
+		}
+		return proto.Response{OK: true, Self: from, SubagentsAllowed: allowed, Note: note}
 	case proto.OpTransferOwner:
 		if err := d.transferOwner(ctx, req.To); err != nil {
 			return fail(err.Error())
@@ -1565,8 +1619,8 @@ func (d *Daemon) whoLocked(you string, filter tags.Filter) []proto.Device {
 	self := proto.Device{ID: d.device, Host: d.host, Owner: d.owner, Nick: d.nickOfLocked(d.device), Self: true, LastSeen: time.Now(),
 		DND: d.dnd.Load()}
 	for _, s := range d.sortedSessionsLocked() {
-		if d.offMeshLocked(s.id) && s.id != you {
-			continue // offline (#189)
+		if d.offMeshLocked(s.id) && (s.id != you || d.childOffMeshLocked(s.id)) {
+			continue // offline (#189, #1499)
 		}
 		ts := tags.WithDevice(d.tagsOfLocked(s), d.device)
 		if !filter.Match(ts) {
@@ -1625,7 +1679,7 @@ func (d *Daemon) newSessionLocked(h *proto.Hello, agent, branch, key string) *se
 	// registered it: the name is waiting here from the first moment, without the registry.
 	now := time.Now()
 	s := &session{id: h.ID, agent: agent, cwd: h.Cwd, claudeSession: h.ClaudeSession, branch: branch,
-		started: now, lastActive: now, reconnect: h.Reconnect, key: key, clientPID: h.ClientPID}
+		started: now, lastActive: now, reconnect: h.Reconnect, key: key, clientPID: h.ClientPID, route: h.Route}
 	// Listed as registered in the same write that takes its stop away, and before the session
 	// is told it is registered: a daemon killed at any moment leaves the session either stopped
 	// or listed (stopKilledLocked), never neither.
@@ -1642,10 +1696,15 @@ func (d *Daemon) newSessionLocked(h *proto.Hello, agent, branch, key string) *se
 			s.since = at
 		}
 	}
+	d.sessions[h.ID] = s
+	if parent, named := d.kidNative[s.route.Native]; named && s.route.Native != "" && s.claudeSession == "" {
+		d.markKidLocked(s.id, parent)
+	}
+	d.routeChildLocked(s)
 	d.saveLocked()
 	// After its own inbox is settled, which an expired stop empties: the name may bring more.
+	// A kept-off subagent takes no new name from the pool (#1499).
 	d.setNameLocked(s, d.nameForKeyLocked(s, key))
-	d.sessions[h.ID] = s
 	d.noteConversationLocked() // a session starts: its agent is about to look around, and may send
 	return s
 }

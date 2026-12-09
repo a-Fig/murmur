@@ -31,6 +31,7 @@
 package hook
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -41,6 +42,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/client"
 	"github.com/a-Fig/murmur/internal/gitx"
 	"github.com/a-Fig/murmur/internal/here"
@@ -127,6 +129,19 @@ type output struct {
 type stopOutput struct {
 	Decision string `json:"decision"`
 	Reason   string `json:"reason"`
+}
+
+// denyOutput is a Claude Code PreToolUse hook's answer denying a tool call (#1499).
+type denyOutput struct {
+	HookSpecificOutput struct {
+		HookEventName            string `json:"hookEventName"`
+		PermissionDecision       string `json:"permissionDecision"`
+		PermissionDecisionReason string `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
+func isMurmurTool(name string) bool {
+	return strings.HasPrefix(name, "mcp__"+brand.MCPServer+"__")
 }
 
 // Events the hook answers.
@@ -415,6 +430,12 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 		turnEnd(agent, in, who, stdout)
 		return
 	}
+	// A Claude Code Agent subagent shares its parent's MCP server, so PreToolUse is where Murmur
+	// stops its Murmur tool calls when subagents are kept off (#1499).
+	if agent == "" && in.Event == preTool && in.AgentID != "" && isMurmurTool(in.ToolName) {
+		checkSubagentTool(in, who, stdout)
+		return
+	}
 	var op string
 	if agent == "" || agent == Pi || agent == Hermes || agent == Antigravity && in.ToolName == antigravityCommand {
 		// Pi's extension and Hermes' plugin give a tool_use_id only for a shell call, the one kind
@@ -523,6 +544,32 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 	var out output
 	out.HookSpecificOutput.HookEventName = in.Event
 	out.HookSpecificOutput.AdditionalContext = text
+	json.NewEncoder(stdout).Encode(out)
+}
+
+// checkSubagentTool asks the daemon whether subagents may use Murmur here, and denies a Claude
+// Code Agent subagent's Murmur tool call when either the repo policy or this device's setting is
+// off (#1499).
+func checkSubagentTool(in input, who proto.Request, stdout io.Writer) {
+	ctx, cancel := context.WithTimeout(context.Background(), NoticeTimeout)
+	defer cancel()
+	gitDir, _ := sessionClone(ctx, "", in, who)
+	if gitDir == "" {
+		return
+	}
+	c, err := client.Connect(ctx, gitDir, false)
+	if err != nil {
+		return
+	}
+	resp, err := c.Do(ctx, proto.Request{Op: proto.OpSubagents, Subagent: true})
+	if err != nil || !resp.OK || resp.SubagentsAllowed {
+		return
+	}
+	var out denyOutput
+	out.HookSpecificOutput.HookEventName = preTool
+	out.HookSpecificOutput.PermissionDecision = "deny"
+	out.HookSpecificOutput.PermissionDecisionReason = cmp.Or(resp.Note,
+		"Subagents are off on "+brand.Product+". Report back to your parent session instead; do not keep trying to use "+brand.Product+".")
 	json.NewEncoder(stdout).Encode(out)
 }
 

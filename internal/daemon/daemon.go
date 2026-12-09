@@ -738,6 +738,10 @@ type Daemon struct {
 	// agentsSendOff and agentsReceiveOff are the settings that keep each from the agents, as saved,
 	// for the page's state: they stand while the main switch is off too (Sol's review of #769).
 	agentsSendOff, agentsReceiveOff atomic.Bool
+	// deviceSubagents is this device's "Let this device's subagents use Murmur" switch (off by
+	// default), and repoSubagentsOff is the mesh owner's "Subagents can use Murmur" policy (on by
+	// default, #1499). Subagents may use Murmur only when both allow them.
+	deviceSubagents, repoSubagentsOff atomic.Bool
 	// presenceGone says this device's presence has been deleted since it went invisible.
 	presenceGone atomic.Bool
 	// lookNow says a sync begun from here on is wanted at once, whatever the poll's rate: the
@@ -1607,6 +1611,7 @@ func open(ctx context.Context, opt Options, dir string) (*Daemon, error) {
 	d.rereadTeamIfKeysLostLocked()
 	d.repoFiles = &fileSwitch{}
 	d.refreshRepoFilesLocked()
+	d.refreshRepoSubagentsLocked()
 	d.loadSettings()
 	// With the switches read: refreshRepoFilesLocked, before them, refused every message. A daemon
 	// from before #1316 left one that came while Receive files was off without its files for good.
