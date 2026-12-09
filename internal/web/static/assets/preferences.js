@@ -87,21 +87,24 @@ function applyShared(saved) {
 
 // refreshPreferences reads the shared choices again, as the page comes back into view: one made on
 // another clone's page meanwhile shows without a reload (#1487). Not while a choice of this page's
-// is being saved, which the answer to its save brings.
+// is being saved, or was since the read began: the read may predate it (Sol's review).
 async function refreshPreferences() {
   if (pendingWrites) return;
   const era = tokenEra;
+  const saves = savesStarted;
   try {
     const saved = await api("/api/preferences", { signal: AbortSignal.timeout(2000) });
-    if (era === tokenEra && !pendingWrites && applyShared(saved)) render();
+    if (era === tokenEra && saves === savesStarted && applyShared(saved)) render();
   } catch {}
 }
 
 let preferenceWrites = Promise.resolve();
 let pendingWrites = 0;
+let savesStarted = 0;
 function savePreference(field, value) {
   const era = tokenEra;
   pendingWrites++;
+  savesStarted++;
   preferenceWrites = preferenceWrites.then(async () => {
     try {
       if (era !== tokenEra) return;

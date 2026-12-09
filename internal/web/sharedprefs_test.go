@@ -19,6 +19,7 @@ function page(answer) {
     theme: "dim",
     starHidden: false,
     pendingWrites: 0,
+    savesStarted: 0,
     preferenceWrites: Promise.resolve(),
     renders: 0,
     gets: 0,
@@ -54,6 +55,16 @@ const show = (c) => "theme=" + c.theme + "/" + c.document.documentElement.datase
   c.theme = c.document.documentElement.dataset.theme = "light"; // as setTheme leaves it
   await c.preferenceWrites;
   console.log("two saves: " + show(c) + " pending=" + c.pendingWrites);
+  // A read that began before a save, and is answered after it has finished, is dropped.
+  let release;
+  c = page((init) => ((init.method || "GET") === "GET" ? new Promise((r) => (release = () => r({ theme: "dim" }))) : { theme: "sky" }));
+  const reading = c.refreshPreferences();
+  c.theme = c.document.documentElement.dataset.theme = "sky";
+  c.savePreference("theme", "sky");
+  await c.preferenceWrites;
+  release();
+  await reading;
+  console.log("a read older than a save: " + show(c));
 })();
 `
 
@@ -67,5 +78,6 @@ func TestThePageFollowsSharedPreferences(t *testing.T) {
 		"while saving: theme=dim/dim hideStar=false renders=0 gets=0",
 		"another daemon's save won: theme=dark/dark hideStar=false renders=1 gets=0",
 		"two saves: theme=light/light hideStar=false renders=0 gets=0 pending=0",
+		"a read older than a save: theme=sky/sky hideStar=false renders=0 gets=1",
 	})
 }
