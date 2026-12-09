@@ -263,25 +263,15 @@ type fileSender struct {
 // nil): what is in that directory couldn't be told from the rest. worktreeAt adds none then either.
 func (d *Daemon) openSendRoots(sender fileSender) *sendRoots {
 	s := &sendRoots{vols: map[string]*os.Root{}}
-	gitDir, err := s.local(d.opt.GitDir)
-	var git sendRoot
-	ok := false
-	if err == nil {
-		git, ok = s.open(gitDir)
-	}
-	if ok {
-		s.gitRoot = git.r
-		s.git = git.id
-		if info, err := git.r.Lstat("worktrees"); err == nil && info.IsDir() {
-			s.worktrees = info
-		}
-	} else {
-		why := "it can't be opened"
-		if err != nil {
-			why += ": " + err.Error() // local's; open doesn't say why
-		}
-		d.log.Printf("looking at the git directory %s, for where a send may read files: %s", d.opt.GitDir, why)
+	git, err := s.openRoot(d.opt.GitDir)
+	if err != nil {
+		d.log.Printf("looking at the git directory %s, for where a send may read files: it can't be opened: %v", d.opt.GitDir, err)
 		return s
+	}
+	s.gitRoot = git.r
+	s.git = git.id
+	if info, err := git.r.Lstat("worktrees"); err == nil && info.IsDir() {
+		s.worktrees = info
 	}
 	d.mu.Lock()
 	for _, ss := range d.sessions {
@@ -473,9 +463,15 @@ func (s *sendRoots) Close() {
 // open opens dir as a root, through its volume's handle, so a part of it swapped for a link to a
 // share is refused rather than followed.
 func (s *sendRoots) open(dir string) (sendRoot, bool) {
+	root, err := s.openRoot(dir)
+	return root, err == nil
+}
+
+// openRoot is open, saying why it failed.
+func (s *sendRoots) openRoot(dir string) (sendRoot, error) {
 	path, err := s.local(dir)
 	if err != nil {
-		return sendRoot{}, false
+		return sendRoot{}, err
 	}
 	var r *os.Root
 	if runtime.GOOS == "windows" {
@@ -483,7 +479,7 @@ func (s *sendRoots) open(dir string) (sendRoot, bool) {
 		var vol *os.Root
 		var rel string
 		if vol, rel, err = s.volume(path); err != nil {
-			return sendRoot{}, false
+			return sendRoot{}, err
 		}
 		r, err = vol.OpenRoot(rel)
 	} else {
@@ -492,14 +488,14 @@ func (s *sendRoots) open(dir string) (sendRoot, bool) {
 		r, err = os.OpenRoot(path)
 	}
 	if err != nil {
-		return sendRoot{}, false
+		return sendRoot{}, err
 	}
 	id, err := r.Stat(".")
 	if err != nil {
 		r.Close()
-		return sendRoot{}, false
+		return sendRoot{}, err
 	}
-	return sendRoot{path, r, id}, true
+	return sendRoot{path, r, id}, nil
 }
 
 // worktreeAt is dir, whose folder is info, as a root, if it has a .git and is one of this clone's
@@ -798,6 +794,17 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 	if len(paths) > bus.MaxFiles {
 		return nil, fmt.Errorf("a message carries at most %d files, and this has %d", bus.MaxFiles, len(paths))
 	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	// The git directory comes first: where it can't be opened, a refusal of a path that says to
+	// copy the file into the temp folder would send the agent to a second refusal (#1431).
+	// openSendRoots looks at no path of the send, so this signs in to no host a path names.
+	s := d.openSendRoots(sender)
+	defer s.Close()
+	if s.git == nil {
+		return nil, errNoGit
+	}
 	files := make([]sendFile, 0, len(paths))
 	for _, path := range paths {
 		if netPath(path) {
@@ -813,14 +820,6 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 			}
 			return nil, fmt.Errorf("%s isn't a full path", path)
 		}
-	}
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	s := d.openSendRoots(sender)
-	defer s.Close()
-	if s.git == nil {
-		return nil, errNoGit
 	}
 	// Every file is opened and its size looked at before any is read, so a send over the total
 	// limit reads nothing (#1382): eight files of 10 MB were read whole, 80 MB held at once,
