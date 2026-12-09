@@ -808,12 +808,13 @@ func TestRemoveRecordCountsALinkedClone(t *testing.T) {
 				}
 			}
 			write(t, filepath.Join(dir, clones.AllReposFile), "{}")
+			write(t, filepath.Join(dir, "releases.json"), "{}")
 			r, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a})
 			if err != nil || r.kept != 1 || !slices.Equal(r.links, []string{linked.ID() + ".json"}) {
 				t.Errorf("removeRecord: %+v, %v; want the linked clone kept, and named as a link", r, err)
 			}
-			if !exists(filepath.Join(dir, clones.AllReposFile)) {
-				t.Error("the settings for all repos went, with a linked clone on the record")
+			if !exists(filepath.Join(dir, clones.AllReposFile)) || !exists(filepath.Join(dir, "releases.json")) {
+				t.Error("what the clones share went, with a linked clone on the record")
 			}
 			if _, err := os.Lstat(link); err != nil {
 				t.Errorf("the link went: %v", err)
@@ -852,16 +853,17 @@ func TestUninstallKeepsALinkedCloneAndSaysWhatToDo(t *testing.T) {
 		t.Skipf("can't make a link here: %v", err)
 	}
 	write(t, filepath.Join(record, clones.AllReposFile), "{}")
+	write(t, filepath.Join(record, "releases.json"), "{}")
 	r, err := Uninstall(context.Background(), sb.Env, false)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, r)
 	}
 	out := r.String()
-	if !strings.Contains(out, "Kept 1 clone") || !strings.Contains(out, away.ID()+".json in "+record+" is a link") || strings.Contains(out, "Took every clone off") {
+	if !strings.Contains(out, "Kept 1 clone") || !strings.Contains(out, away.ID()+".json in "+record+" isn't an ordinary file, a link most likely") || strings.Contains(out, "Took every clone off") {
 		t.Errorf("report:\n%s", out)
 	}
-	if !exists(filepath.Join(record, clones.AllReposFile)) {
-		t.Error("the settings for all repos went")
+	if !exists(filepath.Join(record, clones.AllReposFile)) || !exists(filepath.Join(record, "releases.json")) {
+		t.Error("what the clones share went")
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Errorf("the link went: %v", err)

@@ -146,8 +146,8 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 		if len(rec.links) > 0 {
 			// Uninstall never follows or deletes one, and running it again won't help while what it
 			// points to is away (#1356).
-			r.Notes = append(r.Notes, fmt.Sprintf("%s in %s %s, which uninstall leaves: if the clone %s is gone for good, delete %s yourself, and run uninstall again",
-				strings.Join(rec.links, ", "), record, plural(len(rec.links), "is a link", "are links"), plural(len(rec.links), "it records", "they record"), plural(len(rec.links), "it", "them")))
+			r.Notes = append(r.Notes, fmt.Sprintf("%s in %s %s, a link most likely, which uninstall leaves: if the clone %s is gone for good, delete %s yourself, and run uninstall again",
+				strings.Join(rec.links, ", "), record, plural(len(rec.links), "isn't an ordinary file", "aren't ordinary files"), plural(len(rec.links), "it records", "they record"), plural(len(rec.links), "it", "them")))
 		}
 	case len(done) > 0 && rec.gone:
 		r.Did = append(r.Did, "Removed the record of this machine's clones ("+record+")")
@@ -324,7 +324,7 @@ func (e Env) leaveClone(ctx context.Context, r *Report, record string, c clones.
 // recordRemoval is what removeRecord did.
 type recordRemoval struct {
 	kept    int      // how many clones stay on the record
-	links   []string // the kept clones' files that are links, by name
+	links   []string // the kept clones' files that aren't ordinary files (links, most likely), by name
 	removed []string // the files that went, other than clones', by name
 	held    []string // which files the clones shared stay though no clone does, and why
 	others  []string // what else is in the folder, by name, when no clone is kept
