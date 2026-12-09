@@ -65,6 +65,11 @@ func TestASendReadsNothingWithoutTheGitDirectory(t *testing.T) {
 			if files, err := d.readSendFiles(fileSender{}, []string{note}); !errors.Is(err, errNoGit) || len(files) != 0 {
 				t.Errorf("the sender is told %v, with %d files read, want %v and none", err, len(files), errNoGit)
 			}
+			// A path send would refuse, saying to copy the file into temp, is told the same: a
+			// copy in temp would be refused too (#1431).
+			if _, err := d.readSendFiles(fileSender{}, []string{"note.txt"}); !errors.Is(err, errNoGit) {
+				t.Errorf("a path that isn't full, with no git directory: %v, want %v", err, errNoGit)
+			}
 			if c.put {
 				if c.replaced {
 					if err := os.Remove(gitDir); err != nil {

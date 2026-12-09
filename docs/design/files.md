@@ -231,8 +231,9 @@ Tyler left the numbers to us (2026-11-15); they are `MaxFiles`, `MaxFile` and `M
   point that leads nowhere, as a OneDrive file not yet downloaded is, is the file it stands for. A network path on Windows (`\\host\share`,
   `\/host/share`, `\\?\`) is refused before anything, as looking signs in to that host as the
   user. `~/.claude` stays out though a screenshot pasted into Claude Code may be there: it holds
-  Claude Code's credentials and every conversation. A refusal says to copy the file into the temp
-  folder. The page's uploads aren't paths, and aren't limited. Left: a hard link, which looks like
+  Claude Code's credentials and every conversation. A refusal of a path says to copy the file into
+  the temp folder; where the clone's git directory can't be opened, the send is refused before any
+  path is looked at, and says to send the text alone. The page's uploads aren't paths, and aren't limited. Left: a hard link, which looks like
   the file it links to.
 - **Paths from Git Bash.** On Windows the MCP server puts `/c/Users/...` back to `C:\Users\...`
   and leaves any other path from a root with no drive (`/tmp/shot.png`) for the daemon to refuse:
