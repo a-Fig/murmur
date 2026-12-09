@@ -1801,7 +1801,11 @@ void main() {
     probe.w = Math.min(300, W - 32);
     for (const t of AG) {
       if (t === s) continue;
-      const c = best(probe, t, after + flyTime(s, t))[1] * 10 - Math.abs(wrap(t.base - s.base)) * 3;
+      const at = after + flyTime(s, t), d = Math.sin(t.base + spin + rate() * at);
+      // The receiver should be in the bottom third or so of the ring when the message lands (d is
+      // 1 at the front, which is the bottom); that outweighs going across and new faces.
+      const low = d < .3 ? 60 + (.3 - d) * 40 : 0;
+      const c = best(probe, t, at)[1] * 10 - Math.abs(wrap(t.base - s.base)) * 3 + low;
       if (c < rc) { rc = c; r = t; }
     }
     return [r, rc];
@@ -1837,18 +1841,16 @@ void main() {
     fly(s, r, ex.pair[0], 'ask');
   }
   // The next pair: both ends readable (the question where it lands, then the answer back at the
-  // asker), across the ring, toward the front, and not the pairs that just spoke.
+  // asker), the receiver low on the ring, across it, and not the pairs that just spoke.
   function autoExchange() {
     let bs = null, br = null, bc = Infinity;
     lineBox();
     probe.w = Math.min(300, W - 32);
     for (const s of AG) {
       const [r, rc] = receiver(s, 0);
-      const back = REPLY + flyTime(s, r) * 2, v = rate();
+      const back = REPLY + flyTime(s, r) * 2;
+      // The answer's card, at the asker, must be readable too (it can be anywhere), and new faces each time.
       let c = rc + best(probe, s, back)[1] * 10;
-      // Both cards toward the front of the ring, and new faces each time. On a phone the card sits
-      // under the ring wherever the agent is, so the front matters less there than going across.
-      c += (2 - Math.sin(r.base + spin + v * flyTime(s, r)) - Math.sin(s.base + spin + v * back)) * (phone ? 2 : 12);
       for (const [k, p] of recent.entries()) { const w = k ? 15 : 30; if (p.includes(s)) c += w; if (p.includes(r)) c += w; }
       if (c < bc) { bc = c; bs = s; br = r; }
     }
