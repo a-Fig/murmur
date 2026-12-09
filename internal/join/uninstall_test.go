@@ -869,3 +869,37 @@ func TestUninstallKeepsALinkedCloneAndSaysWhatToDo(t *testing.T) {
 		t.Errorf("the link went: %v", err)
 	}
 }
+
+// Left for you doesn't say nothing reads a clone's .git/murmur: a clone that joins again while
+// uninstall runs is still joined at the end, and its folder holds its consent and keys. It says to
+// leave such a clone first, and still tells a mesh's owner to keep the folder (#1359).
+func TestUninstallSaysWhichClonesFoldersCanGo(t *testing.T) {
+	sb, record := uninstallSandbox(t)
+	p, _ := clone(t)
+	if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
+		t.Fatal(err)
+	}
+	late, _ := clone(t) // joins as uninstall reads the record
+	onReadDir(t, func(n int, dir string) ([]os.DirEntry, error) {
+		if n == 1 {
+			rejoin(t, dir, clones.Clone{GitDir: late.GitDir})
+		}
+		return os.ReadDir(dir)
+	})
+	r, err := Uninstall(context.Background(), sb.Env, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, r)
+	}
+	if !Joined(late.GitDir) {
+		t.Fatal("no clone is joined at the end, so this tests nothing")
+	}
+	s := r.String()
+	for _, want := range []string{"In each clone that has left", "`" + brand.Command + " join --leave` there first", "its keys are the ownership"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no %q in:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "nothing reads any more") {
+		t.Errorf("says nothing reads the clones' folders:\n%s", s)
+	}
+}

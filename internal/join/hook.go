@@ -118,7 +118,7 @@ func trackedHookPath(ctx context.Context, top string) (path string, link bool, e
 // installHook adds the hook to the Claude Code settings file at path and reports whether that
 // changed the file. A hook already there, with this command, is left as it is.
 func installHook(path, command string) (bool, error) {
-	cfg, raw, err := jsonedit.ReadFile(path)
+	cfg, raw, err := jsonedit.ReadFile(resolveLinks(path))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
@@ -212,7 +212,7 @@ func removeHooks(ctx context.Context, p Place, keep []string) (changed, notes []
 		if slices.ContainsFunc(keep, func(k string) bool { return sameEntry(resolveLinks(path), resolveLinks(k)) }) {
 			continue
 		}
-		cfg, raw, rerr := jsonedit.ReadFile(path)
+		cfg, raw, rerr := jsonedit.ReadFile(resolveLinks(path))
 		if rerr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", path, rerr)) // unreadable: leave it, go on
 			continue

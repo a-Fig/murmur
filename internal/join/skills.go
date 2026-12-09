@@ -67,7 +67,7 @@ func installSkills(dir, label string) (did, notes []string, err error) {
 	}()
 	for _, s := range skills.All() {
 		path := filepath.Join(dir, s.Name, "SKILL.md")
-		old, rerr := os.ReadFile(path)
+		old, rerr := readForEdit(path)
 		switch {
 		case rerr == nil && bytes.Equal(old, s.Text):
 			continue

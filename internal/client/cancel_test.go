@@ -65,3 +65,32 @@ func TestACancelledRequestIsNotSent(t *testing.T) {
 		t.Errorf("roundTrip with a cancelled context: sent %v, err %v", sent, err)
 	}
 }
+
+// A hello whose context is cancelled while the daemon hasn't answered returns at once, not after the
+// hello's 15 s: an MCP server whose agent went away waits for it before it exits (#1370).
+func TestCancellingEndsAHelloWaitingOnTheDaemon(t *testing.T) {
+	gitDir := stateOnly(t)
+	d := startStandIn(t, gitDir, proto.Protocol)
+	d.mu.Lock()
+	d.quiet = true
+	d.mu.Unlock()
+	c := &Client{GitDir: gitDir}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.Hello(ctx, proto.Hello{ID: "aaaaaa"})
+		done <- err
+	}()
+	for !d.got(proto.OpHello) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Hello = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Hello still waiting on the daemon 5 s after its context was cancelled")
+	}
+}

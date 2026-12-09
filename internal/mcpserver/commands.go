@@ -56,10 +56,14 @@ func Command(ctx context.Context, name string, args []string, stdin io.Reader, s
 	if name == "send" {
 		to := recipients(req.To)
 		if len(to) > 1 {
-			out, sent := sendEachVia(call, to, req.Subject, req.Body, "", nil)
+			out, sent, missed := sendEachVia(call, to, req.Subject, req.Body, "", nil)
 			fmt.Fprint(stdout, out)
-			if !sent {
+			switch {
+			case !sent:
 				return errors.New("not sent")
+			case missed:
+				// A script, or an agent with no tools, goes by the exit status (#1370).
+				return errors.New("not sent to every recipient")
 			}
 			return nil
 		}

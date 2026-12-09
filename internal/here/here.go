@@ -137,8 +137,11 @@ func Sessions(dir string) ([]Session, error) {
 // environment of the commands it runs) counts only where the ancestors couldn't be read: another
 // agent that Claude Code started inherits it, and its commands would move Claude's session instead
 // of its own. Where one agent process runs several
-// sessions (Codex's app server in T3), claudeSession tells them apart if it is known; otherwise
-// they all come back, and the caller can't say which is its own.
+// sessions (Codex's app server in T3), claudeSession tells them apart if it is known; otherwise,
+// or if none has it (a record keeps the ID its server started with, and /clear changes it), they
+// all come back, and the caller can't say which is its own. The nearest agent with any server is
+// the command's, so the search ends there: going on up would find an outer agent that started this
+// one, and a join would move that agent's session (#1370).
 func Caller(sessions []Session, ancestors []int, claudePID int, claudeSession string) []Session {
 	pids := ancestors
 	if len(pids) == 0 && claudePID != 0 {
@@ -152,7 +155,9 @@ func Caller(sessions []Session, ancestors []int, claudePID int, claudeSession st
 			}
 		}
 		if len(found) > 1 && claudeSession != "" {
-			found = slices.DeleteFunc(found, func(s Session) bool { return s.ClaudeSession != claudeSession })
+			if mine := slices.DeleteFunc(slices.Clone(found), func(s Session) bool { return s.ClaudeSession != claudeSession }); len(mine) > 0 {
+				found = mine
+			}
 		}
 		if len(found) > 0 {
 			return found

@@ -273,7 +273,7 @@ func (e Env) hasOpenCode() bool {
 // readOpenCode is a config file's text, "" for one that isn't there. Anything but a regular file,
 // or a link to one, is refused, and a huge one is cut short, so it doesn't parse and isn't written.
 func readOpenCode(path string) (string, error) {
-	b, err := jsonedit.ReadText(path)
+	b, err := readForEdit(path) // where writeAtomic writes (#1365)
 	if os.IsNotExist(err) {
 		return "", nil
 	}

@@ -171,7 +171,7 @@ func isAntigravityRemote(entry map[string]any) bool {
 // command and args, as Cursor's does (#1364); a remote server named murmur is refused, and with it
 // the hook and the approval that would follow (#1213). added is true where the entry is new.
 func setAntigravityServer(file, exe string) (changed, added bool, err error) {
-	b, err := os.ReadFile(file)
+	b, err := readForEdit(file)
 	if err != nil && !os.IsNotExist(err) {
 		return false, false, err
 	}
@@ -204,7 +204,7 @@ func setAntigravityServer(file, exe string) (changed, added bool, err error) {
 // setJSONIn sets path in the JSON file at path to v, making the file, and its directory, if they
 // aren't there. Added reports whether the key was new.
 func setJSONIn(file string, path []string, v any) (changed, added bool, err error) {
-	b, err := os.ReadFile(file)
+	b, err := readForEdit(file)
 	if err != nil && !os.IsNotExist(err) {
 		return false, false, err
 	}
@@ -227,8 +227,9 @@ func setJSONIn(file string, path []string, v any) (changed, added bool, err erro
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return false, false, err
 	}
-	if err := writeAtomic(file, []byte(out), 0o600); err != nil {
-		return false, false, fmt.Errorf("%s: %w", file, err)
+	// Only once it parses, as every other JSON edit is saved (#1365).
+	if err := writeJSONConfig(file, out, 0o600); err != nil {
+		return false, false, err
 	}
 	return true, added, nil
 }

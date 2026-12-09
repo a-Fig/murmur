@@ -559,7 +559,7 @@ func openCodePluginPath(dir string) string {
 // error.
 func writeOpenCodePlugin(dir, want string) (wrote bool, err error) {
 	path := openCodePluginPath(dir)
-	b, err := os.ReadFile(path)
+	b, err := readForEdit(path)
 	switch {
 	case err == nil && strings.ReplaceAll(string(b), "\r\n", "\n") == want:
 		return false, nil
@@ -614,7 +614,7 @@ func (e Env) refreshOpenCode(ctx context.Context, client string) (bool, error) {
 // OpenCode's major version, 0 where it isn't known.
 func refreshOpenCodeAt(dir, exe string, major int) (bool, error) {
 	path := openCodePluginPath(dir)
-	b, err := os.ReadFile(path)
+	b, err := readForEdit(path)
 	if err != nil {
 		return false, nil // none: join writes one
 	}

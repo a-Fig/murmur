@@ -50,7 +50,7 @@ func (e Env) registerClaudeAt(ctx context.Context, h agentHome) (did []string, f
 		return nil, false, nil // no Claude Code here
 	}
 
-	cfg, raw, err := jsonedit.ReadFile(h.JSON)
+	cfg, raw, err := jsonedit.ReadFile(resolveLinks(h.JSON))
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: %w", h.JSON, err)
 	}
@@ -123,7 +123,7 @@ func ownsEntry(entry *jsonedit.Object, exe string) bool {
 // allowClaudeTools adds the allow rule to the settings.json in dir, and reports whether it was new.
 func allowClaudeTools(dir string) (bool, error) {
 	path := filepath.Join(dir, "settings.json")
-	cfg, raw, err := jsonedit.ReadFile(path)
+	cfg, raw, err := jsonedit.ReadFile(resolveLinks(path))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
@@ -221,6 +221,13 @@ func isLink(path string) bool {
 	fi, err := os.Lstat(path)
 	return err == nil && fi.Mode()&os.ModeSymlink != 0
 }
+
+// readForEdit is a user config file's bytes for an edit that writeAtomic saves: read where
+// writeAtomic writes (resolveLinks), as a regular file or a link to one, up to jsonedit's cap. A
+// link whose target has a ".." after a linked folder is followed lexically on Windows, so reading
+// the path as given could read one file and write another (#1365). A missing file is
+// os.ErrNotExist.
+func readForEdit(path string) ([]byte, error) { return jsonedit.ReadText(resolveLinks(path)) }
 
 // writeAtomic replaces path with data so a reader, or a crash, never sees half a file. The file
 // keeps the permissions it had; a new one gets perm. A path that is a symbolic link (a dotfiles

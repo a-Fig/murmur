@@ -33,7 +33,7 @@ type ruleRecord struct {
 
 func readRuleRecord(configFile string) (ruleRecord, error) {
 	var rec ruleRecord
-	b, err := os.ReadFile(resolveLinks(ruleRecordPath(configFile)))
+	b, err := readForEdit(ruleRecordPath(configFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return rec, nil
 	}

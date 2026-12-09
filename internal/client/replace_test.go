@@ -39,7 +39,8 @@ type standIn struct {
 	lock      *proc.Held
 	ops       []string
 	stopAfter time.Duration
-	bigReply  int // if set, an inbox's reply is about this long
+	bigReply  int  // if set, an inbox's reply is about this long
+	quiet     bool // if set, a hello is never answered, as by a daemon still in its first sync
 }
 
 func startStandIn(t *testing.T, gitDir string, protocol int) *standIn {
@@ -125,7 +126,12 @@ func (d *standIn) serve(conn net.Conn) {
 		}
 		go d.exit()
 	case proto.OpHello:
-		reply(proto.Response{OK: true, Self: "dev/x"})
+		d.mu.Lock()
+		quiet := d.quiet
+		d.mu.Unlock()
+		if !quiet {
+			reply(proto.Response{OK: true, Self: "dev/x"})
+		}
 		io.Copy(io.Discard, conn) // a session stays registered while its connection is open
 	default:
 		if d.protocol == 0 {

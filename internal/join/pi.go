@@ -411,7 +411,7 @@ func RefreshPi() (bool, error) {
 
 func refreshPiAt(dir, exe string) (bool, error) {
 	path := piExtensionPath(dir)
-	b, err := os.ReadFile(path)
+	b, err := readForEdit(path)
 	if err != nil {
 		return false, nil // none: join writes one
 	}
@@ -471,7 +471,7 @@ func (e Env) registerPiAt(h agentHome) (did []string, fresh bool, err error) {
 	}
 	path := piExtensionPath(h.Dir)
 	want := piExtension(e.Exe)
-	b, err := os.ReadFile(path)
+	b, err := readForEdit(path)
 	switch {
 	case err == nil && strings.ReplaceAll(string(b), "\r\n", "\n") == want:
 		return nil, false, piMCPConflict(h.Dir)
