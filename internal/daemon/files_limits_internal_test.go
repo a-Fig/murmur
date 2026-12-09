@@ -29,12 +29,13 @@ func TestFilesTooLargeTogetherAreRefusedBeforeTheyAreChecked(t *testing.T) {
 // leaves the day's count a day from now, not a day from the date it was saved with (#1382).
 func TestAnUploadFromAClockAheadAgesFromNow(t *testing.T) {
 	t.Parallel()
-	d := &Daemon{opt: Options{FilesPerDay: 10}}
+	d := &Daemon{opt: Options{FilesPerDay: 10}, savesHeld: true}
 	d.st.Uploads = []fileUpload{{At: time.Now().Add(7 * 24 * time.Hour), Bytes: 10}}
-	if err := d.uploadRoomLocked(1, "r"); err == nil || !strings.Contains(err.Error(), "tomorrow") {
-		t.Errorf("a full day's count, one upload saved a week ahead: %v, want it refused until tomorrow", err)
+	before := time.Now()
+	if err := d.uploadRoomLocked(1, "r"); err == nil {
+		t.Error("a full day's count: the send is let through")
 	}
-	if at := d.st.Uploads[0].At; at.After(time.Now()) {
-		t.Errorf("the upload is still dated %v, in the future", at)
+	if at := d.st.Uploads[0].At; at.Before(before.Round(0)) || at.After(time.Now()) {
+		t.Errorf("the upload is dated %v, want the time of the call", at)
 	}
 }

@@ -969,13 +969,15 @@ func (d *Daemon) filesUnsent(at string) {
 
 // clampUploads takes each upload dated later than now as made now: one recorded while the clock was
 // a week ahead would otherwise stay in the day's count for eight days after it was put right, and
-// the device could send no files until then (#1382).
-func clampUploads(ups []fileUpload, now time.Time) {
+// the device could send no files until then (#1382). It says whether any was.
+func clampUploads(ups []fileUpload, now time.Time) bool {
+	clamped := false
 	for i := range ups {
 		if ups[i].At.After(now) {
-			ups[i].At = now.Round(0)
+			ups[i].At, clamped = now.Round(0), true
 		}
 	}
+	return clamped
 }
 
 // uploadRoomLocked says whether this device may push size more bytes of files, by FilesPerDay over
@@ -984,7 +986,9 @@ func clampUploads(ups []fileUpload, now time.Time) {
 // ref is the files ref they go to. Caller holds mu.
 func (d *Daemon) uploadRoomLocked(size int64, ref string) error {
 	now := time.Now()
-	clampUploads(d.st.Uploads, now)
+	if clampUploads(d.st.Uploads, now) {
+		d.saveLocked() // or a restart would bring the dates back
+	}
 	d.st.Uploads = slices.DeleteFunc(d.st.Uploads, func(u fileUpload) bool { return now.Sub(u.At) >= 24*time.Hour })
 	var used int64
 	for _, u := range d.st.Uploads {
@@ -1701,14 +1705,17 @@ func (d *Daemon) pruneFiles(ctx context.Context) {
 	}
 	d.mu.Lock()
 	var due []string
-	now := time.Now()
+	now, clamped := time.Now(), false
 	for at, sent := range d.st.FileRefs {
 		if sent.After(now) { // saved while the clock was ahead (#1382): it ages from now
-			d.st.FileRefs[at], sent = now.Round(0), now
+			d.st.FileRefs[at], sent, clamped = now.Round(0), now, true
 		}
 		if now.Sub(sent) > d.opt.FileKeep {
 			due = append(due, at)
 		}
+	}
+	if clamped {
+		d.saveLocked()
 	}
 	d.mu.Unlock()
 	slices.Sort(due)
