@@ -1724,7 +1724,10 @@ void main() {
   function costAt(cd, a, side, ds) {
     pose(a, ds);
     spot(cd, side);
-    if (phone) return (1 - PD) * 4;
+    // On a phone the card always sits under the ring, so any agent will do except one round the
+    // back, whose highlight is hard to see; as on a wide screen, the rules for who talks next
+    // (across the ring, new faces) then decide.
+    if (phone) return PD < -.35 ? 100 : 0;
     let c = 0;
     if (ST < 66 || ST + cd.h > H - 36) c += 100;
     if (hits(SL, ST, cd.w, cd.h, box)) c += 100;
@@ -1843,8 +1846,9 @@ void main() {
       const [r, rc] = receiver(s, 0);
       const back = REPLY + flyTime(s, r) * 2, v = rate();
       let c = rc + best(probe, s, back)[1] * 10;
-      // Both cards toward the front of the ring, and new faces each time.
-      c += (2 - Math.sin(r.base + spin + v * flyTime(s, r)) - Math.sin(s.base + spin + v * back)) * 12;
+      // Both cards toward the front of the ring, and new faces each time. On a phone the card sits
+      // under the ring wherever the agent is, so the front matters less there than going across.
+      c += (2 - Math.sin(r.base + spin + v * flyTime(s, r)) - Math.sin(s.base + spin + v * back)) * (phone ? 2 : 12);
       for (const [k, p] of recent.entries()) { const w = k ? 15 : 30; if (p.includes(s)) c += w; if (p.includes(r)) c += w; }
       if (c < bc) { bc = c; bs = s; br = r; }
     }
