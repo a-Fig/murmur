@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -161,15 +162,14 @@ func TestAHandoffThatNeverStartsFallsBackToTheNotice(t *testing.T) {
 	}
 }
 
-// blockSaves makes every later save of path by writeJSON fail, by putting a directory where it
-// writes its tmp file. The daemon may be saving right then (#442): a Mkdir there can find a save's
-// tmp file, and a save's removal of a leftover tmp can take an empty directory away before a file
-// is put in it. So the directory is made whole, file and all, under another name, and renamed into
-// place, tried again while a save's tmp file is in the way: on Unix while it is there at all, on
-// Windows while it is open. On Windows the rename can replace a tmp file a save has closed but not
-// yet renamed; that save then carries the directory onto path itself, and every later save fails
-// at its rename instead of at writing the tmp file. Either way nothing is saved from then on
-// (Fable's review found the second, 2026-11-13).
+// blockSaves makes every later save of path fail, by putting a directory, with a file in it, at
+// path itself: each save writes a temporary file of its own (atomicfile) and then renames it over
+// path, which no system does over a directory that isn't empty. A blocker at a fixed temporary
+// name, as there was, no longer stands in a save's way (#1561). The file that was there goes: the
+// daemon keeps its state in memory and saves all of it once saves work. The daemon may be saving
+// right then (#442), and a save can put a new file at path between the removal and the rename, or
+// hold path open on Windows: both are tried again until the directory is in place. The daemon reads
+// path only when it starts, so nothing else sees the directory.
 func blockSaves(t *testing.T, path string) {
 	t.Helper()
 	staged := path + ".blocker"
@@ -181,22 +181,20 @@ func blockSaves(t *testing.T, path string) {
 	}
 	var err error
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		if err = os.Rename(staged, path+".tmp"); err == nil {
+		if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			continue // open on Windows
+		}
+		if err = os.Rename(staged, path); err == nil {
 			return
 		}
 	}
-	t.Fatalf("the blocker never took the tmp file's place: %v", err)
+	t.Fatalf("the blocker never took the file's place: %v", err)
 }
 
-// unblockSaves undoes blockSaves: the directory goes from where it was put, or from path itself,
-// where a save on Windows may have carried it (see blockSaves).
+// unblockSaves undoes blockSaves: the directory goes, and the daemon's next save puts the file back.
 func unblockSaves(t *testing.T, path string) {
 	t.Helper()
-	for _, p := range []string{path + ".tmp", path} {
-		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-			if err := os.RemoveAll(p); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
 	}
 }
