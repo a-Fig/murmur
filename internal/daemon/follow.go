@@ -778,12 +778,19 @@ func (d *Daemon) hookSessionsLocked(req proto.Request) []*session {
 		d.noteHookChildLocked(req.Native, req.ParentNative)
 	}
 	if req.Native != "" && req.ClaudeSession == "" {
-		return d.nativeSessionsLocked(req.Native) // Pi's, by its session's file (#205)
+		return append(d.nativeSessionsLocked(req.Native), // Pi's, by its session's file (#205)
+			d.inGraceLocked(req, req.Native, func(s *session) string {
+				if s.claudeSession != "" {
+					return ""
+				}
+				return s.route.Native
+			})...)
 	}
 	if req.Agent != "" {
 		return d.agentHookSessionsLocked(req)
 	}
 	claude, pid, subagent := req.ClaudeSession, req.ClientPID, req.Subagent
+	inGrace := d.inGraceLocked(req, claude, func(s *session) string { return s.claudeSession })
 	var ofProcess, ofID []*session
 	for _, s := range d.sortedSessionsLocked() {
 		if !s.dropped.IsZero() {
@@ -797,14 +804,34 @@ func (d *Daemon) hookSessionsLocked(req proto.Request) []*session {
 		}
 	}
 	if len(ofProcess) == 0 {
-		return ofID
+		return append(ofID, inGrace...)
 	}
 	for _, s := range ofProcess {
 		if s.claudeSession != claude && !subagent {
 			d.followLocked(s, claude)
 		}
 	}
-	return ofProcess
+	return append(ofProcess, inGrace...)
+}
+
+// inGraceLocked finds the sessions a turn-end hook speaks for among those whose MCP server has
+// dropped and that are still in their grace (#1506). Without them, a turn that ended while the
+// server reconnected left the session marked at work once it was back, and its messages waited for
+// another turn to end. A session in its grace has no process to match, so it is matched only by
+// its conversation's ID, as id gives it, equal to conv. Never by process or folder, and never by
+// an empty ID: waking the wrong session is worse than a late message. Any other hook passes them
+// over, as it always has. Caller holds mu.
+func (d *Daemon) inGraceLocked(req proto.Request, conv string, id func(*session) string) []*session {
+	if req.Op != proto.OpTurnEnd || conv == "" {
+		return nil
+	}
+	var out []*session
+	for _, s := range d.sortedSessionsLocked() {
+		if !s.dropped.IsZero() && id(s) == conv {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // nativeSessionsLocked finds the live sessions the hook of an agent other than Claude Code speaks
@@ -935,6 +962,14 @@ func (d *Daemon) queuedAtNamedLocked(to, name string) string {
 // holds mu.
 func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 	sessions := d.sortedSessionsLocked()
+	// A turn can end while the MCP server reconnects (Muse's first, #1504): the end is recorded by
+	// the conversation ID the session registered, or took from a hook.
+	inGrace := d.inGraceLocked(req, req.ClaudeSession, func(s *session) string {
+		if !isAgent(s.agent, req.Agent) {
+			return ""
+		}
+		return cmp.Or(s.route.Native, s.hookNative)
+	})
 	// For Kiro, every hook runs directly under its own Kiro client process. When ancestors are
 	// present, restrict both ID and process matching to the nearest matching Kiro client PID so
 	// an inner Kiro session never binds to or reads an outer Kiro session's inbox (#910).
@@ -951,20 +986,12 @@ func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 			}
 		}
 		if kiroPID == 0 {
-			return nil
+			return inGrace
 		}
 	}
 	var byID, byProcess []*session
 	for _, s := range sessions {
-		if !isAgent(s.agent, req.Agent) {
-			continue
-		}
-		if !s.dropped.IsZero() {
-			// Muse can finish a turn while its MCP server reconnects. Record the end by the
-			// registered conversation ID so the terminal can take a handoff when it returns.
-			if req.Agent == "muse" && req.Op == proto.OpTurnEnd && s.route.Native == req.ClaudeSession {
-				byID = append(byID, s)
-			}
+		if !isAgent(s.agent, req.Agent) || !s.dropped.IsZero() {
 			continue
 		}
 		if kiroPID != 0 && s.clientPID != kiroPID {
@@ -980,8 +1007,8 @@ func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 			byProcess = append(byProcess, s)
 		}
 	}
-	if len(byID) > 0 {
-		return byID
+	if len(byID) > 0 || len(inGrace) > 0 {
+		return append(byID, inGrace...) // the ID is theirs: no other session takes it by process
 	}
 	if len(byProcess) == 1 && byProcess[0].route.Native == "" && byProcess[0].hookNative == "" &&
 		(!isAgent(byProcess[0].agent, "cursor") || cursorCLI(byProcess[0].clientPID)) {
