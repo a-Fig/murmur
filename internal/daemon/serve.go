@@ -1107,6 +1107,8 @@ func (d *Daemon) sendWith(ctx context.Context, from string, req proto.Request, u
 	return d.sendFrom(ctx, from, req, fileSender{}, uploads)
 }
 
+const museWakeNote = "Muse usually starts a turn. After Escape, the terminal may show the message and wait for the next prompt. If Muse can't accept it, it stays in the inbox."
+
 func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, sender fileSender, uploads []sendFile) proto.Response {
 	to := strings.TrimSpace(req.To)
 	// A device's group is the device (#463): the message goes on the bus to the device, as one sent
@@ -1283,13 +1285,15 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		case known && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, hookOff)
 		case known && hookOff:
-			if turnRoute {
+			if museRoute {
+				note = nameOr(toName, at) + "'s hook isn't running, so it won't be told while it works. If the terminal is idle, " + museWakeNote
+			} else if turnRoute {
 				note = nameOr(toName, at) + "'s hook isn't running, so it won't be told while it works: it gets this as its next turn."
 			} else {
 				note = nameOr(toName, at) + "'s hook isn't running, so it sees this when it next reads its inbox."
 			}
 		case known && museRoute:
-			note = "If " + nameOr(toName, at) + " is idle, Muse usually starts a turn. After Escape, the terminal may show the message and wait for the next prompt. If Muse can't accept it, it stays in the inbox."
+			note = "If " + nameOr(toName, at) + " is idle, " + museWakeNote
 		case known:
 		case sleeping && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, false)

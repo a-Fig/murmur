@@ -335,8 +335,13 @@ func TestSendMuseNoteUsesSessionMessagingAndHonorsMissingHooks(t *testing.T) {
 				if !out.OK || (c.want == "" && out.Note != "") || !strings.Contains(out.Note, c.want) {
 					t.Fatalf("send to %s: note %q, error %q, want %q", dev, out.Note, out.Error, c.want)
 				}
-				if dev == d.device && c.route == museRoute && !c.hookOff {
-					t.Log(out.Note)
+				if c.route == museRoute {
+					if !strings.Contains(out.Note, "After Escape") || strings.Contains(out.Note, "its next turn") {
+						t.Fatalf("send to %s promised a turn: %q", dev, out.Note)
+					}
+					if dev == d.device {
+						t.Log(out.Note)
+					}
 				}
 			}
 		})
