@@ -1318,7 +1318,7 @@ void main() {
   @media (max-width: 799px) {
     .cr-line { font-size: min(34px, calc((100vw - 64px) / 24.6)); }
     .cr-js .cr-line { top: 92px; translate: -50% 0; }
-    .cr-msg { max-width: var(--cr-cw, calc(100% - 32px)); }
+    .cr-msg::before { display: none; }
   }
   @media (max-width: 679px) {
     .cr-line { width: calc(100% - 32px); font-size: clamp(25px, 7.4vw, 32px); line-height: 1.2; text-wrap: balance; }
@@ -1387,7 +1387,11 @@ void main() {
     { logo: 'kiro', name: 'calm-wren', on: "Ada's Mac", place: 7 },
   ];
   for (const a of AG) a.base = FRONT + a.place * Q;
-  const TYPISTS = AG.slice(0, 5);
+  // On a phone three agents type it: Claude the start, Codex the middle, Pi "through git.";
+  // the rest drop onto the ring with the late three.
+  const small = stage.getBoundingClientRect().width < 800;
+  const OWNER = small ? [0, 0, 1, 1, 4] : [0, 1, 2, 3, 4];
+  const TYPISTS = small ? [AG[0], AG[1], AG[4]] : AG.slice(0, 5);
   // Each exchange is a question and its answer. The first three are about this page and whoever is
   // reading it, once; then the agents get back to their work, over and over.
   const TALK = [
@@ -1411,9 +1415,9 @@ void main() {
 
   // Every typed letter becomes its own element, inside words that can dip under a tile.
   const words = [];
+  for (const a of TYPISTS) { a.chars = []; a.words = []; }
   [...line.querySelectorAll('[data-c]')].forEach((part, i) => {
-    const a = AG[i];
-    a.chars = []; a.words = [];
+    const a = AG[OWNER[i]];
     for (const child of [...part.childNodes]) {
       const frag = document.createDocumentFragment();
       for (const bit of child.textContent.split(/(\s+)/)) {
@@ -1457,7 +1461,7 @@ void main() {
   }
 
   // ---- Geometry (the polished ring's) ------------------------------------------------------------
-  let W = 0, H = 0, cx = 0, cy = 0, A = 1, B = 1, size = 80, S = 94, phone = false, fs = 40, tilt = 0, cosT = 1, sinT = 0, dpr = 1;
+  let W = 0, H = 0, cx = 0, cy = 0, A = 1, B = 1, size = 80, S = 94, phone = false, fs = 40, tilt = 0, cosT = 1, sinT = 0, dpr = 1, cardTop = 0;
   let X = 0, Y = 0, D = 0;
   // A point on an ellipse into X, Y and depth D (1 at the front, -1 at the back).
   const atE = (th, x0, y0, rx, ry, c, s) => { const x = rx * Math.cos(th), y = ry * Math.sin(th); X = x0 + x * c - y * s; Y = y0 + x * s + y * c; D = Math.sin(th); };
@@ -1496,16 +1500,16 @@ void main() {
       tilt = -.07;
       stage.style.setProperty('--cr-cy', cy + 'px');
     } else {
-      // Smaller agents so eight fit round a ring as wide as the screen; the card sits in the
-      // ring's middle, so the section ends just under the names of the agents at the front.
+      // Smaller agents so eight fit round a ring as wide as the screen; the card sits under the
+      // ring, and the highlighted agent shows who it reached.
       size = clamp(W * .115, 42, 58);
       const half = size * .59;
       A = Math.min(W / 2 - half - 8, 300);
       B = A * (W > 520 ? .58 : .66);
       tilt = 0;
       cy = top + th + 44 + B + size * .35;
-      H = Math.ceil(cy + B + half + 56);
-      stage.style.setProperty('--cr-cw', Math.round(2 * (A - size * .72)) + 'px');
+      cardTop = cy + B + half + 34;
+      H = Math.ceil(cardTop + 92);
     }
     stage.style.setProperty('--cr-h', H + 'px');
     if (phone) stage.style.setProperty('--cr-top0', Math.round(Math.max(top, (H - introH) / 2 - 10)) + 'px');
@@ -1573,7 +1577,7 @@ void main() {
   }
 
   // ---- Typing (the cursors) ------------------------------------------------------------------------
-  const T0 = .45, TYPE = .04, STARTS = [0, .3, .65, 1.05, 1.5];
+  const T0 = .45, TYPE = .04, STARTS = small ? [0, .3, .75] : [0, .3, .65, 1.05, 1.5];
   TYPISTS.forEach((a, i) => { a.at = T0 + STARTS[i]; a.end = a.at + a.chars.length * TYPE; a.rel = a.end + (a.slot != null ? .26 : .16); });
 
   function frameOf(a, n) {
@@ -1665,10 +1669,12 @@ void main() {
     const dots = still ? 1 : clamp((T - ringT0 - .75) / .5, 0, 1);
     if (dots > 0) {
       const ct = Math.cos(R.tl), st = Math.sin(R.tl);
-      for (let i = 0; i < 32; i++) {
-        const pop = clamp(dots * 1.6 - ((i * 7) % 32) / 32 * .6, 0, 1);
+      // On a phone, one between each pair of agents.
+      const n = phone ? 8 : 32;
+      for (let i = 0; i < n; i++) {
+        const pop = clamp(dots * 1.6 - ((i * 7) % n) / n * .6, 0, 1);
         if (!pop) continue;
-        atE(i / 32 * TAU + Q / 2 + spin, R.x, R.y, R.rx, R.ry, ct, st);
+        atE(i / n * TAU + (phone ? 0 : Q / 2) + spin, R.x, R.y, R.rx, R.ry, ct, st);
         const f = (D + 1) / 2;
         g.beginPath(); g.arc(X, Y, (1.8 + 2.6 * f) * pop, 0, TAU);
         g.fillStyle = '#FFFBEA'; g.fill();
@@ -1721,7 +1727,7 @@ void main() {
   }
   function spot(cd, side) {
     const half = size * PK / 2;
-    if (phone) { ST = cy - cd.h / 2 + (side === 'a' ? -6 : 6); SL = cx - cd.w / 2; }
+    if (phone) { ST = cardTop; SL = cx - cd.w / 2; }
     else if (side === 'a') { ST = PY - half - 18 - cd.h; SL = PX - cd.w / 2; }
     else if (side === 'b') { ST = PY + half + 32; SL = PX - cd.w / 2; }
     else { ST = PY - cd.h / 2; SL = side === 'l' ? PX - half - 16 - cd.w : PX + half + 16; }
@@ -1754,7 +1760,7 @@ void main() {
     return costAt(cd, a, side, v * after) + costAt(cd, a, side, v * (after + SHOW / 2)) + costAt(cd, a, side, v * (after + SHOW));
   }
   function sides(a) {
-    if (phone) return [Math.sin(a.base + spin) > 0 ? 'a' : 'b'];
+    if (phone) return ['b'];
     const s = Math.sin(a.base + spin), inward = Math.cos(a.base + spin) * cosT > 0 ? 'l' : 'r';
     return s > .5 ? ['a', 'b', inward] : s < -.5 ? ['b', 'a', inward] : [inward, s > 0 ? 'b' : 'a', s > 0 ? 'a' : 'b'];
   }
@@ -1788,11 +1794,6 @@ void main() {
   function moveCard(cd) {
     const a = cd.tile;
     PX = a.x; PY = a.y; PD = a.d; PK = a.sc;
-    // On a phone the card stays in the ring's middle and its pointer follows the agent round.
-    if (phone) {
-      const side = a.y > cy ? 'a' : 'b';
-      if (side !== cd.side) { cd.el.classList.replace(SIDE[cd.side], SIDE[side]); cd.side = side; cd.tf = ''; }
-    }
     spot(cd, cd.side);
     // If a drag carries it into the sentence, it goes.
     if (!phone && hits(SL, ST, cd.w, cd.h, box)) { hideCard(cd); return; }
@@ -2079,7 +2080,7 @@ void main() {
       ? [[-160, 40], [W + 40, 120], [W + 40, 260], [-160, 300], [W * .5, H * .55]]
       : [[-200, H * .2], [W + 60, H * .16], [W + 60, H * .68], [-200, H * .76], [W * .62, H + 40]];
     TYPISTS.forEach((a, i) => { a.px = from[i][0]; a.py = from[i][1]; });
-    [5, 6, 7].forEach((i, k) => { AG[i].joinAt = .8 + k * .2; });
+    AG.filter(a => !TYPISTS.includes(a)).forEach((a, k, all) => { a.joinAt = .8 + k * (all.length > 3 ? .14 : .2); });
     new IntersectionObserver(es => {
       for (const e of es) {
         if (e.isIntersecting && !raf) { last = 0; raf = requestAnimationFrame(crLoop); }
