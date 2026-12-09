@@ -943,6 +943,29 @@ func TestNewerFromRecordedLatest(t *testing.T) {
 	}
 }
 
+// A stopped updater's note sticks to the recorded release without moving when it was checked, and
+// a working updater's next record takes it off (#1406).
+func TestStoppedIsNotedOnTheLatest(t *testing.T) {
+	gitDir := t.TempDir()
+	markStopped(gitDir)
+	if Stopped(gitDir) {
+		t.Fatal("stopped with no release recorded")
+	}
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	recordRelease(gitDir, &release{Tag: "v0.3.0", checked: at})
+	if Stopped(gitDir) {
+		t.Fatal("stopped before it was noted")
+	}
+	markStopped(gitDir)
+	if !Stopped(gitDir) || Newer(gitDir, "0.2.0") != "0.3.0" || !Checked(gitDir).Equal(at) {
+		t.Fatalf("after markStopped: stopped %v, newer %q, checked %v (want %v)", Stopped(gitDir), Newer(gitDir, "0.2.0"), Checked(gitDir), at)
+	}
+	recordLatest(gitDir, "v0.3.0")
+	if Stopped(gitDir) {
+		t.Error("a working updater's record kept the stop")
+	}
+}
+
 // Checked is when the clone last heard of the latest release, and zero before it has.
 func TestCheckedIsWhenTheLatestWasRecorded(t *testing.T) {
 	gitDir := t.TempDir()

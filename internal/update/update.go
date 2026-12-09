@@ -301,6 +301,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 			off = off || turnedOff
 			if errors.Is(err, os.ErrPermission) || errors.Is(err, errNoLink) {
 				stopped = err
+				markStopped(o.GitDir) // install may have recorded the release before it failed
 			}
 			s := Status{Latest: latest, Off: off, Failed: err != nil && !other && !turnedOff, Asked: now, Stopped: stopped != nil}
 			if err != nil && now {
@@ -555,6 +556,7 @@ func lookStopped(ctx context.Context, o Options) Status {
 	if !envOff(o.Getenv) {
 		s.Latest, _ = look(ctx, o)
 	}
+	markStopped(o.GitDir)
 	return s
 }
 
@@ -862,6 +864,10 @@ func Identity(path string) (os.FileInfo, error) {
 // latest is the latest release last seen on the clone's channel, kept in its state dir.
 type latest struct {
 	Latest string `json:"latest"` // its version, without the v
+	// Stopped says the daemon's updater had stopped (Status.Stopped) when it last wrote this, so
+	// Latest isn't coming on its own (#1406). A check by a working updater writes the file anew,
+	// without it.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 func latestPath(gitDir string) string { return filepath.Join(gitDir, brand.StateDir, "latest.json") }
@@ -882,6 +888,34 @@ func recordLatest(gitDir, tag string) {
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		os.Rename(tmp, path)
 	}
+}
+
+// markStopped notes in the clone's latest.json that its updater has stopped, keeping the file's
+// time, which is when GitHub answered (Checked). With no file, there is no release to note it on.
+func markStopped(gitDir string) {
+	path := latestPath(gitDir)
+	b, err := os.ReadFile(path)
+	fi, statErr := os.Stat(path)
+	var l latest
+	if gitDir == "" || err != nil || statErr != nil || json.Unmarshal(b, &l) != nil || l.Latest == "" || l.Stopped {
+		return
+	}
+	l.Stopped = true
+	b, _ = json.Marshal(l)
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, path) == nil {
+		os.Chtimes(path, fi.ModTime(), fi.ModTime())
+	}
+}
+
+// Stopped says the updater of the clone at gitDir had stopped when it last noted the latest
+// release, so `mur version` doesn't say a newer one installs on its own.
+func Stopped(gitDir string) bool {
+	var l latest
+	if b, err := os.ReadFile(latestPath(gitDir)); err == nil {
+		json.Unmarshal(b, &l)
+	}
+	return l.Stopped
 }
 
 // recordRelease records rel as the latest, as of when GitHub said so, which may be another
