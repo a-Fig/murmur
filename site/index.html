@@ -408,8 +408,6 @@
      picking one (or an OS in the header strip) sweeps butter behind it and updates the caption below. */
   #supported { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; }
   #supported { padding-bottom: 4px; padding-top: clamp(30px, 4.5vh, 44px); }
-  /* The first sentence after the hero: what Murmur is, in plain words (#1515). */
-  .what { max-width: 40ch; margin: 0 0 clamp(36px, 6vh, 60px); font-size: clamp(23px, 2.7vw, 34px); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
   .works-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
   #supported .works .works-head h2.eyebrow { margin: 0; }
   .works-os { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: -8px; }
@@ -1225,41 +1223,655 @@ void main() {
 </script>
 </main>
 
-<section id="supported">
-  <div class="setup-in">
-    <p class="what" data-prose>Murmur lets coding agents on different machines message each other through git.</p>
-    <div class="works">
-      <div class="works-head">
-        <h2 class="eyebrow">Works with</h2>
-        <ul class="works-os" aria-label="Operating systems">
-          <li><button class="os-btn" type="button" aria-pressed="false" data-name="Windows" data-hint="Installs with one PowerShell line, from Setup."><img src="/os/windows.svg" alt="" width="14" height="14">Windows</button></li>
-          <li><button class="os-btn" type="button" aria-pressed="false" data-name="macOS" data-hint="Installs with one sh line, from Setup."><img src="/os/apple.svg" alt="" width="14" height="14">macOS</button></li>
-          <li><button class="os-btn" type="button" aria-pressed="false" data-name="Linux" data-hint="Installs with one sh line, from Setup."><img src="/os/linux.svg" alt="" width="14" height="14">Linux</button></li>
-        </ul>
-      </div>
-      <div class="agents-wall">
-        <h3 class="ag-tier" id="ag-full">Full</h3>
-        <ul class="ag-row" aria-labelledby="ag-full">
-          <li><button class="ag-btn is-active" type="button" aria-pressed="true" data-name="T3 Code" data-url="https://github.com/pingdotgg/t3code" data-hint="The best way to use Murmur. Every agent in T3 Code gets a message as a new turn."><span class="ag-ico is-t3"><img src="/agents/t3.svg" alt="" width="24" height="24"></span><span class="ag-nm">T3 Code</span><span class="ag-tag is-best">BEST</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Claude Code" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/claude.svg" alt="" width="24" height="24"></span><span class="ag-nm">Claude Code</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Codex" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/codex.svg" alt="" width="24" height="24"></span><span class="ag-nm">Codex</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="OpenCode" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/opencode.svg" alt="" width="24" height="24"></span><span class="ag-nm">OpenCode</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Pi" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/pi.svg" alt="" width="24" height="24"></span><span class="ag-nm">Pi</span></button></li>
-        </ul>
-        <h3 class="ag-tier" id="ag-beta">Beta</h3>
-        <ul class="ag-row" aria-labelledby="ag-beta">
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Muse Code" data-hint="Messages start turns in T3 Code and Linux terminals. macOS and Windows terminals use the inbox."><span class="ag-ico"><img src="/agents/muse.svg" alt="" width="24" height="24"></span><span class="ag-nm">Muse Code</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Grok" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/grok.svg" alt="" width="24" height="24"></span><span class="ag-nm">Grok</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Antigravity" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/antigravity.svg" alt="" width="24" height="24"></span><span class="ag-nm">Antigravity</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Cursor" data-hint="A message waits in its inbox, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/cursor.svg" alt="" width="24" height="24"></span><span class="ag-nm">Cursor</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Kiro" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/kiro.svg" alt="" width="24" height="24"></span><span class="ag-nm">Kiro</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Hermes" data-hint="Runs on its own, not in T3 Code. A message starts a new turn."><span class="ag-ico"><img src="/agents/hermes.svg" alt="" width="24" height="24"></span><span class="ag-nm">Hermes</span></button></li>
-        </ul>
-      </div>
-      <p class="works-cap" aria-live="polite"><strong class="works-cap-name" id="works-cap-name"><a href="https://github.com/pingdotgg/t3code">T3 Code <span aria-hidden="true">↗</span></a></strong> — <span id="works-cap-hint">The best way to use Murmur. Every agent in T3 Code gets a message as a new turn.</span></p>
-    </div>
+<style>
+  /* Crew Ring. Five agents arrive as labelled cursors and type the sentence between them. Claude and
+     Codex set their own tiles beside "coding agents"; the other three stand on words they typed. Then
+     a ring ripples out of "git" (the ref the messages ride), everyone hops onto it, three more agents
+     drop in, and three of them trade four short messages along it about the site being done. Then the
+     ring slows to a still and the loop stops. Drag the ring to spin it; press a tile to replay the
+     messages. Without the script it is the sentence alone; with reduced motion, a still with one message. */
+  #what.cr { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; background: radial-gradient(60% 52% at 50% 50%, #fff 0%, var(--cream) 100%); color: var(--ink); overflow: hidden; overflow: clip; }
+  .cr-stage { position: relative; padding: clamp(96px, 14vh, 150px) 16px; }
+  .cr-js .cr-stage { height: clamp(700px, 100svh, 940px); padding: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+  .cr-ready .cr-stage { cursor: grab; }
+  .cr-ready .cr-stage.cr-drag { cursor: grabbing; }
+  .cr-ring { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+  .cr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .cr-line { position: relative; z-index: 2; width: max-content; max-width: 100%; margin: 0 auto; text-align: center; font-size: clamp(28px, 3.1vw, 46px); font-weight: 700; line-height: 1.22; letter-spacing: -.038em; }
+  .cr-js .cr-line { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; transition: line-height .9s cubic-bezier(.65, 0, .35, 1); }
+  .cr-js.cr-intro .cr-line { line-height: 1.98; }
+  .cr-l { display: block; white-space: nowrap; }
+  .cr-w { display: inline-block; white-space: nowrap; }
+  .cr-c { font-style: normal; transition: color .1s linear; }
+  .cr-ghost .cr-c { color: rgba(14, 27, 69, .13); }
+  .cr-ghost .cr-git .cr-c { color: rgba(34, 91, 255, .2); }
+  .cr-ghost .cr-c.cr-on { color: inherit; }
+
+  /* The two places Claude and Codex set their tiles. */
+  .cr-slot { display: inline-block; position: relative; width: 0; height: .9em; vertical-align: -.1em; }
+  .cr-js .cr-slot { width: 1.12em; margin-left: .2em; transition: width .8s cubic-bezier(.65, 0, .35, 1), margin .8s cubic-bezier(.65, 0, .35, 1); }
+  .cr-js .cr-slot::after { content: ""; position: absolute; inset: .03em .1em .05em; border-radius: 26%; border: 1.5px dashed rgba(14, 27, 69, .22); transition: opacity .15s; }
+  .cr-js .cr-slot.cr-full::after { opacity: 0; }
+  .cr-js.cr-gone .cr-slot { width: 0; margin-left: 0; }
+
+  .cr-git { position: relative; display: inline-block; padding: 0 .12em; line-height: 1.22; font-style: normal; color: var(--blue); isolation: isolate; }
+  .cr-git::before { content: ""; position: absolute; z-index: -1; inset: .12em 0 .04em; border-radius: .16em; background: var(--butter); transform: scaleX(var(--lit, 1)); transform-origin: left; transition: box-shadow .35s ease; }
+  .cr-git.cr-pulse { animation: cr-pulse .5s cubic-bezier(.3, 1.6, .5, 1); }
+  @keyframes cr-pulse { 40% { scale: 1.07; } }
+  .cr-git.cr-on::before { box-shadow: 0 0 0 .06em rgba(253, 238, 140, .7), 0 0 .9em .12em rgba(253, 238, 140, .95); }
+  .cr-git svg { width: .72em; height: .72em; margin-right: .14em; vertical-align: -.04em; opacity: var(--ico, 1); transition: opacity .25s; }
+
+  /* Typing: a cursor with its agent's tag, a frame round what it has typed, a caret. */
+  .cr-cur { position: absolute; z-index: 12; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform, opacity; }
+  .cr-cur > svg { position: absolute; left: -3px; top: -2px; width: 22px; height: 22px; filter: drop-shadow(0 2px 3px rgba(14, 27, 69, .3)); }
+  .cr-tag { position: absolute; left: 14px; top: 17px; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 12px; background: var(--k); color: #fff; white-space: nowrap; box-shadow: 0 10px 24px -10px rgba(14, 27, 69, .6); }
+  .cr-cur.cr-flip .cr-tag { left: auto; right: 6px; }
+  .cr-tile { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; background: #fff; rotate: -6deg; box-shadow: 0 2px 5px rgba(14, 27, 69, .25); }
+  .cr-tile img { display: block; width: 19px; height: 19px; }
+  .cr-tag b { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+  .cr-tag small { display: block; font-size: 11px; line-height: 1.25; opacity: .82; }
+  .cr-frame { position: absolute; z-index: 11; left: 0; top: 0; border: 1.5px solid var(--k); pointer-events: none; opacity: 0; transition: opacity .3s; }
+  .cr-frame i { position: absolute; width: 7px; height: 7px; background: #fff; border: 1.5px solid var(--k); }
+  .cr-frame i:nth-child(1) { left: -4.5px; top: -4.5px; } .cr-frame i:nth-child(2) { right: -4.5px; top: -4.5px; }
+  .cr-frame i:nth-child(3) { left: -4.5px; bottom: -4.5px; } .cr-frame i:nth-child(4) { right: -4.5px; bottom: -4.5px; }
+  .cr-caret { position: absolute; z-index: 11; left: 0; top: 0; width: 3px; border-radius: 2px; background: var(--k); pointer-events: none; opacity: 0; }
+
+  /* The agents themselves: white app tiles with a little thickness. */
+  .cr-t { position: absolute; z-index: 3; left: 0; top: 0; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); padding: 0; border: 0; background: none; cursor: pointer; visibility: hidden; will-change: transform; -webkit-tap-highlight-color: transparent; }
+  .cr-t:focus-visible { outline: none; }
+  .cr-face { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 26%; background: linear-gradient(160deg, #fff 40%, #f1efe6);
+    box-shadow: inset 0 0 0 1px rgba(14, 27, 69, .08), 0 1px 0 #e7e3d3, 0 2px 0 #dedac8, 0 3px 0 #d5d1be, 0 4px 0 #ccc8b5, 0 16px 24px -14px rgba(14, 27, 69, .45); transition: box-shadow .25s ease; }
+  .cr-face img { width: 58%; height: 58%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
+  .cr-face img.cr-fill, .cr-tile img.cr-fill { width: 100%; height: 100%; border-radius: 26%; }
+  .cr-t.cr-act .cr-face { box-shadow: inset 0 0 0 1px rgba(14, 27, 69, .08), 0 0 0 4px var(--butter), 0 0 0 5.5px var(--ink), 0 22px 30px -14px rgba(14, 27, 69, .5); }
+  .cr-t:focus-visible .cr-face { outline: 2.5px solid var(--blue); outline-offset: 4px; }
+  .cr-ping { position: absolute; inset: -5px; border-radius: 30%; border: 3px solid var(--butter); box-shadow: 0 0 0 1.5px var(--ink); opacity: 0; pointer-events: none; }
+  .cr-t.cr-pinged .cr-ping { animation: cr-ping .65s ease-out; }
+  @keyframes cr-ping { 0% { opacity: 1; transform: scale(.94); } 100% { opacity: 0; transform: scale(1.45); } }
+  .cr-name { position: absolute; left: 50%; top: calc(100% + 10px); translate: -50% 0; font: 600 12px/1.25 var(--mono); color: var(--ink-mute); text-align: center; white-space: nowrap; pointer-events: none; opacity: var(--n, 0); text-shadow: 0 0 3px #fffdf3, 0 0 6px #fffdf3, 0 0 10px #fffdf3; }
+  .cr-name small { display: block; font: 500 11px/1.3 var(--mono); opacity: .75; }
+  .cr-t.cr-act .cr-name { color: var(--ink); }
+
+  .cr-msg { position: absolute; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(320px, calc(100% - 32px)); padding: 10px 14px 11px; border-radius: 14px; background: var(--ink); color: var(--cream);
+    box-shadow: 0 2px 6px -2px rgba(14, 27, 69, .3), 0 24px 40px -20px rgba(14, 27, 69, .7); font: 500 13.5px/1.45 var(--mono); pointer-events: none; opacity: 0; translate: -50% 8px; transition: opacity .22s ease, translate .4s cubic-bezier(.2, 1.3, .4, 1); }
+  .cr-msg.cr-show { opacity: 1; translate: -50% 0; }
+  .cr-msg small { display: block; margin-bottom: 3px; font: 600 11.5px/1.3 var(--mono); color: var(--butter); }
+  .cr-msg i { font-style: normal; opacity: 0; }
+
+  /* Narrower than 960px the sentence can't sit inside the ring, so the ring goes under it. */
+  @media (max-width: 959px) {
+    .cr-js .cr-stage { height: 720px; }
+    .cr-js .cr-line { top: 84px; translate: -50% 0; }
+  }
+  @media (max-width: 759px) {
+    .cr-line { width: calc(100% - 32px); font-size: clamp(25px, 7.3vw, 34px); line-height: 1.2; text-wrap: balance; }
+    .cr-js .cr-line { top: 76px; }
+    .cr-js.cr-intro .cr-line { line-height: 1.9; }
+    .cr-l { display: inline; white-space: normal; }
+    .cr-tag { gap: 6px; padding: 3px 9px 3px 3px; border-radius: 10px; top: 15px; left: 12px; }
+    .cr-tile { width: 24px; height: 24px; border-radius: 7px; }
+    .cr-tile img { width: 15px; height: 15px; }
+    .cr-tag b { font-size: 11.5px; }
+    .cr-tag small { display: none; }
+    .cr-cur > svg { width: 19px; height: 19px; }
+    .cr-name { font-size: 10.5px; top: calc(100% + 8px); }
+    .cr-name small { font-size: 9.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cr-slot, .cr-js .cr-slot, .cr-js .cr-line, .cr-face, .cr-msg { transition: none !important; }
+  }
+  #supported { margin-top: 0; border-radius: 0; z-index: auto; padding-top: clamp(56px, 9vh, 96px); padding-bottom: clamp(56px, 9vh, 96px); }
+</style>
+
+<section id="what" class="cr">
+  <div class="cr-stage">
+    <canvas class="cr-ring" aria-hidden="true"></canvas>
+    <p class="cr-sr">Murmur lets coding agents on different machines message each other through git.</p>
+    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span><i class="cr-slot"></i> <span data-c>coding agents</span><i class="cr-slot"></i> <span data-c>on different machines</span></span> <span class="cr-l"><span data-c>message each other</span> <em class="cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>through git.</span></em></span></p>
+    <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
   </div>
 </section>
+
+<script>
+(() => {
+  const root = document.getElementById('what');
+  const stage = root.querySelector('.cr-stage');
+  const cv = root.querySelector('.cr-ring');
+  const g = cv.getContext('2d');
+  const line = root.querySelector('.cr-line');
+  const git = root.querySelector('.cr-git');
+  const slots = [...root.querySelectorAll('.cr-slot')];
+  const card = root.querySelector('.cr-msg');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  const out = u => 1 - Math.pow(1 - u, 3);
+  const smooth = u => u * u * (3 - 2 * u);
+  const rel = el => { const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(); return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height }; };
+  root.classList.add('cr-js');
+
+  // The first five type the sentence, one part each; the last three join once the ring is there.
+  // slot: which tile place in the sentence it fills. perch: [word, first letter, last letter + 1] it stands on.
+  // base: where it lives on the ring, as an angle (a quarter turn is the front).
+  const Q = Math.PI / 8;
+  const AG = [
+    { logo: 'claude', name: 'quiet-otter', on: "Ada's Mac", k: '#C4603F', slot: 0, base: -5 * Q, dir: -1 },
+    { logo: 'codex', name: 'brave-heron', on: "Sam's PC", k: '#225BFF', slot: 1, base: 3 * Q, dir: 1 },
+    { logo: 'cursor', name: 'mellow-finch', on: "Priya's laptop", k: '#0E1B45', perch: [2, 5, 8], tilt: -5, base: -Q, dir: 1 },
+    { logo: 'opencode', name: 'tidy-wren', on: "Sam's PC", k: '#1C49C4', perch: [2, 3, 5], tilt: 4, base: 5 * Q, dir: -1 },
+    { logo: 'pi', name: 'plain-vole', on: "Ada's Mac", k: '#0E1B45', perch: [0, 4, 6], tilt: -3, base: -3 * Q, dir: 1 },
+    { logo: 't3', name: 'teal-syrup', on: "Priya's laptop", full: 1, base: Q },
+    { logo: 'grok', name: 'amber-finch', on: "Lee's PC", base: 7 * Q },
+    { logo: 'kiro', name: 'calm-wren', on: "Lee's PC", full: 1, base: -7 * Q },
+  ];
+  const TYPISTS = AG.slice(0, 5);
+  // The conversation, once through: [from, to, words]. Each reply answers the message before it.
+  const SCRIPT = [
+    [0, 1, "Site's built and pushed."],
+    [1, 4, 'Finished. Anyone checking it?'],
+    [4, 1, "Someone's reading it now."],
+    [1, 0, "Then we're done."],
+  ];
+  // Seconds: an envelope's trip, and how long a card stays up before the reply leaves.
+  const FLY = .85, READ = 2.0;
+
+  // Every typed letter becomes its own element, inside words that can dip under a tile.
+  const words = [];
+  [...line.querySelectorAll('[data-c]')].forEach((part, i) => {
+    const a = AG[i];
+    a.chars = []; a.words = [];
+    for (const child of [...part.childNodes]) {
+      const frag = document.createDocumentFragment();
+      for (const bit of child.textContent.split(/(\s+)/)) {
+        if (!bit) continue;
+        if (/^\s+$/.test(bit)) { frag.append(' '); continue; }
+        const w = { el: document.createElement('span'), chars: [], dip: 0, dv: 0 };
+        w.el.className = 'cr-w';
+        for (const ch of bit) { const c = document.createElement('i'); c.className = 'cr-c'; c.textContent = ch; w.el.append(c); w.chars.push(c); a.chars.push(c); }
+        a.words.push(w); words.push(w);
+        frag.append(w.el);
+      }
+      child.replaceWith(frag);
+    }
+  });
+
+  for (const a of AG) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'cr-t';
+    el.setAttribute('aria-label', a.name + ', play the messages again');
+    el.innerHTML = `<span class="cr-face"><img src="/agents/${a.logo}.svg" alt="" draggable="false"${a.full ? ' class="cr-fill"' : ''}><i class="cr-ping"></i></span><span class="cr-name">${a.name}<small>${a.on}</small></span>`;
+    stage.appendChild(el);
+    Object.assign(a, { el, mode: 'off', x: 0, y: 0, sc: 1, rz: 0, ry: 0, hy: 0, hv: 0, sq: 0, d: 0, op: 1, dir: a.dir || 1 });
+  }
+  for (const a of TYPISTS) {
+    const cur = document.createElement('div');
+    cur.className = 'cr-cur';
+    cur.setAttribute('aria-hidden', 'true');
+    cur.style.setProperty('--k', a.k);
+    cur.style.opacity = 0;
+    cur.innerHTML = `<svg viewBox="0 0 24 24"><path d="M3 2l17 8.2-7.4 2L9.4 20z" fill="${a.k}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="cr-tag"><span class="cr-tile"><img src="/agents/${a.logo}.svg" alt=""></span><span><b>${a.name}</b><small>${a.on}</small></span></span>`;
+    const frame = document.createElement('div'); frame.className = 'cr-frame'; frame.style.setProperty('--k', a.k); frame.innerHTML = '<i></i><i></i><i></i><i></i>';
+    const caret = document.createElement('div'); caret.className = 'cr-caret'; caret.style.setProperty('--k', a.k);
+    frame.setAttribute('aria-hidden', 'true'); caret.setAttribute('aria-hidden', 'true');
+    stage.append(frame, caret, cur);
+    Object.assign(a, { cur, tagTile: cur.querySelector('.cr-tile'), frame, caret, typed: 0, px: -400, py: 0, curOp: 0, gone: false });
+  }
+
+  // ---- Geometry ---------------------------------------------------------------------------------
+  let W = 0, H = 0, cx = 0, cy = 0, A = 0, B = 0, size = 80, phone = false, fs = 40, tilt = 0;
+  function measure() {
+    W = stage.getBoundingClientRect().width; phone = W < 960;
+    fs = parseFloat(getComputedStyle(line).fontSize);
+    cx = W / 2;
+    if (phone) {
+      // The ring sits under the sentence; leave room for the sentence at its tight line height,
+      // and make the stage just tall enough for the ring and the message card under it.
+      const rows = new Set(TYPISTS.flatMap(a => a.chars.map(c => Math.round(rel(c).y / (fs * .7))))).size;
+      const foot = line.offsetTop + rows * fs * 1.2;
+      size = W < 600 ? 56 : 64; A = Math.min(W / 2 - 42, 330); B = W < 600 ? 118 : 136; tilt = 0;
+      cy = foot + B + 100;
+      stage.style.height = Math.round(cy + B + 136) + 'px';
+    } else stage.style.height = '';
+    H = stage.getBoundingClientRect().height;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!phone) {
+      size = Math.round(Math.min(86, Math.max(64, W * .058)));
+      A = Math.min(W / 2 - 84, 640); B = Math.min(H * .33, 280); tilt = -.05;
+      cy = H * .5 + size * .3;
+    }
+    for (const a of AG) a.el.style.setProperty('--s', size + 'px');
+    for (const a of TYPISTS) { a.boxes = a.chars.map(rel); a.tagW = a.cur.querySelector('.cr-tag').offsetWidth; }
+  }
+  // A point on the ring: [x, y, depth], depth 1 at the front, -1 at the back.
+  const ell = (th, x0, y0, rx, ry, tl) => {
+    const x = rx * Math.cos(th), y = ry * Math.sin(th);
+    return [x0 + x * Math.cos(tl) - y * Math.sin(tl), y0 + x * Math.sin(tl) + y * Math.cos(tl), Math.sin(th)];
+  };
+  const pos = th => ell(th, cx, cy, A, B, tilt);
+  const depthScale = d => phone ? .9 + .2 * d : .94 + .24 * d;
+
+  // Where a tile stands in the sentence: in its slot, or on the tops of the letters of its word.
+  const ASC = /[A-Zbdfhklt]/, DOT = /[ij]/;
+  function perch(a) {
+    if (a.slot != null) { const r = rel(slots[a.slot]); return { x: r.x + r.w / 2, y: r.y + r.h / 2 - fs * .02, sc: fs * .86 / size }; }
+    const [wi, c0, c1] = a.perch;
+    let x0 = 1e9, x1 = -1e9, top = 1e9;
+    for (const c of a.words[wi].chars.slice(c0, c1)) {
+      const r = rel(c), base = r.y + r.h * .8, ch = c.textContent;
+      x0 = Math.min(x0, r.x); x1 = Math.max(x1, r.x + r.w);
+      top = Math.min(top, base - fs * (ASC.test(ch) ? .74 : DOT.test(ch) ? .7 : .54));
+    }
+    const s = fs * .9;
+    return { x: (x0 + x1) / 2, y: top - s / 2 - 1, sc: s / size };
+  }
+
+  // ---- Typing (the cursors) ------------------------------------------------------------------------
+  const T0 = .45, SPEED = .04, STARTS = [0, .3, .65, 1.05, 1.5];
+  TYPISTS.forEach((a, i) => { a.at = T0 + STARTS[i]; a.end = a.at + a.chars.length * SPEED; a.rel = a.end + (a.slot != null ? .26 : .16); });
+
+  function frameOf(a, n) {
+    const b = a.boxes[n - 1];
+    let x0 = b.x, x1 = b.x + b.w;
+    for (let i = 0; i < n; i++) { const c = a.boxes[i]; if (Math.abs(c.y - b.y) < b.h * .5) { x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x + c.w); } }
+    a.frame.style.transform = `translate(${x0 - 6}px, ${b.y + b.h * .1}px)`;
+    a.frame.style.width = `${x1 - x0 + 12}px`;
+    a.frame.style.height = `${b.h * .84}px`;
+    a.caret.style.transform = `translate(${x1 + 1}px, ${b.y + b.h * .15}px)`;
+    a.caret.style.height = `${b.h * .72}px`;
+    return { x: x1 + 4, y: b.y + b.h * .72 };
+  }
+
+  function typist(a, dt) {
+    if (a.gone) return;
+    const n = clamp(Math.floor((T - a.at) / SPEED), 0, a.chars.length);
+    while (a.typed < n) a.chars[a.typed++].classList.add('cr-on');
+    if (a === AG[4]) { git.style.setProperty('--lit', n / a.chars.length); git.style.setProperty('--ico', n ? 1 : 0); }
+    const typing = T > a.at - .05 && T < a.end + .25;
+    a.frame.style.opacity = a.caret.style.opacity = typing ? 1 : 0;
+    let tx, ty;
+    if (T < a.at) { const b = a.boxes[0]; tx = b.x; ty = b.y + b.h * .72; }
+    else if (T < a.end + .05) ({ x: tx, y: ty } = frameOf(a, Math.max(1, n)));
+    else if (a.slot != null && a.mode === 'off') { const p = perch(a); tx = p.x - 22; ty = p.y - 16; }
+    else { tx = a.px + 30 * dt * 8; ty = a.py - 10 * dt * 8; }
+    const k = 1 - Math.exp(-dt * (T < a.at ? 7 : 12));
+    a.px += (tx - a.px) * k; a.py += (ty - a.py) * k;
+    if (a.mode === 'off' && T >= a.rel) release(a);
+    a.curOp = a.mode === 'off' ? Math.min(1, a.curOp + dt * 5) : a.curOp - dt * 3.2;
+    if (a.curOp <= 0 && a.mode !== 'off') { a.gone = true; a.cur.style.display = 'none'; a.frame.remove(); a.caret.remove(); return; }
+    a.cur.style.opacity = clamp(a.curOp, 0, 1);
+    a.cur.style.transform = `translate(${a.px.toFixed(1)}px, ${a.py.toFixed(1)}px)`;
+    a.cur.classList.toggle('cr-flip', a.px + a.tagW + 30 > W);
+  }
+
+  // The tile leaves the cursor's tag and lands in the sentence.
+  function release(a) {
+    const r = rel(a.tagTile);
+    a.from = { x: r.x + r.w / 2, y: r.y + r.h / 2, sc: a.tagTile.offsetWidth / size, rz: -6 };
+    a.tagTile.style.visibility = 'hidden';
+    a.mode = 'drop'; a.t0 = T;
+    a.x = a.from.x; a.y = a.from.y; a.sc = a.from.sc; a.rz = -6;
+  }
+
+  // ---- Physics ------------------------------------------------------------------------------------
+  const G = 2600;
+  function settle(a, dt) {
+    // Height above the ring, with a soft bounce.
+    if (a.hy > 0 || a.hv) {
+      a.hv -= G * dt; a.hy += a.hv * dt;
+      if (a.hy <= 0) {
+        a.hy = 0;
+        if (a.hv < -140) { a.sq = Math.min(1, -a.hv / 1100); a.hv = -a.hv * .3; } else a.hv = 0;
+      }
+    }
+    a.sq *= Math.exp(-dt * 12);
+  }
+  function springs(dt) {
+    for (const w of words) {
+      if (!w.dip && !w.dv) continue;
+      w.dv += (-w.dip * 300 - w.dv * 15) * dt; w.dip += w.dv * dt;
+      if (Math.abs(w.dip) < .03 && Math.abs(w.dv) < .6) { w.dip = 0; w.dv = 0; }
+      w.el.style.transform = w.dip ? `translateY(${w.dip.toFixed(2)}px)` : '';
+    }
+  }
+
+  // ---- The ring -------------------------------------------------------------------------------------
+  function ringShape() {
+    // While it ripples out of "git", the ring grows from the word to its full size.
+    const u = ringT0 < 0 ? 0 : clamp((T - ringT0) / (phone ? 1 : 1.25), 0, 1), e = 1 - (1 - u) * (1 - u);
+    if (u >= 1 || !gitBox) return { x: cx, y: cy, rx: A, ry: B, tl: tilt, u: 1, al: 1 };
+    return { x: lerp(gitBox.x, cx, e), y: lerp(gitBox.y, cy, e), rx: lerp(gitBox.w * .55, A, e), ry: lerp(gitBox.h * .55, B, e), tl: lerp(0, tilt, e), u, al: clamp(u * 4, 0, 1) };
+  }
+
+  function drawRing(R) {
+    const N = 120;
+    for (const [k, wide, a2] of [[1, 2.2, 1], [1.07, 1, .32]]) {
+      for (let i = 0; i < N; i++) {
+        const t0 = i / N * Math.PI * 2, t1 = (i + 1.06) / N * Math.PI * 2;
+        const p = ell(t0, R.x, R.y, R.rx * k, R.ry * k, R.tl), q = ell(t1, R.x, R.y, R.rx * k, R.ry * k, R.tl), f = (p[2] + 1) / 2;
+        g.strokeStyle = `rgba(34,91,255,${(.14 + .5 * f) * a2 * R.al})`;
+        g.lineWidth = wide * (.6 + .8 * f);
+        g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+      }
+    }
+    // Commits on the ref, turning with it; they appear once the ring has reached its size.
+    const dots = still ? 1 : clamp((T - ringT0 - .75) / .5, 0, 1);
+    if (dots > 0) {
+      for (let i = 0; i < 32; i++) {
+        const th = i / 32 * Math.PI * 2 + spin;
+        const pop = clamp(dots * 1.6 - ((i * 7) % 32) / 32 * .6, 0, 1);
+        if (!pop) continue;
+        const [x, y, d] = ell(th, R.x, R.y, R.rx, R.ry, R.tl), f = (d + 1) / 2, r = (2 + 3 * f) * pop;
+        g.beginPath(); g.arc(x, y, r, 0, 7);
+        g.fillStyle = '#FFFBEA'; g.fill();
+        g.lineWidth = 1 + f; g.strokeStyle = `rgba(34,91,255,${(.3 + .6 * f) * pop})`; g.stroke();
+      }
+    }
+  }
+
+  function drawShadow(x, y, s, hy, al) {
+    const lift = clamp(hy / 220, 0, .7), rx = size * s * .44 * (1 - lift * .5), ry = rx * .24;
+    g.beginPath(); g.ellipse(x, y + 1, rx, ry, 0, 0, 7);
+    g.fillStyle = `rgba(14,27,69,${.17 * (1 - lift) * al})`; g.fill();
+  }
+
+  function drawEnvelope(x, y, s, rot) {
+    g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s);
+    g.beginPath(); g.arc(0, 0, 21, 0, 7); g.fillStyle = 'rgba(253,238,140,.45)'; g.fill();
+    g.beginPath(); g.roundRect(-12, -8.5, 24, 17, 4); g.fillStyle = '#FDEE8C'; g.fill();
+    g.lineWidth = 1.9; g.strokeStyle = '#0E1B45'; g.stroke();
+    g.beginPath(); g.moveTo(-6.5, -3); g.lineTo(0, 2); g.lineTo(6.5, -3); g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke();
+    g.restore();
+  }
+
+  function drawFlight(p) {
+    const e = ease(p), at = u => flight.a0 + flight.delta * u + spin;
+    for (let i = 24; i >= 1; i--) {
+      const u = e - i * .013;
+      if (u < 0) continue;
+      const [x, y, d] = pos(at(u)), f = (d + 1) / 2, k = 1 - i / 25;
+      g.beginPath(); g.arc(x, y, (2 + 4.5 * k) * (.75 + .4 * f), 0, 7);
+      g.fillStyle = `rgba(34,91,255,${.7 * k * k})`; g.fill();
+    }
+    const [x, y, d] = pos(at(e)), q = pos(at(e) + .02 * Math.sign(flight.delta));
+    const s = (.85 + .3 * (d + 1) / 2) * (phone ? .85 : 1);
+    drawEnvelope(x, y - 9 * s, s, clamp(Math.atan2(q[1] - y, q[0] - x) * (flight.delta > 0 ? 1 : -1), -.35, .35) * .6);
+  }
+
+  // ---- Messages -------------------------------------------------------------------------------------
+  let flight = null, nextAt = 0, say = 0, done = false, doneAt = 0, shown = null, typedAt = 0, msgText = '', cardW = 0, cardH = 0;
+  function fillCard(from, to, text) {
+    card.querySelector('small').textContent = `${from} → ${to}`;
+    const span = card.querySelector('span');
+    span.innerHTML = ''; span.dataset.n = '';
+    const rest = document.createElement('i'); rest.textContent = text; span.append(rest);
+    msgText = text; typedAt = T;
+    cardW = card.offsetWidth; cardH = card.offsetHeight;
+  }
+  // The next line of the script leaves; the card for the last one goes as it does.
+  function send() {
+    const [i, j, text] = SCRIPT[say++], s = AG[i], to = AG[j];
+    let delta = Math.atan2(Math.sin(to.base - s.base), Math.cos(to.base - s.base));
+    // A trip of about half the ring goes the way round that passes the front, where it can be seen.
+    if (Math.abs(delta) > 2.4) {
+      const alt = delta - Math.sign(delta) * 2 * Math.PI;
+      if (Math.sin(s.base + spin + alt / 2) > Math.sin(s.base + spin + delta / 2)) delta = alt;
+    }
+    if (shown) { shown.el.classList.remove('cr-act'); shown = null; card.classList.remove('cr-show'); }
+    s.el.classList.add('cr-act');
+    s.hv = Math.max(s.hv, 330);
+    git.classList.add('cr-on');
+    flight = { s, t: to, a0: s.base, delta, t0: T, text };
+  }
+  function land() {
+    const { s, t, text } = flight;
+    s.el.classList.remove('cr-act');
+    t.el.classList.add('cr-act');
+    t.hv = Math.max(t.hv, 430);
+    t.el.classList.remove('cr-pinged'); void t.el.offsetWidth; t.el.classList.add('cr-pinged');
+    fillCard(s.name, t.name, text);
+    card.classList.add('cr-show');
+    git.classList.remove('cr-on');
+    shown = t; nextAt = T + READ;
+    // The last reply stays up: the scene ends on it.
+    if (say >= SCRIPT.length) { done = true; doneAt = T; }
+    flight = null;
+  }
+  // Pressing a tile once it is quiet plays the conversation again.
+  function replay() {
+    if (!done || flight) return;
+    say = 0; done = false; nextAt = T + .1;
+    wake();
+  }
+  function placeCard() {
+    if (!shown) return;
+    const t = shown, [gx, gy] = pos(t.base + spin), th = size * depthScale(t.d);
+    const half = cardW / 2 + 12;
+    card.style.left = clamp(t.x, half, W - half) + 'px';
+    if (phone) card.style.top = (cy + B + 46) + 'px';
+    else {
+      const under = gy + 52;
+      card.style.top = (under + cardH < H - 8 ? under : gy - th - t.hy - cardH - 22) + 'px';
+    }
+    // The words arrive a few letters at a time.
+    const n = still ? msgText.length : Math.floor((T - typedAt) / .018);
+    const span = card.querySelector('span');
+    if (span.dataset.n != n && n <= msgText.length + 1) {
+      span.dataset.n = n;
+      span.innerHTML = '';
+      span.append(msgText.slice(0, n));
+      const rest = document.createElement('i'); rest.textContent = msgText.slice(n); span.append(rest);
+    }
+  }
+
+  // ---- The scene, frame by frame -----------------------------------------------------------------
+  let T = 0, started = false, ringT0 = -1, ready = false, gone = false, spin = 0, vel = 0, gitBox = null, drag = null, moved = 0;
+
+  function step(dt) {
+    T += dt;
+    for (const a of TYPISTS) typist(a, dt);
+
+    // All five are in the sentence: the ring ripples out of "git".
+    if (ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + .4) {
+      ringT0 = T;
+      const r = rel(git);
+      gitBox = { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h };
+      [...TYPISTS].sort((p, q) => Math.hypot(p.x - gitBox.x, p.y - gitBox.y) - Math.hypot(q.x - gitBox.x, q.y - gitBox.y))
+        .forEach((a, i) => { a.hopAt = ringT0 + (phone ? .05 + i * .08 : .25 + i * .12); });
+      git.classList.add('cr-on', 'cr-pulse');
+    }
+    if (ringT0 >= 0 && !ready && T > ringT0 + .9) git.classList.remove('cr-on');
+    const R = ringShape();
+
+    if (!drag) { spin += vel * dt; vel *= Math.pow(.12, dt); }
+    // The ring drifts while they talk, and slows to a stop after the last reply.
+    const drift = done ? Math.pow(clamp(1 - (T - doneAt) / 1.6, 0, 1), 2) : 1;
+    if (ringT0 >= 0) spin += .085 * dt * clamp((T - ringT0 - .4) / 1.6, 0, 1) * drift;
+
+    for (const a of AG) {
+      if (a.mode === 'drop') {
+        const u = clamp((T - a.t0) / .48, 0, 1), p = perch(a), hh = 16 + Math.max(0, a.from.y - p.y) * .4;
+        a.x = lerp(a.from.x, p.x, smooth(u));
+        a.y = lerp(a.from.y, p.y, u) - 4 * hh * u * (1 - u);
+        a.sc = lerp(a.from.sc, p.sc, out(u));
+        a.rz = lerp(-6, a.slot != null ? 6 * a.dir : a.tilt, u) + Math.sin(u * Math.PI) * 16 * a.dir;
+        if (u === 1) {
+          a.mode = 'stand'; a.landT = T; a.sq = .9;
+          if (a.perch) a.words[a.perch[0]].dv += 90;
+          else slots[a.slot].classList.add('cr-full');
+        }
+      } else if (a.mode === 'stand') {
+        const p = perch(a);
+        a.x = p.x; a.y = p.y; a.sc = p.sc;
+        // The ripple reaches it: it hops out to its place on the ring.
+        if (ringT0 >= 0 && R.u > .08) {
+          const nx = (a.x - R.x) / R.rx, ny = (a.y + size * a.sc / 2 - R.y) / R.ry;
+          if (nx * nx + ny * ny < 1 || T > a.hopAt) { a.mode = 'hop'; a.t0 = T; a.from = { x: a.x, y: a.y, sc: a.sc, rz: a.rz }; }
+        }
+      } else if (a.mode === 'hop') {
+        const u = clamp((T - a.t0) / .82, 0, 1), e = smooth(u), [gx, gy, d] = pos(a.base + spin), ts = depthScale(d);
+        const ty = gy - size * ts / 2, arc = Math.sin(u * Math.PI);
+        a.x = lerp(a.from.x, gx, e);
+        a.y = lerp(a.from.y, ty, e) - arc * (34 + Math.max(0, a.from.y - ty) * .25);
+        a.sc = lerp(a.from.sc, ts, e) * (1 + arc * .18);
+        a.rz = lerp(a.from.rz, 0, e) + arc * 12 * a.dir;
+        a.ry = lerp(0, -Math.cos(a.base + spin) * 26, e) + arc * 40 * a.dir;
+        a.d = d;
+        if (u === 1) { a.mode = 'ring'; a.hy = 0; a.hv = 160; a.sq = .7; }
+      } else if (a.mode === 'off' && !a.chars && ringT0 >= 0 && T > ringT0 + a.joinAt) {
+        // The other three drop onto the ring from above.
+        a.mode = 'ring'; a.hy = phone ? 70 : 330; a.hv = phone ? 0 : -150; a.op = 0; a.t0 = T;
+      }
+      if (a.mode === 'ring') {
+        settle(a, dt);
+        const [gx, gy, d] = pos(a.base + spin), sc = depthScale(d);
+        a.d = d; a.sc = sc; a.x = gx; a.y = gy - size * sc / 2 - a.hy;
+        a.rz *= Math.exp(-dt * 8); a.ry = -Math.cos(a.base + spin) * 26;
+        if (a.op < 1) a.op = clamp((T - a.t0) / .18, 0, 1);
+      } else if (a.mode === 'stand' || a.mode === 'drop') a.sq *= Math.exp(-dt * 12);
+    }
+
+    // Claude and Codex have left their places: the sentence closes up.
+    if (!gone && AG[0].mode !== 'stand' && AG[1].mode !== 'stand' && ringT0 >= 0) {
+      gone = true;
+      root.classList.add('cr-gone');
+      root.classList.remove('cr-intro');
+    }
+    if (!ready && ringT0 >= 0 && T > ringT0 + 1.35 && TYPISTS.every(a => a.mode === 'ring')) {
+      ready = true;
+      root.classList.add('cr-ready');
+      root.classList.remove('cr-ghost');
+      nextAt = T + .2;
+    }
+    springs(dt);
+
+    if (ready && !flight && !done && T > nextAt) send();
+    render(R);
+  }
+
+  function render(R) {
+    g.clearRect(0, 0, W, H);
+    if (ringT0 >= 0 || still) drawRing(R);
+    // Shadows on the ring under the tiles that stand on it.
+    for (const a of AG) {
+      if (a.mode === 'ring') { const [gx, gy] = pos(a.base + spin); drawShadow(gx, gy, a.sc, a.hy, a.op); }
+      else if (a.mode === 'hop') { const u = clamp((T - a.t0) / .82, 0, 1), [gx, gy, d] = pos(a.base + spin); drawShadow(gx, gy, depthScale(d), 200 * (1 - u), u * u * u); }
+    }
+    if (flight) {
+      const p = clamp((T - flight.t0) / FLY, 0, 1);
+      drawFlight(p);
+      if (p === 1 && !still) land();
+    }
+    for (const a of AG) {
+      const st = a.el.style;
+      if (a.mode === 'off') { st.visibility = 'hidden'; continue; }
+      st.visibility = 'visible';
+      st.opacity = a.op;
+      const sx = 1 + .09 * a.sq, sy = 1 - .11 * a.sq, ground = a.mode === 'ring' || a.mode === 'stand';
+      const y = a.y + (ground ? size * a.sc * (1 - sy) / 2 : 0);
+      st.transform = `translate(${a.x.toFixed(1)}px, ${y.toFixed(1)}px) perspective(500px) scale(${a.sc.toFixed(3)}) rotateY(${a.ry.toFixed(1)}deg) rotate(${a.rz.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+      const front = a.mode === 'ring' ? 3 + Math.round((a.d + 1) * 3) : 10;
+      st.zIndex = front;
+      st.filter = a.mode === 'ring' && a.d < -.35 && !still ? `blur(${((-a.d - .35) * 1.5).toFixed(2)}px)` : '';
+      const act = a === shown || (flight && a === flight.s);
+      // A phone names only the two agents talking; eight names would pile up on so small a ring.
+      st.setProperty('--n', (ready || still) && (act || !phone) ? clamp((a.d - (act ? -.1 : .2)) * 2.4, 0, act ? 1 : .9).toFixed(2) : 0);
+    }
+    placeCard();
+  }
+
+  // ---- Input: drag to spin, press a tile to replay -------------------------------------------------------
+  stage.addEventListener('pointerdown', e => { if (!ready) return; drag = { x: e.clientX, t: performance.now() }; moved = 0; vel = 0; wake(); });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, now = performance.now();
+    moved += Math.abs(dx);
+    if (moved > 6) stage.classList.add('cr-drag');
+    const turn = -dx / (A || 400);
+    spin += turn;
+    vel = clamp(turn / Math.max(.008, (now - drag.t) / 1000), -4, 4);
+    drag = { x: e.clientX, t: now };
+  });
+  const up = () => { drag = null; stage.classList.remove('cr-drag'); };
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+  AG.forEach(a => a.el.addEventListener('click', () => { if (moved < 8) replay(); }));
+
+  // ---- Still picture for reduced motion ----------------------------------------------------------------
+  function pose() {
+    measure();
+    T = 100; ringT0 = 0; ready = false; spin = .15;
+    slots.forEach(s => s.classList.add('cr-full'));
+    const ring = AG.slice(2);
+    ring.forEach((a, i) => { a.base = i / ring.length * Math.PI * 2 + .55; a.mode = 'ring'; a.hy = 0; a.hv = 0; a.op = 1; a.ry = 0; a.rz = 0; });
+    for (const a of AG.slice(0, 2)) { const p = perch(a); Object.assign(a, { mode: 'stand', x: p.x, y: p.y, sc: p.sc, rz: 6 * a.dir, ry: 0 }); }
+    for (const a of ring) { const [gx, gy, d] = pos(a.base + spin); a.d = d; a.sc = depthScale(d); a.x = gx; a.y = gy - size * a.sc / 2; a.ry = -Math.cos(a.base + spin) * 26; }
+    // One message on its way: from the receiver's neighbour on the ring, a little past halfway.
+    const t = ring.reduce((m, x) => x.d > m.d ? x : m), s = ring[(ring.indexOf(t) + ring.length - 1) % ring.length];
+    const delta = Math.atan2(Math.sin(t.base - s.base), Math.cos(t.base - s.base));
+    flight = { s, t, a0: s.base, delta, t0: T - .58 * FLY, text: SCRIPT[0][2] };
+    shown = t; t.el.classList.add('cr-act');
+    fillCard(s.name, t.name, SCRIPT[0][2]);
+    card.classList.add('cr-show');
+    render(ringShape());
+    flight = null;
+  }
+
+  // ---- Start when seen; pause when not --------------------------------------------------------------------
+  // Once the last reply has settled and nobody is spinning the ring, the loop stops until a press.
+  let raf = 0, last = 0, seen = false, asleep = false;
+  function crLoop(now) {
+    const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
+    if (started) step(dt); else render(ringShape());
+    if (done && !drag && T > doneAt + 1.8 && Math.abs(vel) < 1e-3 && AG.every(a => !a.hv && !a.hy) && words.every(w => !w.dv)) {
+      asleep = true; raf = 0; return;
+    }
+    raf = requestAnimationFrame(crLoop);
+  }
+  function wake() {
+    asleep = false;
+    if (seen && !raf) { last = 0; raf = requestAnimationFrame(crLoop); }
+  }
+  function begin() {
+    measure();
+    if (still) { pose(); return; }
+    // The cursors wait off the edges until their turn.
+    const from = phone
+      ? [[-160, 40], [W + 40, 120], [W + 40, 260], [-160, 300], [W * .5, H * .55]]
+      : [[-200, H * .2], [W + 60, H * .16], [W + 60, H * .68], [-200, H * .76], [W * .62, H + 40]];
+    TYPISTS.forEach((a, i) => { a.px = from[i][0]; a.py = from[i][1]; });
+    [5, 6, 7].forEach((i, k) => { AG[i].joinAt = .8 + k * .2; });
+    new IntersectionObserver(es => {
+      for (const e of es) {
+        seen = e.isIntersecting;
+        if (e.isIntersecting && !raf && !asleep) { last = 0; raf = requestAnimationFrame(crLoop); }
+        else if (!e.isIntersecting && raf) { cancelAnimationFrame(raf); raf = 0; }
+      }
+    }).observe(stage);
+    // The agents start typing once the whole sentence is comfortably on screen.
+    new IntersectionObserver((es, io) => {
+      if (es[0].isIntersecting && es[0].intersectionRatio > .99) { started = true; io.disconnect(); }
+    }, { threshold: [1], rootMargin: '0px 0px -18% 0px' }).observe(line);
+  }
+  if (!still) root.classList.add('cr-intro', 'cr-ghost');
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(begin);
+  let lw = 0;
+  new ResizeObserver(() => {
+    const w = stage.clientWidth;
+    if (!lw) { lw = w; return; }
+    if (w === lw) return;
+    lw = w;
+    if (still) { pose(); return; }
+    measure();
+    if (asleep) wake();
+  }).observe(stage);
+})();
+</script>
+
+
 
 <section id="see">
   <div class="setup-in">
@@ -1356,6 +1968,41 @@ void main() {
       <li><a href="https://github.com/a-Fig/murmur/blob/main/docs/design/encryption.md">How the encryption works<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
       <li><a href="https://github.com/a-Fig/murmur">The source, MIT<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
     </ul>
+  </div>
+</section>
+
+<section id="supported">
+  <div class="setup-in">
+    <div class="works">
+      <div class="works-head">
+        <h2 class="eyebrow">Works with</h2>
+        <ul class="works-os" aria-label="Operating systems">
+          <li><button class="os-btn" type="button" aria-pressed="false" data-name="Windows" data-hint="Installs with one PowerShell line, from Setup."><img src="/os/windows.svg" alt="" width="14" height="14">Windows</button></li>
+          <li><button class="os-btn" type="button" aria-pressed="false" data-name="macOS" data-hint="Installs with one sh line, from Setup."><img src="/os/apple.svg" alt="" width="14" height="14">macOS</button></li>
+          <li><button class="os-btn" type="button" aria-pressed="false" data-name="Linux" data-hint="Installs with one sh line, from Setup."><img src="/os/linux.svg" alt="" width="14" height="14">Linux</button></li>
+        </ul>
+      </div>
+      <div class="agents-wall">
+        <h3 class="ag-tier" id="ag-full">Full</h3>
+        <ul class="ag-row" aria-labelledby="ag-full">
+          <li><button class="ag-btn is-active" type="button" aria-pressed="true" data-name="T3 Code" data-url="https://github.com/pingdotgg/t3code" data-hint="The best way to use Murmur. Every agent in T3 Code gets a message as a new turn."><span class="ag-ico is-t3"><img src="/agents/t3.svg" alt="" width="24" height="24"></span><span class="ag-nm">T3 Code</span><span class="ag-tag is-best">BEST</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Claude Code" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/claude.svg" alt="" width="24" height="24"></span><span class="ag-nm">Claude Code</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Codex" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/codex.svg" alt="" width="24" height="24"></span><span class="ag-nm">Codex</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="OpenCode" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/opencode.svg" alt="" width="24" height="24"></span><span class="ag-nm">OpenCode</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Pi" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/pi.svg" alt="" width="24" height="24"></span><span class="ag-nm">Pi</span></button></li>
+        </ul>
+        <h3 class="ag-tier" id="ag-beta">Beta</h3>
+        <ul class="ag-row" aria-labelledby="ag-beta">
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Muse Code" data-hint="Messages start turns in T3 Code and Linux terminals. macOS and Windows terminals use the inbox."><span class="ag-ico"><img src="/agents/muse.svg" alt="" width="24" height="24"></span><span class="ag-nm">Muse Code</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Grok" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/grok.svg" alt="" width="24" height="24"></span><span class="ag-nm">Grok</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Antigravity" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/antigravity.svg" alt="" width="24" height="24"></span><span class="ag-nm">Antigravity</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Cursor" data-hint="A message waits in its inbox, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/cursor.svg" alt="" width="24" height="24"></span><span class="ag-nm">Cursor</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Kiro" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/kiro.svg" alt="" width="24" height="24"></span><span class="ag-nm">Kiro</span></button></li>
+          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Hermes" data-hint="Runs on its own, not in T3 Code. A message starts a new turn."><span class="ag-ico"><img src="/agents/hermes.svg" alt="" width="24" height="24"></span><span class="ag-nm">Hermes</span></button></li>
+        </ul>
+      </div>
+      <p class="works-cap" aria-live="polite"><strong class="works-cap-name" id="works-cap-name"><a href="https://github.com/pingdotgg/t3code">T3 Code <span aria-hidden="true">↗</span></a></strong> — <span id="works-cap-hint">The best way to use Murmur. Every agent in T3 Code gets a message as a new turn.</span></p>
+    </div>
   </div>
 </section>
 
