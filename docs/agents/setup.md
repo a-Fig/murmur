@@ -12,7 +12,8 @@ https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/different-repos.
 
 First run `git ls-remote <remote> 'refs/murmur/*'` (the remote is `git config murmur.remote`, else
 origin). If it prints anything, the repo is already set up: follow
-https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/join.md instead.
+https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/join.md instead. A Murmur section
+in AGENTS.md or CLAUDE.md doesn't count; only those refs do.
 
 ## 1. Ask your user, and wait for the answer
 
@@ -64,9 +65,11 @@ Your shell may not see the new PATH yet: run mur by the full path the installer 
 
 In the repo, run `mur init` (or `mur init --refs-only`). Tell your user what it printed:
 
-- **"Pushed <sha> to <remote>'s <branch>"**, **"Already set up"**, or **"already has the
-  section"**: the default branch has the section.
-- **With `--refs-only`, "Made <ref> on <remote>"** or "Already set up": the refs are there.
+- **"Pushed <sha> to <remote>'s <branch>"**, **"Already set up on <remote>'s <branch>"**, or
+  **"already has the section"**: the default branch has the section.
+- **With `--refs-only`, "Made <ref> on <remote>"** or **"Already set up: <remote> has …"**: the refs
+  are there.
+- Either form may also print a "Made <ref> on <remote>" line per ref it made.
 - **"<remote> refused the push"**, then a pushed `murmur-init`: give your user the pull-request link
   it printed. Someone allowed to merge into the default branch merges it, and then teammates' agents
   see the section.
@@ -76,7 +79,8 @@ In the repo, run `mur init` (or `mur init --refs-only`). Tell your user what it 
   nowhere to go. Tell your user.
 
 A section left by an older Murmur is rewritten to the current one. A section whose
-`<!-- murmur:end -->` line is gone was edited by hand and is left alone.
+`<!-- murmur:end -->` line is gone was edited by hand and is left alone. To bring it up to date,
+your user restores that line or deletes the section, then you run init again.
 
 Whichever it printed, go on to step 4: joining works whether or not a murmur-init pull request
 has merged.
