@@ -160,7 +160,7 @@ func recipients(to string) []string {
 // the rest, so the rest aren't tried: a session waiting to register would otherwise wait once per
 // recipient.
 func (s *server) sendEach(ctx context.Context, mreq *mcp.CallToolRequest, to []string, subject, body, tell string, files []string) (*mcp.CallToolResult, any, error) {
-	out, sent := sendEachVia(func(req proto.Request) (proto.Response, error) { return s.callFrom(ctx, mreq, req) },
+	out, sent, _ := sendEachVia(func(req proto.Request) (proto.Response, error) { return s.callFrom(ctx, mreq, req) },
 		to, subject, body, tell, files)
 	res := text(out)
 	res.IsError = !sent
@@ -168,10 +168,10 @@ func (s *server) sendEach(ctx context.Context, mreq *mcp.CallToolRequest, to []s
 }
 
 // sendEachVia is sendEach, making each send with call: the tool's, or a shell command's (#913). It
-// returns what to show, and whether anything was sent.
-func sendEachVia(call func(proto.Request) (proto.Response, error), to []string, subject, body, tell string, files []string) (string, bool) {
+// returns what to show, whether anything was sent, and whether any recipient was missed.
+func sendEachVia(call func(proto.Request) (proto.Response, error), to []string, subject, body, tell string, files []string) (out string, sent, missed bool) {
 	if len(to) > maxRecipients {
-		return fmt.Sprintf("Not sent: a send can name at most %d recipients, and this one names %d.", maxRecipients, len(to)), false
+		return fmt.Sprintf("Not sent: a send can name at most %d recipients, and this one names %d.", maxRecipients, len(to)), false, true
 	}
 	order := make([]int, 0, len(to))
 	for pass := range 2 {
@@ -183,7 +183,6 @@ func sendEachVia(call func(proto.Request) (proto.Response, error), to []string, 
 	}
 	rs := make([]view.SentTo, len(to))
 	reached := map[string]string{} // address → the recipient as named that reached it
-	sent := false
 	stopped := ""
 	for _, i := range order {
 		r := to[i]
@@ -215,7 +214,8 @@ func sendEachVia(call func(proto.Request) (proto.Response, error), to []string, 
 			reached[resp.Messages[0].To] = r
 		}
 	}
-	return view.SentEach(rs), sent
+	missed = slices.ContainsFunc(rs, func(r view.SentTo) bool { return r.Err != "" })
+	return view.SentEach(rs), sent, missed
 }
 
 // untold adds to a sent message's note that its sender won't be told how far it got, though it
