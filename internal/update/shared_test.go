@@ -133,6 +133,41 @@ func TestAnotherDaemonsAnswerAsksForACheck(t *testing.T) {
 	}
 }
 
+// An answer the record would refuse isn't written to it, so two daemons don't wake each other to ask
+// GitHub every checkGap (#1372): each asks once, at its start.
+func TestARefusedAnswerDoesntWakeTheOthers(t *testing.T) {
+	was := checkGap
+	checkGap = 50 * time.Millisecond
+	t.Cleanup(func() { checkGap = was })
+	srv, asks, _ := releasesServer(t, "v1.2.3+build") // build metadata: recordedTag refuses it
+	shared := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var reports atomic.Int32
+	var wg sync.WaitGroup
+	for range 2 {
+		path := filepath.Join(t.TempDir(), "mur")
+		if err := os.WriteFile(path, []byte("running"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		o := Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, Client: srv.Client(),
+			Every: time.Hour, Watch: 10 * time.Millisecond, Shared: shared, Getenv: func(string) string { return "" },
+			Report: func(Status) { reports.Add(1) }}
+		wg.Go(func() { Run(ctx, o, func() { t.Error("restarted") }) })
+	}
+	defer func() { cancel(); wg.Wait() }()
+	for reports.Load() < 2 {
+		if ctx.Err() != nil {
+			t.Fatal("waited too long for the first checks")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(20 * checkGap)
+	if n, seq := asks.Load(), sharedSeq(shared); n != 2 || seq != 0 {
+		t.Errorf("%d asks of GitHub and %d writes of the record, want 2 and 0", n, seq)
+	}
+}
+
 // About's "Checked" is when GitHub gave the answer, which another daemon may have asked for.
 func TestCheckedIsWhenGitHubAnswered(t *testing.T) {
 	t.Parallel()
