@@ -792,7 +792,8 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	}
 	d.mu.Lock()
 	prev := d.st.Processed[ref]
-	if w, ok := d.keyWaits[ref]; ok && w.from == prev && w.tip == sha && time.Since(w.at) < keyWaitRecheck {
+	if w, ok := d.keyWaits[ref]; ok && w.from == prev && w.tip == sha && time.Since(w.at) < keyWaitRecheck &&
+		d.repoModeLocked() != bus.EncryptionOff { // Off reads on past what it can't open
 		d.mu.Unlock()
 		return // still waiting for a team key: nothing here has changed since the last read
 	}
@@ -1022,7 +1023,11 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 				why = fmt.Sprintf("holding %s and what follows until this device has looked along the log for %s's sealed events", short(c.SHA), dev)
 			default:
 				why = fmt.Sprintf("waiting for a teammate to grant this device the team key to read on from %s", short(c.SHA))
-				d.keyWaits[ref] = keyWait{} // advanceMesh says where
+				if _, unknown := d.unknownAt[ref]; !unknown {
+					// A key this device knows of and hasn't been granted: only a grant ends this wait. A
+					// box for an epoch nobody has heard of is passed over at the next team read instead.
+					d.keyWaits[ref] = keyWait{} // advanceMesh says where
+				}
 			}
 			if !d.waitWarned[ref] {
 				d.log.Printf("%s: %s", ref, why)
