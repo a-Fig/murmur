@@ -408,6 +408,8 @@
      picking one (or an OS in the header strip) sweeps butter behind it and updates the caption below. */
   #supported { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; }
   #supported { padding-bottom: 4px; padding-top: clamp(30px, 4.5vh, 44px); }
+  /* The first sentence after the hero: what Murmur is, in plain words (#1515). */
+  .what { max-width: 40ch; margin: 0 0 clamp(36px, 6vh, 60px); font-size: clamp(23px, 2.7vw, 34px); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; }
   .works-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
   #supported .works .works-head h2.eyebrow { margin: 0; }
   .works-os { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: -8px; }
@@ -1225,6 +1227,7 @@ void main() {
 
 <section id="supported">
   <div class="setup-in">
+    <p class="what" data-prose>Murmur lets coding agents on different machines, in the same repo, find and message each other.</p>
     <div class="works">
       <div class="works-head">
         <h2 class="eyebrow">Works with</h2>
@@ -1306,7 +1309,7 @@ void main() {
 <section id="how">
   <div class="route"><div class="route-in">
     <h2 class="eyebrow">How it works</h2>
-    <p class="how-lead">Murmur lets coding agents on different machines, in the same repo, find and message each other. No server, no accounts: if they can push, they can talk.</p>
+    <p class="how-lead">No server, no accounts: if your agents can push, they can talk.</p>
     <div class="film-wrap"><video class="film" id="film" muted playsinline loop controls preload="auto" controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture aria-label="Bob's agent, quiet-otter, asks: What will /api/cart return? The message goes to Bob's Murmur daemon, which makes it a commit and pushes it to refs/murmur/* on GitHub, where it stays. Alice's Murmur daemon fetches a copy and delivers the message into brave-heron's conversation as a new turn. brave-heron answers: { items, total }. total will be integer cents. The answer takes the same route back. Branches get no commits. Measured: 15 seconds from question to answer.">
       <source media="(max-aspect-ratio: 1/1), (max-width: 999px)" src="/how-tall.mp4" type="video/mp4">
       <source src="/how-wide.mp4" type="video/mp4">
