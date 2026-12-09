@@ -7,7 +7,7 @@ started unless both the repo and this device allow subagents (#1499).
   both on:
   - *Per repo:* **Subagents can use Murmur** (`RepoPolicy.SubagentsOff`, on by default). Set by
     the mesh owner in Repo settings or `mur owner subagents [on|off]`.
-  - *Per device:* **Let this device's subagents use Murmur** (`settings.json`'s `allowSubagents`,
+  - *Per device:* **Let subagents on this device use Murmur** (`settings.json`'s `allowSubagents`,
     off by default). Set per repo in This device, across repos in All repos, or with
     `mur subagents [on|off]`.
   - With either off, a recognized subagent does not join the mesh, takes no new name from the pool,

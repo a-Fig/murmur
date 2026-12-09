@@ -812,7 +812,7 @@ function deviceSettings() {
           null,
           settingsRow(
             "allow-subagents",
-            "Let this device's subagents use Murmur",
+            "Let subagents on this device use Murmur",
             set.allowSubagents
               ? "Subagents on this device can join the mesh and send messages. Each gets a subagent tag."
               : "Subagents stay off Murmur. Their parent session works as usual.",
@@ -824,7 +824,7 @@ function deviceSettings() {
                 "Keep subagents on this device off Murmur; their parent session works as usual",
                 "Let subagents on this device join Murmur and send messages, tagged subagent",
               ],
-              { label: "Let this device's subagents use Murmur" },
+              { label: "Let subagents on this device use Murmur" },
             ),
           ),
         ),
@@ -1012,7 +1012,7 @@ function allReposSettings() {
       "A repo's mesh owner can turn subagents off there.",
       settingsRow(
         "all-allow-subagents",
-        "Let this device's subagents use Murmur",
+        "Let subagents on this device use Murmur",
         all.allowSubagents
           ? "Subagents can join the mesh in every repo that allows them. Each gets a subagent tag."
           : all.allowSubagents === false
@@ -1026,7 +1026,7 @@ function allReposSettings() {
             "Keep subagents off Murmur in every repo on this device",
             "Let subagents join Murmur in every repo that allows them, tagged subagent",
           ],
-          { label: "Let this device's subagents use Murmur", again: true },
+          { label: "Let subagents on this device use Murmur", again: true },
         ),
       ),
     ),

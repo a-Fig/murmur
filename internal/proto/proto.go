@@ -222,7 +222,7 @@ type Request struct {
 	// RequireSigned, with OpRepoMode, turns the repo's "require signed messages" on or off (#1430).
 	RequireSigned *bool `json:"requireSigned,omitempty"`
 	// AllowSubagents sets the repo's "Subagents can use Murmur" policy (OpRepoMode) or this
-	// device's "Let this device's subagents use Murmur" setting (OpSubagents, #1499).
+	// device's "Let subagents on this device use Murmur" setting (OpSubagents, #1499).
 	AllowSubagents *bool `json:"allowSubagents,omitempty"`
 	// ShowSubagents, with OpRepoMode, asks for the repo's "Subagents can use Murmur" setting.
 	ShowSubagents bool `json:"showSubagents,omitempty"`

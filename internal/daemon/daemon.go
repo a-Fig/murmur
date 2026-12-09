@@ -738,7 +738,7 @@ type Daemon struct {
 	// agentsSendOff and agentsReceiveOff are the settings that keep each from the agents, as saved,
 	// for the page's state: they stand while the main switch is off too (Sol's review of #769).
 	agentsSendOff, agentsReceiveOff atomic.Bool
-	// deviceSubagents is this device's "Let this device's subagents use Murmur" switch (off by
+	// deviceSubagents is this device's "Let subagents on this device use Murmur" switch (off by
 	// default), repoSubagentsOff is the mesh owner's verified "Subagents can use Murmur" policy (on
 	// by default, #1499), and subagentPolicyKnown says the clone has verified the repo's policy (via
 	// a sync or verified cached TeamTip). Subagents may use Murmur only when deviceSubagents &&
