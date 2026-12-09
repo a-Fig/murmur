@@ -63,9 +63,15 @@ export async function census(request, env) {
       env.DB.prepare('SELECT repo, name, github_id FROM repos ORDER BY repo'),
       env.DB.prepare('SELECT name, repo FROM repo_names ORDER BY name'),
     ]);
+    // Grouped once, rather than every name read for every repo (#1386).
+    const byRepo = new Map();
+    for (const n of names) {
+      if (!byRepo.has(n.repo)) byRepo.set(n.repo, []);
+      byRepo.get(n.repo).push(n);
+    }
     const list = results.map(r => ({
       key: r.repo, name: r.name, id: r.github_id ?? null,
-      aliases: names.filter(n => n.repo === r.repo && n.name !== r.name.toLowerCase()).map(n => n.name),
+      aliases: (byRepo.get(r.repo) ?? []).filter(n => n.name !== r.name.toLowerCase()).map(n => n.name),
     }));
     return Response.json({ repos: results.map(r => r.name), list }, { headers });
   }

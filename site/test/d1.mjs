@@ -12,7 +12,7 @@ export function recordingD1(listed = []) {
     sql, args,
     bind: (...a) => statement(sql, a),
     // A listed repo, looked up by its key or its name (#1250): the stand-in's keys are the names.
-    async first() { return /FROM repos (r )?WHERE (repo|lower\(r?\.?name\)) = \?1/.test(sql) && repos.has(args[0]) ? { 1: 1, repo: args[0] } : null; },
+    async first() { return /FROM repos (r )?WHERE (repo|lower\(r?\.?name\)) = \?1|AND lower\(r\.name\) = \?1$/.test(sql) && repos.has(args[0]) ? { 1: 1, repo: args[0] } : null; },
     async all() { return { results: /SELECT name FROM repos/.test(sql) ? listed.map(name => ({ name })) : [] }; },
     async run() { return { success: true }; },
   });

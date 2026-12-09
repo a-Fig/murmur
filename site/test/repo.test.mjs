@@ -3,7 +3,7 @@
 // stand-in, so it needs no network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reportRepo } from '../src/usage.js';
+import { reportRepo, STORED } from '../src/usage.js';
 import { sqliteD1 } from './d1.mjs';
 
 // fetch as reportRepo sees it: GitHub's API says every repo is public, and each call is counted.
@@ -46,6 +46,15 @@ test('a repo already stored is answered from D1, without asking GitHub again', {
   assert.equal(gh.calls.length, 1);
 });
 
+// Most POSTs are a stored repo reported again, and anyone can add rows (#298), so the lookup that
+// answers them goes by an index rather than reading every repo (#1386).
+test('looking up a stored repo reads an index, not the whole repos table', { skip }, async () => {
+  const db = await sqliteD1();
+  const plan = db.sql.prepare('EXPLAIN QUERY PLAN ' + STORED).all('github.com/ada/engine').map(r => r.detail);
+  assert.ok(plan.some(d => /SEARCH n USING (COVERING )?INDEX/.test(d)), plan.join('\n'));
+  assert.ok(!plan.some(d => /^SCAN/.test(d)), plan.join('\n'));
+});
+
 test("a repo D1 can't look up is checked with GitHub, as a new one is", async t => {
   const gh = gitHub();
   t.after(gh.restore);
@@ -67,7 +76,7 @@ test("a repo D1 can't look up is checked with GitHub, as a new one is", async t 
   const res = await post(db, JSON.stringify({ repo: 'github.com/ada/engine' }));
   assert.equal(res.status, 200);
   // It looked in D1 first, and that failing didn't stop it.
-  assert.equal(looked[0], 'SELECT 1 FROM repos WHERE lower(name) = ?1');
+  assert.equal(looked[0], STORED);
   assert.equal(gh.calls.length, 1);
   assert.match(stored[0].sql, /^\s*INSERT INTO repos/);
 });

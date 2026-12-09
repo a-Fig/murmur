@@ -64,8 +64,11 @@ export async function reportRepo(request, env) {
   // clones each send it once, so this is most POSTs, and they no longer spend GITHUB_TOKEN's rate
   // limit. If D1 can't say, the repo is checked as if new. An address that is only a name a repo
   // used to have is asked about (#1250): after a rename GitHub lets a new repo take the old address.
+  // It is found through repo_names, whose key starts with the name, as every write of a repo's name
+  // adds it there: repos has no index on lower(name), so asking it directly read the whole table on
+  // every POST (#1386). A name missing there is asked about and stored, which adds it.
   try {
-    if (await env.DB.prepare('SELECT 1 FROM repos WHERE lower(name) = ?1').bind(key).first()) {
+    if (await env.DB.prepare(STORED).bind(key).first()) {
       return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
     }
   } catch (err) {
@@ -86,6 +89,9 @@ export async function reportRepo(request, env) {
   }
   return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
 }
+
+// Whether ?1, lowercased, is a stored repo's current name.
+export const STORED = 'SELECT 1 FROM repo_names n JOIN repos r ON r.repo = n.repo WHERE n.name = ?1 AND lower(r.name) = ?1';
 
 // Stores a repo GitHub showed public, reported at `address` (key is it lowercased), on `day`, with
 // what GitHub said of it (#1250): its ID and current name, when its API answered. A repo already
