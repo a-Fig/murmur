@@ -247,9 +247,13 @@ func RefreshHermes() (bool, error) {
 	return did, err
 }
 
-// RefreshHermesStatus runs RefreshHermes and also reports whether at least one installed Murmur
-// Hermes plugin on disk is now current for this binary (either rewritten just now or already
-// matching from an earlier refresh, #1499).
+// RefreshHermesStatus runs RefreshHermes and also reports whether the plugin in the calling Hermes
+// home, HERMES_HOME's profile, is now current for this binary: rewritten just now, or already so
+// from an earlier refresh (#1499). Only that one is the plugin the caller's gateway loads: a sibling
+// profile's being current says nothing of it, and a restart wouldn't help (#1518). A gateway that
+// serves several profiles keeps HERMES_HOME at the one it started with, and the plugin this guard is
+// for, from before #1499, passes nothing that names the profile, so there the answer is still that
+// home's, as before.
 func RefreshHermesStatus() (ready, updated bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -258,9 +262,9 @@ func RefreshHermesStatus() (ready, updated bool, err error) {
 	home, _ := os.UserHomeDir()
 	dir := hermesHomeDir(os.Getenv, home)
 	var errs []error
-	for _, h := range append([]agentHome{{Dir: dir}}, hermesProfiles(dir)...) {
+	for i, h := range append([]agentHome{{Dir: dir}}, hermesProfiles(dir)...) {
 		r, ok, rerr := refreshHermesStatusAt(h.Dir, exe)
-		ready = ready || r
+		ready = ready || i == 0 && r
 		updated = updated || ok
 		errs = append(errs, rerr)
 	}
