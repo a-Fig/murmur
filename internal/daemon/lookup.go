@@ -36,6 +36,9 @@ func (d *Daemon) lookup(you string, req proto.Request) proto.Response {
 	wake := d.wakeSnapshot() // setMu is taken alone, before mu
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if why := d.childRefusalLocked(you); why != "" {
+		return fail(why)
+	}
 	addr, err := d.lookupAddrLocked(strings.TrimSpace(req.Name))
 	if err != nil {
 		return fail(err.Error())

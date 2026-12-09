@@ -57,6 +57,9 @@ type commitRec struct {
 	Branch  string    `json:"branch,omitempty"`
 	Subject string    `json:"subject,omitempty"`
 	At      time.Time `json:"at"`
+	// Own marks a commit credited while subagents were allowed on this device, so a later disable
+	// does not reassign past subagent commits to the parent (#1499).
+	Own bool `json:"own,omitempty"`
 }
 
 // snapshot is attrib.Head, which a test can slow down.
@@ -363,6 +366,7 @@ func (d *Daemon) snapshotFailed(what string, err error) {
 // one that ended first can be judged last. It says whether any session's list of branches changed,
 // which presence then shows. Caller holds mu.
 func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at time.Time) (branchesChanged bool) {
+	own := d.subagentsAllowed()
 	for _, id := range d.creditedLocked(sessions) {
 		before := d.committedLocked(id)
 		recs := d.st.Commits[id]
@@ -374,7 +378,7 @@ func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at t
 				for i > 0 && recs[i-1].At.After(at) {
 					i--
 				}
-				recs = slices.Insert(recs, i, commitRec{SHA: c.SHA, Branch: c.Branch, Subject: bus.OneLine(c.Subject, 120), At: at})
+				recs = slices.Insert(recs, i, commitRec{SHA: c.SHA, Branch: c.Branch, Subject: bus.OneLine(c.Subject, 120), At: at, Own: own})
 			}
 		}
 		if len(recs) > maxCommits {

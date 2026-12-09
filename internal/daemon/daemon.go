@@ -740,8 +740,10 @@ type Daemon struct {
 	agentsSendOff, agentsReceiveOff atomic.Bool
 	// deviceSubagents is this device's "Let this device's subagents use Murmur" switch (off by
 	// default), and repoSubagentsOff is the mesh owner's "Subagents can use Murmur" policy (on by
-	// default, #1499). Subagents may use Murmur only when both allow them.
+	// default, #1499). Subagents may use Murmur only when both allow them. subagentsEpoch increments
+	// whenever subagents turn off so a queued subagent send cannot survive an off/on cycle.
 	deviceSubagents, repoSubagentsOff atomic.Bool
+	subagentsEpoch                    atomic.Uint64
 	// presenceGone says this device's presence has been deleted since it went invisible.
 	presenceGone atomic.Bool
 	// lookNow says a sync begun from here on is wanted at once, whatever the poll's rate: the

@@ -197,6 +197,30 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 		return false
 	})
 
+	// Changing an unrelated repo policy (allowFiles) must not clear an allowed subagent's unread inbox.
+	if resp := a.trySend("aaaaaa", t3KidName, "survives unrelated policy"); !resp.OK {
+		t.Fatalf("alice second send to subagent failed: %s", resp.Error)
+	}
+	eventually(t, "message queued on b before unrelated policy change", func() bool {
+		return logHas(b, "survives unrelated policy")
+	})
+	if code, body := pa.call("PATCH", "/api/repo-policy", pa.token, `{"allowFiles":false}`); code != http.StatusNoContent {
+		t.Fatalf("owner disable repo files: %d %s", code, body)
+	}
+	eventually(t, "b syncs allowFiles=false", func() bool {
+		return pb.state().RepoFilesOff
+	})
+	msgs := b.do(proto.Request{Op: proto.OpInbox, Session: "cccccc"}).Messages
+	found := false
+	for _, m := range msgs {
+		if m.Subject == "survives unrelated policy" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("unrelated repo policy change erased allowed subagent's unread inbox: %+v", msgs)
+	}
+
 	// Non-owner cannot change the repo subagents policy.
 	if code, _ := pb.call("PATCH", "/api/repo-policy", pb.token, `{"allowSubagents":false}`); code != http.StatusConflict {
 		t.Errorf("non-owner PATCH allowSubagents: %d, want 409", code)

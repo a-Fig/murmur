@@ -860,7 +860,14 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		allowed := d.subagentsAllowed()
 		var note string
 		if req.Subagent {
-			if !allowed {
+			d.mu.Lock()
+			policyKnown := d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != "")
+			d.mu.Unlock()
+			if !policyKnown {
+				allowed = false
+				note = fmt.Sprintf("Subagents are off on %s until this clone syncs the repo's policy. Report back to your parent session instead; do not keep trying to use %s.",
+					brand.Product, brand.Product)
+			} else if !allowed {
 				note = d.subagentHookRefusal()
 			}
 		} else {
@@ -1417,13 +1424,21 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		d.mu.Unlock()
 	}
 	_, fromSess := bus.SplitAddr(from)
+	var fromChild bool
+	subEpoch := d.subagentsEpoch.Load()
+	if !bus.IsPerson(from) {
+		d.mu.Lock()
+		_, fromChild = d.parentOfLocked(fromSess)
+		subEpoch = d.subagentsEpoch.Load()
+		d.mu.Unlock()
+	}
 	var still func() error
 	if len(e.Files) > 0 || !bus.IsPerson(from) {
 		still = func() error {
 			if len(e.Files) > 0 && !sends() {
 				return errSendOff
 			}
-			if !bus.IsPerson(from) && d.childRefusal(fromSess) != "" {
+			if !bus.IsPerson(from) && ((fromChild && d.subagentsEpoch.Load() != subEpoch) || d.childRefusal(fromSess) != "") {
 				return errSubagentsOff
 			}
 			return nil

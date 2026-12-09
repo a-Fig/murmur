@@ -523,6 +523,7 @@ func (d *Daemon) applySubagentsLocked(was bool) {
 		}
 		d.kickNames()
 	} else {
+		d.subagentsEpoch.Add(1)
 		for _, id := range sortedKeys(d.st.Inbox) {
 			d.clearChildInboxLocked(id)
 		}
@@ -622,8 +623,9 @@ func (d *Daemon) clearChildInboxLocked(id string) bool {
 }
 
 // moveChildCommitsLocked moves the commits credited to delegates whose parent is on the mesh here
-// to the parent: those a delegate made before its thread was read. It says whether any moved.
-// Caller holds mu.
+// to the parent: those a delegate made while subagents were off (for example before its thread was
+// read). Commits made while subagents were allowed (r.Own) stay on the subagent (#1499). It says
+// whether any moved. Caller holds mu.
 func (d *Daemon) moveChildCommitsLocked() bool {
 	if d.subagentsAllowed() {
 		return false
@@ -634,8 +636,19 @@ func (d *Daemon) moveChildCommitsLocked() bool {
 		if !child || parent == "" {
 			continue
 		}
-		recs := d.st.Commits[parent]
+		var kept, move []commitRec
 		for _, r := range d.st.Commits[id] {
+			if r.Own {
+				kept = append(kept, r)
+			} else {
+				move = append(move, r)
+			}
+		}
+		if len(move) == 0 {
+			continue
+		}
+		recs := d.st.Commits[parent]
+		for _, r := range move {
 			if !slices.ContainsFunc(recs, func(o commitRec) bool { return o.SHA == r.SHA }) {
 				recs = append(recs, r)
 			}
@@ -645,7 +658,11 @@ func (d *Daemon) moveChildCommitsLocked() bool {
 			recs = slices.Clone(recs[len(recs)-maxCommits:])
 		}
 		d.st.Commits[parent] = recs
-		delete(d.st.Commits, id)
+		if len(kept) == 0 {
+			delete(d.st.Commits, id)
+		} else {
+			d.st.Commits[id] = kept
+		}
 		d.saveLocked()
 		moved = true
 	}

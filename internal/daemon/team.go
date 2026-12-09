@@ -380,7 +380,13 @@ func (d *Daemon) applyTeamRecordLocked(c bus.Commit, root bool) {
 	}
 	if r.Policy != nil {
 		d.refreshRepoFilesLocked()
-		d.refreshRepoSubagentsLocked()
+		// Inside processTeam, TeamReplayThrough is set until the page finishes applying; skip the
+		// intermediate refresh so an unrelated policy change (such as AllowFiles) never briefly
+		// flips subagents off and clears child inboxes. processTeam refreshes once TeamReplayThrough
+		// clears (#1499).
+		if d.checkOwnerHistoryLocked() == nil {
+			d.refreshRepoSubagentsLocked()
+		}
 	}
 	grant := func(dev string, ids []string) {
 		have := d.st.TeamGranted[dev]
