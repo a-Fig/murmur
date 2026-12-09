@@ -1013,12 +1013,14 @@ func (r *Repo) batch(ctx context.Context, names []string, each func(name, typ, r
 	if err != nil {
 		return err
 	}
-	for out != "" {
+	for i := 0; out != ""; i++ {
 		head, rest, _ := strings.Cut(out, "\n") // "<name> <type> <size>", or "<name> missing"
 		name, info, _ := strings.Cut(head, " ")
 		typ, n, _ := strings.Cut(info, " ")
 		size, err := strconv.Atoi(n)
-		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' {
+		// git answers in the order asked, one record each (#1498): an answer out of turn is an
+		// object nobody asked for.
+		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' || i >= len(names) || name != names[i] {
 			return fmt.Errorf("unreadable commit: %q", head)
 		}
 		if err := each(name, typ, rest[:size]); err != nil {
@@ -1046,6 +1048,7 @@ func parseCommit(sha, raw string) Commit {
 	head, body, _ := strings.Cut(raw, "\n\n")
 	line, rest, _ := strings.Cut(head, "\n")
 	tree, ok := strings.CutPrefix(line, "tree ")
+	tree = strings.ToLower(tree) // git reads an object name in either case (#1498), and prints it in lower
 	if !ok || !gitx.IsObjectName(tree) {
 		return Commit{SHA: sha}
 	}
@@ -1056,6 +1059,7 @@ func parseCommit(sha, raw string) Commit {
 		line, rest, _ = strings.Cut(rest, "\n")
 		if parents {
 			if p, found := strings.CutPrefix(line, "parent "); found {
+				p = strings.ToLower(p)
 				if len(p) != len(tree) || !gitx.IsObjectName(p) {
 					return Commit{SHA: sha}
 				}
