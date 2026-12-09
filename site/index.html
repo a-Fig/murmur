@@ -1766,18 +1766,27 @@ void main() {
     const cd = cards[ci];
     cd.head.textContent = head; cd.text.textContent = text;
     cd.w = cd.el.offsetWidth; cd.h = cd.el.offsetHeight;
-    cd.side = best(cd, a, 0)[0]; cd.tile = a;
+    cd.side = best(cd, a, 0)[0];
+    // best() assumes the ring's own slow turn; after a fast spin the side it picked can be in the
+    // sentence already, so take one that is clear where the agent is now.
+    if (costAt(cd, a, cd.side, 0) >= 100) cd.side = sides(a).find(s => costAt(cd, a, s, 0) < 100) || cd.side;
+    cd.tile = a;
     cd.el.classList.remove('cr-above', 'cr-below', 'cr-left', 'cr-right');
     cd.el.classList.add(SIDE[cd.side]);
     cd.tf = ''; cd.k = '';
     moveCard(cd);
+    // moveCard drops a card that lands in the sentence. During a drag the agents are drawn a frame
+    // behind the turn (the pointer moves the ring between frames), so this can happen even on the
+    // side just chosen. Then there is no card this time, rather than one shown where the last
+    // message was, tied to no one, which never moved or went away.
+    if (!cd.tile) return;
     void cd.el.offsetWidth;
     cd.el.classList.add('cr-show');
     a.el.classList.add('cr-act');
   }
   function hideCard(cd) {
-    if (!cd.tile) return;
     cd.el.classList.remove('cr-show');
+    if (!cd.tile) return;
     if (!flight || (flight.s !== cd.tile && flight.r !== cd.tile)) cd.tile.el.classList.remove('cr-act');
     cd.tile = null;
   }
