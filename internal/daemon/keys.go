@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/a-Fig/murmur/internal/brand"
@@ -299,11 +300,14 @@ func hadKeys(path, device string) bool {
 func sealedLocally(ctx context.Context, g gitx.Git) func(string) bool {
 	return func(device string) bool {
 		ref := brand.PresencePrefix + device
-		out, err := g.Run(ctx, "", "log", "-1", "--no-show-signature", "--no-color", "--format=%B", ref, "--")
+		// The commit as stored, not git log's %B, which converts the message from the encoding the
+		// commit names, and so breaks a seal written by a clone set to a legacy one (#1492).
+		out, err := g.Run(ctx, "", "cat-file", "commit", ref)
 		if err != nil {
 			return false
 		}
-		st, seal := bus.OpenSeal(out, ref)
+		_, msg, _ := strings.Cut(out, "\n\n")
+		st, seal := bus.OpenSeal(msg, ref)
 		return st == bus.Sealed && seal.By == device
 	}
 }

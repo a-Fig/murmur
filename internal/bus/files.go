@@ -323,7 +323,8 @@ func (r *Repo) NewFilesCommit(ctx context.Context, pack []byte) (string, error) 
 	g := r.Git
 	g.Env = append(slices.Clone(g.Env), "GIT_AUTHOR_DATE="+filesDate, "GIT_COMMITTER_DATE="+filesDate,
 		"GIT_AUTHOR_NAME="+who, "GIT_COMMITTER_NAME="+who, "GIT_AUTHOR_EMAIL="+mail, "GIT_COMMITTER_EMAIL="+mail)
-	out, err = g.Run(ctx, "files\n", "commit-tree", "--no-gpg-sign", strings.TrimSpace(out), "-F", "-")
+	// And the encoding, which would otherwise put a header in some devices' commits and not others'.
+	out, err = g.Run(ctx, "files\n", "-c", utf8Commits, "commit-tree", "--no-gpg-sign", strings.TrimSpace(out), "-F", "-")
 	if err != nil {
 		return "", err
 	}
