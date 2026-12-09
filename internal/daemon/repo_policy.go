@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/a-Fig/murmur/internal/bus"
-	"github.com/a-Fig/murmur/internal/update"
 )
 
 // teamAdminLevel is what this daemon's presence says in TeamAdmin: it understands every signed team
@@ -68,20 +67,6 @@ func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
 
 // modesLevel is the TeamAdmin of the first release that switches encryption modes (v0.5.6).
 const modesLevel = 4
-
-// releaseRequiresSigning enables signing by default in stable releases after v0.5.7, which signed
-// every event to give teammates a release to upgrade to before owners start requiring seals.
-func releaseRequiresSigning(version string) bool {
-	return update.StableVersion(version) && update.After(version, SignedVersion)
-}
-
-// defaultSigning is the daemon's default for a new mesh or an existing policy with no setting.
-func (d *Daemon) defaultSigning() bool {
-	if d.opt.MeshSigning != "" {
-		return d.opt.MeshSigning == "on"
-	}
-	return releaseRequiresSigning(d.opt.BinaryVersion)
-}
 
 // requireSigningLocked records the logs' tips as this device last listed them.
 func (d *Daemon) requireSigningLocked(policy *bus.RepoPolicy) {

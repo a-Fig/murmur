@@ -25,7 +25,7 @@ func TestFirstEpochOnARefsOnlyInit(t *testing.T) {
 	remote := newRemote(t)
 	initClone := filepath.Join(t.TempDir(), "init")
 	git(t, filepath.Dir(initClone), "clone", "-q", remote, initClone)
-	if _, err := setup.RefsOnly(context.Background(), initClone, ""); err != nil {
+	if _, err := setup.RefsOnly(context.Background(), initClone); err != nil {
 		t.Fatal(err)
 	}
 	genesis := strings.TrimSpace(git(t, remote, "rev-parse", "refs/murmur/team"))
@@ -115,7 +115,7 @@ func TestMeshOwnerTransfersToAVerifiedClone(t *testing.T) {
 	remote := newRemote(t)
 	initClone := filepath.Join(t.TempDir(), "init")
 	git(t, filepath.Dir(initClone), "clone", "-q", remote, initClone)
-	if _, err := setup.RefsOnly(t.Context(), initClone, ""); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), initClone); err != nil {
 		t.Fatal(err)
 	}
 	a := &device{t: t, gitDir: filepath.Join(initClone, ".git"), stale: testStale, poll: 100 * time.Millisecond}

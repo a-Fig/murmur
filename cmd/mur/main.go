@@ -444,7 +444,6 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 			update.Run(ctx, update.Options{Version: version, GitDir: *gitDir, Log: logger, Running: running, Shared: record, Report: releases.report, Check: updates.check, Install: updates.install}, restart)
 			releases.stop()
 		},
-		BinaryVersion: version,
 		Version:       releases.page,
 		Updates:       updates,
 		Report: func(ctx context.Context) {
@@ -537,7 +536,7 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// Set up the bus before pushing the invitation, so join works even if the invitation goes to
 	// a branch for a pull request or the repo has no branches yet.
-	refs, err := setup.RefsOnly(ctx, *dir, version)
+	refs, err := setup.RefsOnly(ctx, *dir)
 	if err != nil {
 		return err
 	}
@@ -633,7 +632,7 @@ func reportPublic(ctx context.Context, dir string, out io.Writer) {
 // initRefsOnly is `init --refs-only` (#830): the repo is set up by the shared bus refs, made in their
 // own commits, and nothing on any branch mentions Murmur.
 func initRefsOnly(ctx context.Context, dir string, out io.Writer) error {
-	s, err := setup.RefsOnly(ctx, dir, version)
+	s, err := setup.RefsOnly(ctx, dir)
 	if err != nil {
 		return err
 	}

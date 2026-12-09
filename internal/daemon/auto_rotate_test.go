@@ -23,7 +23,7 @@ func TestAutomaticRotationIsTheOwnersOptIn(t *testing.T) {
 	remote := newRemote(t)
 	dir := filepath.Join(t.TempDir(), "owner")
 	git(t, filepath.Dir(dir), "clone", "-q", remote, dir)
-	if _, err := setup.RefsOnly(t.Context(), dir, ""); err != nil {
+	if _, err := setup.RefsOnly(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	const addr = "github.com/example/owner-rotation"

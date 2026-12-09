@@ -602,7 +602,7 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 	}
 	rotate := ask != nil && ask.rotate
 	if o := d.st.TeamOwner; o != nil && d.isOwnerLocked() && d.checkOwnerHistoryLocked() == nil {
-		autoSign := ask == nil && synced && d.teamReadSeq != 0 && o.Policy.RequireSigned == nil && d.defaultSigning()
+		autoSign := ask == nil && synced && d.teamReadSeq != 0 && o.Policy.RequireSigned == nil && d.opt.MeshSigning == ""
 		if o.Seq == 0 || autoSign {
 			policy := o.Policy
 			if autoSign {
@@ -688,9 +688,10 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			// (acceptTeamAdminLocked). Alone, it was a second push right after this one, which went
 			// to the remote ahead of a starting session's presence (TestSessionStartPushesPresenceFirst).
 			policy := bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
-			if d.defaultSigning() {
+			switch d.opt.MeshSigning {
+			case "":
 				d.requireSigningLocked(&policy)
-			} else if d.opt.MeshSigning == "off" {
+			case "off":
 				off := false
 				policy.RequireSigned = &off
 			}

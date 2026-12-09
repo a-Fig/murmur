@@ -295,7 +295,7 @@ func clone(t *testing.T) (Place, string) {
 	remote := filepath.Join(dir, "remote.git")
 	git(t, dir, "init", "-q", "--bare", "--initial-branch=main", remote)
 	git(t, main, "remote", "add", "origin", remote)
-	if _, err := setup.RefsOnly(context.Background(), main, ""); err != nil {
+	if _, err := setup.RefsOnly(context.Background(), main); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Locate(context.Background(), main)

@@ -65,10 +65,11 @@ key replaced it.
   - *The setting.* The mesh owner can change **Require signed messages** in Repo settings or with
     `mur owner signed on|off`. Turning it on by hand first requires any online devices named in
     the error to update to v0.5.7 or go offline.
-  - *The stable default.* v0.5.7 signs every event and leaves the setting alone (#1471). From the
-    next stable release (#1473), new meshes start with it on. An existing mesh's owner enables it
-    during background team work after a successful sync, once the daemon has verified the team
-    history and listed the log tips. It does this only if the policy has never set it. Explicit
+  - *The default.* v0.5.7 signs every event and leaves the setting alone (#1471). All builds with
+    protocol 34 or later start new meshes with it on, including nightlies, release candidates, and
+    dev builds (#1473, #1521). An existing mesh's owner enables it during background team work
+    after a successful sync, once the daemon has verified the team history and listed the log tips.
+    It does this only if the policy has never set it. Explicit
     On or Off survives later policy records that omit the field. Auto-on also applies with older
     devices online. A new unsigned message they send after the cutoff is refused, and the sender
     gets the update notice described below.

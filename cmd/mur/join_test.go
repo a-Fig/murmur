@@ -483,6 +483,8 @@ func TestInitRefsOnly(t *testing.T) {
 	state, _ := bus.OpenSeal(msg, "refs/murmur/team")
 	if err := bus.Decode(msg, &epoch); err != nil || state != bus.Sealed || !epoch.Valid() || epoch.AdminSeq != 1 || epoch.Policy == nil {
 		t.Errorf("the team ref's first epoch reads:\n%s", msg)
+	} else if !epoch.Policy.Signed() {
+		t.Error("init did not require signed messages in the new mesh")
 	}
 
 	out = b.mustRun(b.clone, "init", "--refs-only")

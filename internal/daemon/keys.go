@@ -48,7 +48,7 @@ type keyFile struct {
 // InitialTeamRecord makes the first team epoch for the clone running init. Keeping its private
 // half in the signed record, wrapped for this clone, lets the daemon recover it even if init
 // stops just after pushing. Use the daemon lock so two worktrees can't create different keys.
-func InitialTeamRecord(ctx context.Context, gitDir, version string) (string, error) {
+func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 	dir := filepath.Join(gitDir, brand.StateDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -79,10 +79,8 @@ func InitialTeamRecord(ctx context.Context, gitDir, version string) (string, err
 		return "", err
 	}
 	record.AdminSeq = 1
-	record.Policy = &bus.RepoPolicy{EncryptionMode: "team", AllowFiles: true}
-	if on := releaseRequiresSigning(version); on {
-		record.Policy.RequireSigned = &on
-	}
+	on := true
+	record.Policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, RequireSigned: &on}
 	return bus.EncodeSealed(record, record.Subject(), sign, device, brand.TeamRef)
 }
 

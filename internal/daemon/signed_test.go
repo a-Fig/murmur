@@ -28,7 +28,7 @@ import (
 // log's tip the policy recorded when the setting went on. These tests run whole daemons on real git,
 // and write the rest by hand, as anyone who can push could.
 
-// signedDevice is a device whose mesh, if it makes one, requires signed messages.
+// signedDevice selects the signing policy this device starts a mesh with.
 func signedDevice(t *testing.T, remote, signing string) *device {
 	t.Helper()
 	return newDeviceWith(t, remote, func(d *device) { d.signing = signing })
@@ -354,7 +354,7 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 		t.Fatal("an older owner's mesh requires signed messages")
 	}
 	a.stop()
-	a.signing, a.binaryVersion = "release", "0.5.8"
+	a.signing = "on"
 	a.start()
 	a.session("aaaaaa", "")
 	eventually(t, "r reads the setting, on", func() bool { return r.page().state().RequireSigned })
@@ -685,17 +685,17 @@ func TestALongLogHoldsUpNoOtherLog(t *testing.T) {
 func TestExplicitSigningOffSurvivesOwnerRestarts(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
-	a := signedDevice(t, remote, "release")
+	a := signedDevice(t, remote, "older")
 	off := false
 	if resp := a.do(proto.Request{Op: proto.OpRepoMode, RequireSigned: &off}); resp.Error != "" {
 		t.Fatalf("turning it off: %+v", resp)
 	}
-	for _, version := range []string{"0.5.8", daemon.SignedVersion, "0.5.8"} {
+	for _, signing := range []string{"on", "older", "on"} {
 		a.stop()
-		a.binaryVersion = version
+		a.signing = signing
 		a.start()
 		if a.page().state().RequireSigned {
-			t.Fatalf("the explicit Off was lost on restart with %s", version)
+			t.Fatalf("the explicit Off was lost on restart with signing default %q", signing)
 		}
 	}
 	on := true

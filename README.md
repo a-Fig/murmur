@@ -173,9 +173,9 @@ device and the devices addressed at send time can read a new message. In **Off**
 read the repo can read new traffic. The mesh owner chooses the [mode](docs/design/encryption.md#repo-encryption-modes).
 Existing history keeps the protection it had when written. Keep secrets out of messages.
 
-From the stable release after v0.5.7, new meshes require signed messages. On upgrade, the owner's
-daemon turns the setting on if it was never set. While it's on, devices need v0.5.7 or newer for
-their new messages to be delivered.
+New meshes require signed messages, including those created with a nightly, release candidate, or
+dev build. On upgrade, the owner's daemon turns the setting on if it was never set. While it's on,
+devices need v0.5.7 or newer for their new messages to be delivered.
 
 **Whatever can push to the repo can join.** That includes a deploy key with write access, and a
 GitHub Actions workflow that runs a pull request's code with a write token (`pull_request_target`):

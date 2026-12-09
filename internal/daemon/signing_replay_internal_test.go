@@ -16,64 +16,43 @@ import (
 
 const recordedSigningTip = "0123456789abcdef0123456789abcdef01234567"
 
-func TestSigningDefaultsFollowTheRunningVersion(t *testing.T) {
+func TestSigningDefaultsOnAndUpgradesAnUnsetPolicyOnce(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		version string
-		on      bool
-	}{
-		{"0.5.7", false},
-		{"0.5.8", true},
-		{"v0.5.8", true},
-		{"0.5.8-nightly.20261209", false},
-		{"0.5.8-rc.1", false},
-		{"0.1.0-dev", false},
-		{"", false},
-		{"0.5.8+local", false},
-	} {
-		t.Run(tc.version, func(t *testing.T) {
-			check := func(source string, policy bus.RepoPolicy) {
-				t.Helper()
-				if policy.Signed() != tc.on || (policy.RequireSigned != nil) != tc.on {
-					t.Fatalf("%s policy for %q = %+v; default on = %v", source, tc.version, policy, tc.on)
-				}
-			}
+	newMesh := newGiveUpRig(t)
+	msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initial bus.TeamRecord
+	if err := bus.Decode(msg, &initial); err != nil || initial.Policy == nil || !initial.Policy.Signed() {
+		t.Fatalf("init policy = %+v, decode error %v; want signing required", initial.Policy, err)
+	}
+	newMesh.sync()
+	if _, pushed, err := newMesh.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("seeding a new mesh: pushed = %v, error = %v", pushed, err)
+	}
+	if !newMesh.d.st.TeamOwner.Policy.Signed() {
+		t.Fatal("the daemon made a new mesh without requiring signed messages")
+	}
 
-			newMesh := newGiveUpRig(t)
-			msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir, tc.version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var initial bus.TeamRecord
-			if err := bus.Decode(msg, &initial); err != nil || initial.Policy == nil {
-				t.Fatalf("init policy = %+v, decode error %v", initial.Policy, err)
-			}
-			check("mur init", *initial.Policy)
-			newMesh.d.opt.BinaryVersion = tc.version
-			newMesh.sync()
-			if _, pushed, err := newMesh.d.teamWork(t.Context(), nil); err != nil || !pushed {
-				t.Fatalf("seeding a new mesh: pushed = %v, error = %v", pushed, err)
-			}
-			check("daemon's new mesh", newMesh.d.st.TeamOwner.Policy)
-
-			upgrade := newGiveUpRig(t)
-			upgrade.d.opt.BinaryVersion = SignedVersion
-			upgrade.sync()
-			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
-				t.Fatalf("seeding a v0.5.7 mesh: pushed = %v, error = %v", pushed, err)
-			}
-			if upgrade.d.st.TeamOwner.Policy.RequireSigned != nil {
-				t.Fatal("v0.5.7 left a signing setting")
-			}
-			upgrade.d.opt.BinaryVersion = tc.version
-			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed != tc.on {
-				t.Fatalf("an updated owner's first team work: pushed = %v, error = %v; want pushed = %v", pushed, err, tc.on)
-			}
-			check("updated owner's", upgrade.d.st.TeamOwner.Policy)
-			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
-				t.Fatalf("an updated owner's next team work: pushed = %v, error = %v; want nothing written", pushed, err)
-			}
-		})
+	upgrade := newGiveUpRig(t)
+	upgrade.d.opt.MeshSigning = "older"
+	upgrade.sync()
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("seeding an older mesh: pushed = %v, error = %v", pushed, err)
+	}
+	if upgrade.d.st.TeamOwner.Policy.RequireSigned != nil {
+		t.Fatal("the older mesh should have no signing setting")
+	}
+	upgrade.d.opt.MeshSigning = ""
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("an updated owner's first team work: pushed = %v, error = %v; want it to turn signing on", pushed, err)
+	}
+	if !upgrade.d.st.TeamOwner.Policy.Signed() {
+		t.Fatal("the updated owner did not require signed messages")
+	}
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
+		t.Fatalf("an updated owner's next team work: pushed = %v, error = %v; want nothing written", pushed, err)
 	}
 }
 
@@ -208,6 +187,7 @@ func TestSigningPolicySurvivesAnOwnerOmittingIt(t *testing.T) {
 func TestManualSigningRequiresOnlineDevicesToSupportSigning(t *testing.T) {
 	t.Parallel()
 	r := newGiveUpRig(t)
+	r.d.opt.MeshSigning = "older"
 	r.sync()
 	if _, pushed, err := r.d.teamWork(t.Context(), nil); err != nil || !pushed {
 		t.Fatalf("seeding an unset policy: pushed = %v, error = %v", pushed, err)

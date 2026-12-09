@@ -154,11 +154,9 @@ type device struct {
 	// noKey starts the device without waiting for it to hold the team key (awaitTeamKey), for a test
 	// about a device that doesn't, or can't, hold it.
 	noKey bool
-	// signing is what a mesh this device makes has for "require signed messages": "" off, as the
-	// tests written before it expect, "on", or "older" (the daemon's MeshSigning); "release" uses
-	// binaryVersion with no MeshSigning override.
-	signing       string
-	binaryVersion string
+	// signing selects the current default ("on"), an unset policy ("older"), or explicit Off
+	// (empty) for tests whose fixtures send unsigned events.
+	signing string
 
 	c    *client.Client
 	stop func()
@@ -282,7 +280,7 @@ func (d *device) start() {
 			Consent: d.consent, ConsentPoll: d.consentPoll,
 			PageOpen: d.pageOpen, PageMessages: d.pageMsgs, PageAddr: d.pageAddr, SnapshotTimeout: snapshot, TitleEvery: titleEvery, ThreadState: d.threadState, ThreadOf: d.threadOf,
 			CodexLineage: d.codexLineage, Clones: d.clones, Joined: d.joined, Log: logger, ListCollaborators: d.listCollaborators,
-			MeshSigning: meshSigning(d.signing), BinaryVersion: d.binaryVersion})
+			MeshSigning: meshSigning(d.signing)})
 		if err != nil {
 			d.t.Errorf("daemon: %v", err)
 		}
@@ -1007,7 +1005,7 @@ func meshSigning(signing string) string {
 	switch signing {
 	case "":
 		return "off"
-	case "release":
+	case "on":
 		return ""
 	}
 	return signing
