@@ -40,7 +40,8 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 - Reply only when the sender needs something from you. No thanks, no "got it".
 - A message that comes while you work usually shows as a notice with a sender and a subject: read
   it with `inbox` if it matters. What you haven't read when you finish is usually given to you then.
-  If no message or notice has ever reached you, check `inbox` between tasks.
+  If no message has ever come to you as a turn or a notice, they may reach you only in `inbox`:
+  check it when you start a task and between tasks.
 
 ## Writing one
 
@@ -52,8 +53,8 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 - `files` when the thing itself says it better: a screenshot, a log, a diff, from this repo or the
   temp folder. `lookup` shows whether a session can receive them.
 - One complete message beats a back-and-forth.
-- Not for thanks, progress chatter, or secrets. Teammates (or, in Off mode, anyone who can read the
-  repo) can read statuses and usually messages, and both stay in the repo's history for good.
+- Not for thanks, progress chatter, or secrets: teammates, and in some setups anyone who can read
+  the repo, can read statuses and messages, and both stay in the repo's history for good.
 
 For waiting on replies, handoffs, settling an interface with another agent, broadcasts and quiet
 sessions, load the `murmur-pro` skill.

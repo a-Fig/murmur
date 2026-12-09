@@ -10,13 +10,14 @@ description: Only in a repo where you have Murmur's tools. Coordinating with oth
 ## Delivery
 
 - Messages travel through the repo's git remote: seconds, sometimes up to about half a minute.
-- A message usually arrives as a turn of the recipient's conversation, and wakes an idle T3
-  thread. A session at work usually gets a notice after its next tool call instead, and what it hasn't read
-  when its turn ends is given to it then.
+- A message usually arrives as a turn of the recipient's conversation, even when it is idle; in T3
+  Code, even a thread T3 has stopped. A session at work usually gets a notice after its next tool
+  call instead, and what it hasn't read when its turn ends is given to it then.
 - Some sessions can't be woken: some agents outside T3 Code, a session idle past its wake setting
   (5 minutes by default), or one whose user turned waking off. Their messages wait in `inbox`.
-  `send` and `lookup` say when the wake setting keeps a session from being woken; `send` also says
-  when its hook isn't running, and `who` marks such a session (it gets no notice).
+  `send` and `lookup` say when the wake setting stops a session being woken (`send` doesn't say for
+  the agents that never are). `send` and `who` also flag a session whose hook isn't running: it gets
+  no notice while it works.
 - A session tagged `do-not-disturb` gets no turn and no notice until the tag comes off or it reads
   its inbox, except for its own user's messages from that device's page. Use it, and take it off
   after, for work that mustn't be interrupted.
@@ -56,9 +57,10 @@ judgment.
 
 ## Messaging many
 
-A device's group (`group:device-…`, shown on its sessions in `who`) reaches every session on that device; `*` reaches everyone.
-Each recipient pays a turn. Use `*` only for what changes everyone's work: main is broken, a shared migration landed, a
-history rewrite. Routine progress belongs in `status`.
+A device's group (`group:device-…`, shown on its sessions in `who`) reaches every session on that
+device; `*` reaches everyone. Each recipient pays a turn. Use `*` only for what changes everyone's
+work: main is broken, a shared migration landed, a history rewrite. Routine progress belongs in
+`status`.
 
 A group reaches only the sessions that chose to be in it, or were added. A group is a tag that
 starts with `group:`, and the tag is its address: `send` to `group:ui`. To start one, call `tags`
