@@ -301,7 +301,11 @@ func (d *Daemon) refreshThreads(ctx context.Context) {
 		if (old.Parent != "") != (st.Parent != "") {
 			settled = true
 			if st.Parent != "" {
-				d.log.Printf("session %s is in a thread another thread started, so it is off the mesh", who[k])
+				if d.subagentsAllowed() {
+					d.log.Printf("session %s is in a thread another thread started", who[k])
+				} else {
+					d.log.Printf("session %s is in a thread another thread started, so it is off the mesh", who[k])
+				}
 			}
 		}
 		d.threads[k] = st
@@ -443,7 +447,11 @@ func (d *Daemon) noteHelloThreadLocked(t helloThread, id string) {
 		d.log.Printf("the T3 thread of session %s is settled, so it is offline", who)
 	}
 	if t.st.Parent != "" {
-		d.log.Printf("session %s is in a thread another thread started, so it is off the mesh", who)
+		if d.subagentsAllowed() {
+			d.log.Printf("session %s is in a thread another thread started", who)
+		} else {
+			d.log.Printf("session %s is in a thread another thread started, so it is off the mesh", who)
+		}
 	}
 	if t.st.Settled || t.st.Parent != "" || t.st.Model != "" {
 		d.kickPresence() // a session back from its grace may be listed, and the model: tag is derived
@@ -472,15 +480,92 @@ func (d *Daemon) threadStateLocked(id string) (t3db.State, bool) {
 	return st, ok
 }
 
-// offMeshLocked says session id is in a T3 thread that is settled, archived or deleted, or is one
-// another session started, by T3's word or another's (#452, codexkids.go): it is offline, and
-// takes no messages. Caller holds mu.
+// subagentPolicyKnownLocked says this clone has verified the repo's subagent policy (either via a
+// completed remote sync or a verified cached TeamTip with no pending replay, #1499). Caller holds mu.
+func (d *Daemon) subagentPolicyKnownLocked() bool {
+	return d.checkOwnerHistoryLocked() == nil && (d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != ""))
+}
+
+// repoAllowsSubagents says the repo's verified policy allows subagents on Murmur (on by default, #1499).
+func (d *Daemon) repoAllowsSubagents() bool { return !d.repoSubagentsOff.Load() }
+
+// subagentsAllowed says subagents on this device may join Murmur: this device's setting must be on,
+// the repo policy must have been verified, and the repo policy must allow subagents (#1499).
+func (d *Daemon) subagentsAllowed() bool {
+	return d.deviceSubagents.Load() && d.subagentPolicyKnown.Load() && d.repoAllowsSubagents()
+}
+
+// refreshRepoSubagentsLocked applies the verified repo policy for subagents without changing this
+// device's own setting. Until team history is verified (for example on a fresh clone before first
+// sync or during an upgrade replay), subagentPolicyKnown stays false so subagents stay off without
+// misreporting the repo policy as turned off. If a policy was already verified and a live sync is
+// mid-page (TeamReplayThrough set), the last verified view stands until the page completes so a
+// grant-only or unrelated update never flaps subagents off (#1499). Caller holds mu.
+func (d *Daemon) refreshRepoSubagentsLocked() {
+	if d.checkOwnerHistoryLocked() != nil && d.subagentPolicyKnown.Load() {
+		return
+	}
+	was := d.subagentsAllowed()
+	known := d.subagentPolicyKnownLocked()
+	d.subagentPolicyKnown.Store(known)
+	off := known && d.st.TeamOwner != nil && d.st.TeamOwner.Policy.SubagentsDisabled()
+	d.repoSubagentsOff.Store(off)
+	d.applySubagentsLocked(was)
+}
+
+// applySubagentsLocked acts on a change in whether subagents may use Murmur on this device.
+// Caller holds mu.
+func (d *Daemon) applySubagentsLocked(was bool) {
+	now := d.subagentsAllowed()
+	if now == was {
+		return
+	}
+	if now {
+		for _, s := range d.sortedSessionsLocked() {
+			if _, child := d.parentOfLocked(s.id); !child || d.offMeshLocked(s.id) {
+				continue
+			}
+			if s.name == "" {
+				d.setNameLocked(s, d.nameForKeyLocked(s, s.key))
+			}
+			if s.unlogged {
+				s.unlogged = false
+				d.appendSoonLocked(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.SessionStarted,
+					From: bus.Addr(d.device, s.id), At: time.Now().UTC(), Agent: s.agent, Branch: s.branch})
+			}
+		}
+		d.kickNames()
+	} else if !d.deviceSubagents.Load() || (d.subagentPolicyKnown.Load() && d.repoSubagentsOff.Load()) {
+		// Only a verified switch-off (device off or verified repo off) clears child inboxes and
+		// advances subagentsEpoch. An unverified/pending state must never drop messages or sends (#1499).
+		d.subagentsEpoch.Add(1)
+		for _, id := range sortedKeys(d.st.Inbox) {
+			d.clearChildInboxLocked(id)
+		}
+	}
+	d.kickPresence()
+	d.kickPush()
+}
+
+// childOffMeshLocked says session id is a subagent/delegate that is kept off the mesh because
+// either the repo policy or this device's setting is off (#1499). Caller holds mu.
+func (d *Daemon) childOffMeshLocked(id string) bool {
+	if d.subagentsAllowed() {
+		return false
+	}
+	_, child := d.parentOfLocked(id)
+	return child
+}
+
+// offMeshLocked says session id is in a T3 thread that is settled, archived or deleted, or is a
+// subagent/delegate kept off the mesh (#188, #452, #1499): it is offline, and takes no messages.
+// Caller holds mu.
 func (d *Daemon) offMeshLocked(id string) bool {
-	if _, kid := d.kids[id]; kid {
+	if d.childOffMeshLocked(id) {
 		return true
 	}
 	st, ok := d.threadStateLocked(id)
-	return ok && (st.Settled || st.Parent != "")
+	return ok && st.Settled
 }
 
 // parentOfLocked says session id is in a thread another thread started, and which session here is
@@ -530,7 +615,7 @@ func (d *Daemon) parentNameLocked(parent string) string {
 // turn stays until that handoff ends; it is refused at the handoff (sendTurn), and cleared here or
 // at the next read. Caller holds mu.
 func (d *Daemon) clearChildInboxLocked(id string) bool {
-	if _, child := d.parentOfLocked(id); !child {
+	if !d.childOffMeshLocked(id) {
 		return false
 	}
 	box := d.st.Inbox[id]
@@ -553,17 +638,32 @@ func (d *Daemon) clearChildInboxLocked(id string) bool {
 }
 
 // moveChildCommitsLocked moves the commits credited to delegates whose parent is on the mesh here
-// to the parent: those a delegate made before its thread was read. It says whether any moved.
-// Caller holds mu.
+// to the parent: those a delegate made while subagents were off (for example before its thread was
+// read). Commits made while subagents were allowed (r.Own) stay on the subagent (#1499). It says
+// whether any moved. Caller holds mu.
 func (d *Daemon) moveChildCommitsLocked() bool {
+	if d.subagentsAllowed() {
+		return false
+	}
 	moved := false
 	for _, id := range sortedKeys(d.st.Commits) {
 		parent, child := d.parentOfLocked(id)
 		if !child || parent == "" {
 			continue
 		}
-		recs := d.st.Commits[parent]
+		var kept, move []commitRec
 		for _, r := range d.st.Commits[id] {
+			if r.Own {
+				kept = append(kept, r)
+			} else {
+				move = append(move, r)
+			}
+		}
+		if len(move) == 0 {
+			continue
+		}
+		recs := d.st.Commits[parent]
+		for _, r := range move {
 			if !slices.ContainsFunc(recs, func(o commitRec) bool { return o.SHA == r.SHA }) {
 				recs = append(recs, r)
 			}
@@ -573,7 +673,11 @@ func (d *Daemon) moveChildCommitsLocked() bool {
 			recs = slices.Clone(recs[len(recs)-maxCommits:])
 		}
 		d.st.Commits[parent] = recs
-		delete(d.st.Commits, id)
+		if len(kept) == 0 {
+			delete(d.st.Commits, id)
+		} else {
+			d.st.Commits[id] = kept
+		}
 		d.saveLocked()
 		moved = true
 	}
@@ -584,7 +688,7 @@ func (d *Daemon) moveChildCommitsLocked() bool {
 // whose message is refused. Caller holds mu.
 func (d *Daemon) offlineWhyLocked(dev, sess, shown string) string {
 	if dev == d.device {
-		if parent, child := d.parentOfLocked(sess); child {
+		if parent, child := d.parentOfLocked(sess); child && !d.subagentsAllowed() {
 			return fmt.Sprintf("%s is a delegate that another thread started, and a delegate is reached through the "+
 				"thread that started it. Message %s instead.", shown, d.parentNameLocked(parent))
 		}
@@ -595,18 +699,50 @@ func (d *Daemon) offlineWhyLocked(dev, sess, shown string) string {
 		"another thread started, which is reached through that thread.", shown)
 }
 
-// childRefusal is why session id may not send or set a status, "" if it may: a delegate goes
-// through the thread that started it (#188).
+// childRefusal is why session id may not send or set a status, "" if it may: a subagent/delegate
+// stays off Murmur unless both the repo policy and this device allow subagents (#188, #1499).
 func (d *Daemon) childRefusal(id string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.childRefusalLocked(id)
+}
+
+func (d *Daemon) childRefusalLocked(id string) string {
+	if d.subagentsAllowed() {
+		return ""
+	}
 	parent, child := d.parentOfLocked(id)
 	if !child {
 		return ""
 	}
-	return fmt.Sprintf("you are a delegate that another thread started, and only that thread is on %s: "+
-		"tell it what you would send or what you are doing, and it decides what goes out. It is %s.",
-		brand.Product, d.parentNameLocked(parent))
+	who := d.parentNameLocked(parent)
+	if !d.deviceSubagents.Load() {
+		return fmt.Sprintf("you are a delegate, and subagents are off on %s for this device: "+
+			"report back to %s instead, and let it decide what goes out. Do not keep trying.",
+			brand.Product, who)
+	}
+	if !d.subagentPolicyKnown.Load() {
+		return fmt.Sprintf("%s is still syncing this repo's policy to check whether subagents are allowed. Try again in a moment, or report back to %s.",
+			brand.Product, who)
+	}
+	return fmt.Sprintf("you are a delegate, and the mesh owner turned off subagents on %s for this repo: "+
+		"report back to %s instead, and let it decide what goes out. Do not keep trying.",
+		brand.Product, who)
+}
+
+// subagentHookRefusal is what Claude Code's PreToolUse hook shows a subagent whose Murmur tool
+// call was denied because subagents are off (#1499).
+func (d *Daemon) subagentHookRefusal() string {
+	if !d.deviceSubagents.Load() {
+		return fmt.Sprintf("Subagents are off on %s for this device. Report back to your parent session instead; do not keep trying to use %s.",
+			brand.Product, brand.Product)
+	}
+	if !d.subagentPolicyKnown.Load() {
+		return fmt.Sprintf("%s is still syncing this repo's policy to check whether subagents are allowed. Try again in a moment, or report back to your parent session.",
+			brand.Product)
+	}
+	return fmt.Sprintf("The mesh owner turned off subagents on %s for this repo. Report back to your parent session instead; do not keep trying to use %s.",
+		brand.Product, brand.Product)
 }
 
 // offlineLocked says the session at dev/sess is off the mesh: here by T3's database (settled, or a

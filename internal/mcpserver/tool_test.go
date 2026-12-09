@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
@@ -22,6 +24,7 @@ func toolRepo(t *testing.T, f *fakeDaemon) {
 	}
 	t.Chdir(p.Top)
 	t.Setenv(hermesSessionEnv, "local-0123abcd")
+	t.Setenv(hermesPluginVersionEnv, "2")
 }
 
 // --list lists the seven tools as the MCP server does, each with its schema.
@@ -115,6 +118,10 @@ func TestAToolCallThatCantRunStops(t *testing.T) {
 	}{
 		{"no session", "hermes", "{}", hermesSessionEnv + " isn't set", func(t *testing.T) { t.Setenv(hermesSessionEnv, "") }},
 		{"bad session", "hermes", "{}", "isn't a Hermes session ID", func(t *testing.T) { t.Setenv(hermesSessionEnv, "a b") }},
+		{"old plugin not updated", "hermes", "{}", "did not update the installed copy", func(t *testing.T) {
+			t.Setenv("HERMES_HOME", t.TempDir())
+			t.Setenv(hermesPluginVersionEnv, "")
+		}},
 		{"other agent", "pi", "{}", "not \"pi\"", nil},
 		{"not an object", "hermes", "[1]", "JSON object", nil},
 		{"not joined", "hermes", "{}", errPassive.Error(), func(t *testing.T) { t.Chdir(repo(t, false, nil).Top) }},
@@ -131,6 +138,27 @@ func TestAToolCallThatCantRunStops(t *testing.T) {
 	}
 	if n := f.helloCount(); n != 0 {
 		t.Errorf("%d hellos", n)
+	}
+	// When an installed plugin for this binary is outdated, RefreshHermesStatus updates it on disk
+	// and reports ready so Tool tells the user to restart Hermes rather than looping (#1499).
+	hermesHome := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginDir := filepath.Join(hermesHome, "plugins", brand.MCPServer)
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exeJSON, _ := json.Marshal(exe)
+	oldInit := "# Written by `" + brand.Command + " join` (" + brand.Product + ")\nMUR = " + string(exeJSON) + "\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "__init__.py"), []byte(oldInit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HERMES_HOME", hermesHome)
+	t.Setenv(hermesPluginVersionEnv, "")
+	if err := Tool(context.Background(), "hermes", "who", strings.NewReader("{}"), &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "plugin on disk is updated") {
+		t.Errorf("updated-on-disk old plugin: %v", err)
 	}
 }
 

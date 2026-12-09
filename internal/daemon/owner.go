@@ -166,7 +166,15 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 		if changed || o.Policy.AutoRotate != r.Policy.AutoRotate {
 			d.autoRotateChangedLocked()
 		}
+		prevSubagents := o.Policy.SubagentsOff
 		o.Policy = *r.Policy
+		if o.Policy.SubagentsOff == nil && prevSubagents != nil {
+			// An older owner (such as v0.5.7) does not know subagentsOff and omits it when signing
+			// another setting (like allowFiles). Preserve the last explicit subagent setting; a
+			// newer owner turning subagents back on writes an explicit subagentsOff=false (#1499).
+			v := *prevSubagents
+			o.Policy.SubagentsOff = &v
+		}
 		if changed {
 			d.repoModeStamp.Add(1)
 			d.signalTeamLocked()
@@ -225,7 +233,10 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 	}
 	for _, dev := range sortedKeys(d.peers) {
 		p := d.peers[dev]
-		if (dev == to || !d.staleLocked(p)) && !teamAdminKnown(p) {
+		// The new owner must understand every current policy field (teamAdminLevel), while other
+		// active peers only need to understand the signed transfer record (signedLevel / v0.5.7) so
+		// an unrelated v0.5.7 peer online doesn't block a transfer between updated clones (#1499).
+		if dev == to && !teamAdminKnown(p) || dev != to && !d.staleLocked(p) && p.pres.TeamAdmin < signedLevel {
 			return bus.TeamRecord{}, fmt.Errorf("update Murmur on %s before transferring ownership", d.deviceCalledLocked(dev))
 		}
 	}

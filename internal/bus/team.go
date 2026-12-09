@@ -55,10 +55,10 @@ type TeamRecord struct {
 	NextOwnerKey string      `json:"nextOwnerKey,omitempty"`
 }
 
-// RepoPolicy is the owner's repo-wide settings. Team encryption and file transfers are the
-// original defaults. Readers support additional values as they implement those behaviors.
-// AutoRotate is off unless the owner turns it on (#1285), so a policy written before it existed
-// reads as off.
+// RepoPolicy is the owner's repo-wide settings. Team encryption, file transfers and allowing
+// subagents are the defaults. Readers support additional values as they implement those behaviors.
+// SubagentsOff is nil (subagents allowed) unless the owner explicitly sets it (#1499). Using *bool
+// lets readers distinguish an older owner omitting the field (nil) from an explicit false (on).
 //
 // RequireSigned is "require signed messages" (#1430). A nil value leaves it off, and leaves a later
 // release free to turn it on (#1473), which an explicit false doesn't. While it is on, a reader takes an event from
@@ -70,14 +70,22 @@ type RepoPolicy struct {
 	AutoRotate     bool              `json:"autoRotate,omitempty"`
 	RequireSigned  *bool             `json:"requireSigned,omitempty"`
 	SignedTips     map[string]string `json:"signedTips,omitempty"`
+	SubagentsOff   *bool             `json:"subagentsOff,omitempty"`
 }
 
 // Signed says the policy requires signed messages.
 func (p RepoPolicy) Signed() bool { return p.RequireSigned != nil && *p.RequireSigned }
 
+// SubagentsDisabled says the policy explicitly turned off subagents (#1499).
+func (p RepoPolicy) SubagentsDisabled() bool { return p.SubagentsOff != nil && *p.SubagentsOff }
+
+// AllowsSubagents says the repo policy allows subagents to use Murmur (on by default, #1499).
+func (p RepoPolicy) AllowsSubagents() bool { return !p.SubagentsDisabled() }
+
 // Same says p and q are the same settings.
 func (p RepoPolicy) Same(q RepoPolicy) bool {
 	return p.EncryptionMode == q.EncryptionMode && p.AllowFiles == q.AllowFiles && p.AutoRotate == q.AutoRotate &&
+		(p.SubagentsOff == nil) == (q.SubagentsOff == nil) && p.SubagentsDisabled() == q.SubagentsDisabled() &&
 		(p.RequireSigned == nil) == (q.RequireSigned == nil) && p.Signed() == q.Signed() && maps.Equal(p.SignedTips, q.SignedTips)
 }
 

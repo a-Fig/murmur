@@ -733,6 +733,9 @@ func (c *Client) exchange(ctx context.Context, info proto.Info, req proto.Reques
 	if req.Op == proto.OpRepoMode && req.RequireSigned != nil && protocol < proto.SignedPolicyProtocol {
 		return proto.Response{Error: "This daemon can't change the signed message policy. Update Murmur and restart the daemon."}, false, nil
 	}
+	if (req.Op == proto.OpSubagents || req.Op == proto.OpRepoMode && (req.AllowSubagents != nil || req.ShowSubagents)) && protocol < proto.SubagentPolicyProtocol {
+		return proto.Response{Error: "This daemon doesn't support subagent settings yet. Update Murmur and restart the daemon."}, false, nil
+	}
 	req.Token = info.Token
 	if err := writeLine(conn, req); err != nil {
 		if ctx.Err() != nil {

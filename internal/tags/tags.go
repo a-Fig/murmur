@@ -33,6 +33,10 @@ const (
 	// the address, never kept or read off the bus, so no session can take it and nobody can take it
 	// off. Clean refuses it, CleanRead and Effective drop it, and Person gives it.
 	Human = "human"
+	// Subagent marks a session another session started (a T3 delegate, Codex subagent, OpenCode
+	// child, Pi subagent or Hermes subagent) when subagents are allowed on the mesh (#1499).
+	// Derived by its device's daemon, so the subagent itself can't take it off.
+	Subagent = "subagent"
 	// ModelPrefix starts the tag naming the session's model. A session has at most one.
 	ModelPrefix = "model:"
 	// GroupPrefix starts a group's tag (#184), such as group:ui. The sessions that have the tag are
@@ -229,7 +233,9 @@ func (st *State) dropReserved() {
 }
 
 // reserved says t is a tag only Murmur gives, which a session or a person can't hold.
-func reserved(t string) bool { return t == Human || strings.HasPrefix(t, DevicePrefix) }
+func reserved(t string) bool {
+	return t == Human || t == Subagent || strings.HasPrefix(t, DevicePrefix)
+}
 
 // dropReservedKeys is m without reserved tags, copied if it changes.
 func dropReservedKeys[V any](m map[string]V) map[string]V {
@@ -346,6 +352,9 @@ func Clean(in []string) (names []string, err error) {
 		}
 		if t == Human {
 			return nil, fmt.Errorf("%s is %s's to give: it marks a person's account, and nobody sets or removes it", Human, brand.Product)
+		}
+		if t == Subagent {
+			return nil, fmt.Errorf("%s is %s's to give: it marks a subagent session, and nobody sets or removes it", Subagent, brand.Product)
 		}
 		if !slices.Contains(names, t) {
 			names = append(names, t)

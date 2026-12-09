@@ -57,6 +57,9 @@ type commitRec struct {
 	Branch  string    `json:"branch,omitempty"`
 	Subject string    `json:"subject,omitempty"`
 	At      time.Time `json:"at"`
+	// Own marks a commit credited while subagents were allowed on this device, so a later disable
+	// does not reassign past subagent commits to the parent (#1499).
+	Own bool `json:"own,omitempty"`
 }
 
 // snapshot is attrib.Head, which a test can slow down.
@@ -216,6 +219,7 @@ func (d *Daemon) toolEnd(ctx context.Context, req proto.Request) proto.Response 
 	d.ending++
 	unsnapped := make(chan struct{})
 	d.unsnapped = append(d.unsnapped, unsnapped)
+	allowSubagents := d.subagentsAllowed()
 	d.mu.Unlock()
 	var once sync.Once
 	snapped := func() {
@@ -254,7 +258,7 @@ func (d *Daemon) toolEnd(ctx context.Context, req proto.Request) proto.Response 
 				d.judgePanicked(p)
 			}
 		}()
-		d.judgeEnd(ctx, b, moved, ended, sessions, snapped)
+		d.judgeEnd(ctx, b, moved, ended, sessions, allowSubagents, snapped)
 	}()
 	return proto.Response{OK: true}
 }
@@ -279,7 +283,7 @@ func (d *Daemon) settleEnds() {
 // clone, moved, is judged there too, against the same start: the start's tips are the whole
 // clone's, every worktree's detached HEAD among them, so they keep that worktree's history out as
 // well as this one's (#60).
-func (d *Daemon) judgeEnd(ctx context.Context, b *bracket, moved string, ended time.Time, sessions []*session, snapped func()) {
+func (d *Daemon) judgeEnd(ctx context.Context, b *bracket, moved string, ended time.Time, sessions []*session, allowSubagents bool, snapped func()) {
 	ctx, cancel := context.WithTimeout(ctx, d.snapshotLimit())
 	defer cancel()
 	worktrees := []string{b.cwd}
@@ -308,7 +312,7 @@ func (d *Daemon) judgeEnd(ctx context.Context, b *bracket, moved string, ended t
 	published := func() bool {
 		d.mu.Lock()
 		defer d.mu.Unlock() // deferred, so a panic doesn't leave mu held
-		published := d.creditLocked(sessions, commits, ended)
+		published := d.creditWithLocked(sessions, commits, ended, allowSubagents)
 		d.saveLocked()
 		return published
 	}()
@@ -375,7 +379,11 @@ func (d *Daemon) snapshotFailed(what string, err error) {
 // one that ended first can be judged last. It says whether any session's list of branches changed,
 // which presence then shows. Caller holds mu.
 func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at time.Time) (branchesChanged bool) {
-	for _, id := range d.creditedLocked(sessions) {
+	return d.creditWithLocked(sessions, commits, at, d.subagentsAllowed())
+}
+
+func (d *Daemon) creditWithLocked(sessions []*session, commits []attrib.Commit, at time.Time, allowSubagents bool) (branchesChanged bool) {
+	for _, id := range d.creditedWithLocked(sessions, allowSubagents) {
 		before := d.committedLocked(id)
 		recs := d.st.Commits[id]
 		var fresh []attrib.Commit // those not credited to it before, which the page's Recent view shows
@@ -386,7 +394,7 @@ func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at t
 				for i > 0 && recs[i-1].At.After(at) {
 					i--
 				}
-				recs = slices.Insert(recs, i, commitRec{SHA: c.SHA, Branch: c.Branch, Subject: bus.OneLine(c.Subject, 120), At: at})
+				recs = slices.Insert(recs, i, commitRec{SHA: c.SHA, Branch: c.Branch, Subject: bus.OneLine(c.Subject, 120), At: at, Own: allowSubagents})
 			}
 		}
 		if len(recs) > maxCommits {
@@ -405,11 +413,17 @@ func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at t
 // delegate (#188), the session of the thread that started it, if that thread is on the mesh here;
 // a delegate whose parent isn't keeps its own, which nobody sees. Caller holds mu.
 func (d *Daemon) creditedLocked(sessions []*session) []string {
+	return d.creditedWithLocked(sessions, d.subagentsAllowed())
+}
+
+func (d *Daemon) creditedWithLocked(sessions []*session, allowSubagents bool) []string {
 	var ids []string
 	for _, s := range sessions {
 		id := s.id
-		if parent, child := d.parentOfLocked(s.id); child && parent != "" {
-			id = parent
+		if !allowSubagents {
+			if parent, child := d.parentOfLocked(s.id); child && parent != "" {
+				id = parent
+			}
 		}
 		if !slices.Contains(ids, id) {
 			ids = append(ids, id)

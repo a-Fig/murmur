@@ -11,7 +11,7 @@ import { composers } from "./composer.js";
 import { refocus } from "./picker.js";
 
 export {
-  fetched, attached, pictureType, fileSize, trimFetched, filesOnly, followFileSwitches, FILE_SWITCHES,
+  fetched, attached, pictureType, fileSize, trimFetched, filesOnly, followFileSwitches, DEVICE_SWITCHES,
   messageFiles, fileList, closeViewer, viewerDialog, sendsFiles, askToSend, turnOnSending, attach, detach,
   pickFiles, REPO_FILES_OFF,
 };
@@ -132,10 +132,10 @@ function followFileSwitches(state, repoFilesWereOff) {
   if (settingsSaving || stateAskedAt < settingsAt) {
     // A save of this page's is on its way, or this state was asked for before one was answered:
     // the page's are newer.
-    for (const k of FILE_SWITCHES) state[k] = !!set[k];
+    for (const k of DEVICE_SWITCHES) state[k] = !!set[k];
     return;
   }
-  for (const k of FILE_SWITCHES) if (!!set[k] !== !!state[k]) ui.settings = { ...ui.settings, [k]: !!state[k] };
+  for (const k of DEVICE_SWITCHES) if (!!set[k] !== !!state[k]) ui.settings = { ...ui.settings, [k]: !!state[k] };
   const was = receiving;
   receiving = !!state.receiveFiles;
   // Messages the page has came without their files while it was off: ask again for theirs.
@@ -155,9 +155,9 @@ function dropFetchedFiles(remoteOnly) {
 
 let receiving = null; // the person's Receive files, as the page last followed it
 
-// The four file switches (#765): the agents' Send files and Receive files, and the person's own on
-// this page (Tyler, 2026-11-16).
-const FILE_SWITCHES = ["sendFiles", "receiveFiles", "agentsSendOff", "agentsReceiveOff"];
+// The device switches mirrored on /api/state (#765, #1499): the four file switches and the
+// subagents switch.
+const DEVICE_SWITCHES = ["sendFiles", "receiveFiles", "agentsSendOff", "agentsReceiveOff", "allowSubagents"];
 
 // refetchFiles gives the messages the page has the files the daemon now shows for them.
 async function refetchFiles(era) {

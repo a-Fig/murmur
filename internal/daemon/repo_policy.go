@@ -9,12 +9,14 @@ import (
 )
 
 // teamAdminLevel is what this daemon's presence says in TeamAdmin: it understands every signed team
-// action, ownership transfers, encryption modes, the files policy, the policy's AutoRotate (#1285)
-// and its RequireSigned (#1430). Released daemons publish 0 (v0.5.5 and older) or 4 (v0.5.6); levels
-// 1 to 3 were in nightlies only, so one level is all a check needs (#1408). An owner from before a
-// setting drops it when it re-signs the policy, so ownership goes only to a device at this level. A
-// device below it is on a version from before signed messages (signed.go).
-const teamAdminLevel = 5
+// action, ownership transfers, encryption modes, the files policy, the policy's AutoRotate (#1285),
+// RequireSigned (#1430) and SubagentsOff (#1499). Released daemons publish 0 (v0.5.5 and older),
+// 4 (v0.5.6) or 5 (v0.5.7); levels 1 to 3 were in nightlies only. An owner from before a setting
+// drops it when it re-signs the policy, so ownership goes only to a device at this level.
+const teamAdminLevel = 6
+
+// signedLevel is the TeamAdmin of the first release that signs every event (v0.5.7, #1430).
+const signedLevel = 5
 
 // teamAdminKnown says the device of p understands every signed team action (teamAdminLevel).
 func teamAdminKnown(p *peer) bool {
@@ -22,18 +24,19 @@ func teamAdminKnown(p *peer) bool {
 }
 
 // teamPolicyVersion is the RepoPolicy fields this daemon caches (state.TeamPolicyV): 1 is AutoRotate,
-// 2 RequireSigned and SignedTips.
-const teamPolicyVersion = 2
+// 2 RequireSigned and SignedTips, 3 SubagentsOff.
+const teamPolicyVersion = 3
 
 var errRepoModeChanged = errors.New("the repo's encryption mode changed. Send the message again.")
 
 // A policy change names only the setting the owner asked to change. The daemon merges it with
 // the policy read at the current team tip, so a retry preserves other settings changed meanwhile.
 type repoPolicyChange struct {
-	mode       *string
-	allowFiles *bool
-	autoRotate *bool
-	signed     *bool
+	mode           *string
+	allowFiles     *bool
+	autoRotate     *bool
+	signed         *bool
+	allowSubagents *bool
 }
 
 func (d *Daemon) setRepoMode(ctx context.Context, mode string) error {
@@ -49,6 +52,10 @@ func (d *Daemon) setRepoFilesAllowed(ctx context.Context, allow bool) error {
 
 func (d *Daemon) setRepoAutoRotate(ctx context.Context, on bool) error {
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{autoRotate: &on}})
+}
+
+func (d *Daemon) setRepoSubagentsAllowed(ctx context.Context, allow bool) error {
+	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{allowSubagents: &allow}})
 }
 
 // errSignedLater is what turning "require signed messages" on gets in a release (#1471).
@@ -102,6 +109,10 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 	}
 	if change.autoRotate != nil {
 		policy.AutoRotate = *change.autoRotate
+	}
+	if change.allowSubagents != nil {
+		off := !*change.allowSubagents
+		policy.SubagentsOff = &off
 	}
 	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
 		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()

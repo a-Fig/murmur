@@ -56,3 +56,35 @@ func TestTheCommandsActAsTheThread(t *testing.T) {
 	t.Logf("mur mute:\n%s\nmur mute nobody-here:\n%s\nmur mute --unmute nobody-here:\n%s", none, noName, notMuted)
 	t.Logf("mur status:\n%s\nmur who:\n%s\nmur inbox:\n%s\nmur send nobody-here:\n%s", status, who, inbox, out)
 }
+
+// Per-device (`mur subagents`) and per-repo (`mur owner subagents`) subagent controls (#1499).
+func TestSubagentsCommands(t *testing.T) {
+	b := newBox(t)
+	b.mustRun(b.clone, "init")
+	b.mustRun(b.clone, "join")
+
+	if got := b.mustRun(b.clone, "subagents"); !strings.Contains(got, "This device: off") || !strings.Contains(got, "This repo: on") {
+		t.Errorf("default mur subagents:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "subagents", "on"); !strings.Contains(got, "This device: on") || !strings.Contains(got, "Subagents can use Murmur here: on") {
+		t.Errorf("mur subagents on:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "subagents"); !strings.Contains(got, "This device: on") {
+		t.Errorf("mur subagents after on:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "owner", "subagents"); !strings.Contains(got, "on") {
+		t.Errorf("default mur owner subagents:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "owner", "subagents", "off"); !strings.Contains(got, "off") {
+		t.Errorf("mur owner subagents off:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "subagents"); !strings.Contains(got, "This device: on") || !strings.Contains(got, "This repo: off") || !strings.Contains(got, "Subagents can use Murmur here: off") {
+		t.Errorf("mur subagents while repo off:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "owner", "subagents", "on"); !strings.Contains(got, "on") {
+		t.Errorf("mur owner subagents on:\n%s", got)
+	}
+	if got := b.mustRun(b.clone, "subagents", "off"); !strings.Contains(got, "This device: off") || !strings.Contains(got, "Subagents can use Murmur here: off") {
+		t.Errorf("mur subagents off:\n%s", got)
+	}
+}

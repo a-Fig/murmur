@@ -13,6 +13,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
+	"github.com/a-Fig/murmur/internal/proto"
 )
 
 func TestMeshOwnerOrdersTeamAdministration(t *testing.T) {
@@ -147,6 +148,17 @@ func TestTransferWaitsForActiveDevicesToUnderstandIt(t *testing.T) {
 	d.peers[old] = &peer{pres: bus.Presence{Device: old}}
 	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil {
 		t.Fatal("transferred ownership with an older device online")
+	}
+	d.peers[old].pres.TeamAdmin = signedLevel
+	// A bystander peer at v0.5.7 (signedLevel) understands TeamTransfer and does not block a
+	// transfer between two updated clones, while the recipient itself must be at teamAdminLevel (#1499).
+	d.peers[to].pres.TeamAdmin = signedLevel
+	if _, err := d.ownerTransferLocked(to, time.Now()); err == nil || !strings.Contains(err.Error(), "update Murmur on") {
+		t.Fatalf("transferred ownership to a recipient below teamAdminLevel: %v", err)
+	}
+	d.peers[to].pres.TeamAdmin = teamAdminLevel
+	if _, err := d.ownerTransferLocked(to, time.Now()); err != nil {
+		t.Fatalf("transfer blocked by an active v0.5.7 bystander peer: %v", err)
 	}
 	d.peers[old].pres.TeamAdmin = teamAdminLevel
 	// The recipient also has to follow the automatic rotation setting: as owner, an older version
@@ -289,5 +301,117 @@ func TestTeamReadPausesWritesThroughAnInterruptedModeChange(t *testing.T) {
 	boxed, err := restarted.encryptEventLocked(e)
 	if err != nil || boxed.Box == nil {
 		t.Fatalf("expected writing to resume with Private encryption: %v", err)
+	}
+}
+
+// Upgrading from a cached state before #1499 — or rolling back to v0.5.7 (which preserves
+// teamPolicyCacheV >= 2 while dropping unknown fields) and re-upgrading — replays team history and
+// restores SubagentsOff. An older v0.5.7 owner writing another policy setting (SubagentsOff == nil)
+// also preserves the last explicit SubagentsOff until a newer owner explicitly sets subagentsOff=false.
+// And on a fresh clone before first sync, the daemon's own subagentsAllowed gate fails closed (#1499).
+func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
+	d, _ := keyRig(t)
+	// Fresh clone with deviceSubagents on before any sync: subagentPolicyKnown is false, so
+	// subagentsAllowed fails closed without falsely marking repoSubagentsOff.
+	d.deviceSubagents.Store(true)
+	d.refreshRepoSubagentsLocked()
+	if d.subagentsAllowed() || d.subagentPolicyKnown.Load() || !d.repoAllowsSubagents() {
+		t.Fatalf("fresh clone before sync: allowed=%v known=%v repoAllows=%v",
+			d.subagentsAllowed(), d.subagentPolicyKnown.Load(), d.repoAllowsSubagents())
+	}
+
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", dir)
+	d.repo = &bus.Repo{
+		Git: gitx.Git{Dir: filepath.Join(dir, ".git")}, Page: 10,
+		Name: "Fixture Owner", Email: "owner@example.invalid",
+	}
+	d.maxRecord = bus.MaxRecord
+	sign := bus.NewSignKey()
+	add := func(parent string, r bus.TeamRecord) string {
+		t.Helper()
+		msg, err := bus.EncodeSealed(r, r.Subject(), sign, "owner-0001", brand.TeamRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sha, err := d.repo.NewCommit(t.Context(), parent, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sha
+	}
+	now := time.Now().UTC()
+	epoch, err := bus.NewEpoch(bus.NewBoxKey(), map[string]string{"owner-0001": bus.BoxPublic(bus.NewBoxKey())}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch.AdminSeq = 1
+	epoch.Policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
+	root := add("", epoch)
+	off := true
+	disabledTip := add(root, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 2,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, SubagentsOff: &off}})
+	// Simulate an older v0.5.7 owner changing AllowFiles without knowing SubagentsOff (nil).
+	tip := add(disabledTip, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 3,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false}})
+
+	// Simulate state saved by v0.5.7 after a rollback: v0.5.7 keeps teamPolicyCacheV == 3 and
+	// TeamTip, drops SubagentsOff from Policy, and drops SubagentPolicyCached from state.json.
+	d.st.TeamTip = tip
+	d.st.TeamPolicyV = teamPolicyVersion
+	d.st.SubagentPolicyCached = false
+	d.st.TeamOwner = &meshOwner{Device: "owner-0001", Key: bus.SignPublic(sign), Seq: 3,
+		Policy: bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false}}
+	d.st.TeamOwnerChecked = true
+	d.saveLocked()
+
+	restarted, _ := keyRig(t)
+	restarted.dir, restarted.repo, restarted.maxRecord = d.dir, d.repo, d.maxRecord
+	restarted.deviceSubagents.Store(true)
+	if err := restarted.loadState(); err != nil {
+		t.Fatal(err)
+	}
+	// While team history verification is pending, subagentsAllowed fails closed (#1499).
+	restarted.refreshRepoSubagentsLocked()
+	if restarted.subagentsAllowed() || restarted.subagentPolicyKnown.Load() {
+		t.Fatal("expected subagentsAllowed to fail closed while team history is unverified")
+	}
+	restarted.processTeam(t.Context(), tip)
+	if restarted.st.TeamPolicyV != teamPolicyVersion || !restarted.st.SubagentPolicyCached ||
+		!restarted.st.TeamOwner.Policy.SubagentsDisabled() || restarted.repoAllowsSubagents() || restarted.subagentsAllowed() {
+		t.Fatalf("after replay past v0.5.7 allowFiles update: cacheV=%d cached=%v subagentsOff=%v repoAllows=%v allowed=%v",
+			restarted.st.TeamPolicyV, restarted.st.SubagentPolicyCached, restarted.st.TeamOwner.Policy.SubagentsOff,
+			restarted.repoAllowsSubagents(), restarted.subagentsAllowed())
+	}
+
+	// An explicit subagentsOff=false from an updated owner turns subagents back on.
+	on := false
+	reEnabledTip := add(tip, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 4,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false, SubagentsOff: &on}})
+	restarted.processTeam(t.Context(), reEnabledTip)
+	if restarted.st.TeamOwner.Policy.SubagentsDisabled() || !restarted.repoAllowsSubagents() || !restarted.subagentsAllowed() {
+		t.Fatalf("after explicit subagentsOff=false: subagentsOff=%v repoAllows=%v allowed=%v",
+			restarted.st.TeamOwner.Policy.SubagentsOff, restarted.repoAllowsSubagents(), restarted.subagentsAllowed())
+	}
+
+	// Between pages of a live team sync (e.g. a grant-only update setting TeamReplayThrough), a
+	// readiness query (OpSubagents) or refreshRepoSubagentsLocked must not clear child inboxes or
+	// advance subagentsEpoch (#1499).
+	restarted.firstSync = make(chan struct{})
+	close(restarted.firstSync)
+	restarted.kids = map[string]kid{"kid1": {}}
+	restarted.st.Inbox["kid1"] = []*inMsg{{Event: bus.Event{ID: "m1", Subject: "keep me"}}}
+	epochBefore := restarted.subagentsEpoch.Load()
+	restarted.st.TeamReplayThrough = "deadbeef"
+	resp := restarted.handle(t.Context(), proto.Request{Op: proto.OpSubagents, Subagent: true})
+	restarted.refreshRepoSubagentsLocked()
+	if !resp.OK || !resp.SubagentsAllowed {
+		t.Fatalf("OpSubagents during live mid-page sync: %+v, want allowed", resp)
+	}
+	if len(restarted.st.Inbox["kid1"]) != 1 {
+		t.Fatalf("child inbox cleared during live mid-page sync: %d messages left", len(restarted.st.Inbox["kid1"]))
+	}
+	if got := restarted.subagentsEpoch.Load(); got != epochBefore {
+		t.Fatalf("subagentsEpoch advanced during live mid-page sync: %d -> %d", epochBefore, got)
 	}
 }

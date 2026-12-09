@@ -416,6 +416,76 @@ func TestASubagentsCallIsMarked(t *testing.T) {
 	}
 }
 
+// A Claude Code Agent subagent calling a Murmur MCP tool is denied in PreToolUse when the daemon
+// says subagents are off, allowed when on, and a parent session (no agent_id) is never denied (#1499).
+func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
+	repo := newRepo(t)
+	allowed := false
+	fakeDaemon(t, filepath.Join(repo, ".git"), func(r proto.Request) string {
+		if r.Op == proto.OpSubagents && r.Subagent {
+			if allowed {
+				return `{"ok":true,"subagentsAllowed":true}`
+			}
+			return `{"ok":true,"subagentsAllowed":false,"note":"Subagents are off on Murmur for this device."}`
+		}
+		return `{"ok":true}`
+	})
+	call := func(agentID, tool string) string {
+		payload, _ := json.Marshal(map[string]string{
+			"session_id": "claude-x", "hook_event_name": "PreToolUse",
+			"cwd": repo, "tool_name": tool, "tool_use_id": "toolu_m1", "agent_id": agentID,
+		})
+		var out bytes.Buffer
+		hook.Run(bytes.NewReader(payload), &out)
+		return out.String()
+	}
+	// Subagent with setting off: denied with permissionDecision "deny" and reason.
+	denied := call("agent-1", "mcp__murmur__send")
+	var got struct {
+		HookSpecificOutput struct {
+			HookEventName            string `json:"hookEventName"`
+			PermissionDecision       string `json:"permissionDecision"`
+			PermissionDecisionReason string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(denied), &got); err != nil {
+		t.Fatalf("PreToolUse deny JSON %q: %v", denied, err)
+	}
+	if got.HookSpecificOutput.HookEventName != "PreToolUse" ||
+		got.HookSpecificOutput.PermissionDecision != "deny" ||
+		!strings.Contains(got.HookSpecificOutput.PermissionDecisionReason, "Subagents are off") {
+		t.Fatalf("PreToolUse deny: %+v", got)
+	}
+	// Parent session (empty agent_id): not denied.
+	if out := call("", "mcp__murmur__send"); out != "" {
+		t.Errorf("parent session PreToolUse printed %q, want empty", out)
+	}
+	// Subagent when allowed: not denied.
+	allowed = true
+	if out := call("agent-1", "mcp__murmur__send"); out != "" {
+		t.Errorf("allowed subagent PreToolUse printed %q, want empty", out)
+	}
+	// Fail-closed when no daemon is reachable: subagent Murmur tool call is still denied (#1499).
+	noDaemonRepo := newRepo(t)
+	payload, _ := json.Marshal(map[string]string{
+		"session_id": "claude-x", "hook_event_name": "PreToolUse",
+		"cwd": noDaemonRepo, "tool_name": "mcp__murmur__who", "tool_use_id": "toolu_m2", "agent_id": "agent-2",
+	})
+	var out bytes.Buffer
+	hook.Run(bytes.NewReader(payload), &out)
+	var closed struct {
+		HookSpecificOutput struct {
+			PermissionDecision       string `json:"permissionDecision"`
+			PermissionDecisionReason string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &closed); err != nil || closed.HookSpecificOutput.PermissionDecision != "deny" ||
+		!strings.Contains(closed.HookSpecificOutput.PermissionDecisionReason, "Try again in a moment") ||
+		strings.Contains(strings.ToLower(closed.HookSpecificOutput.PermissionDecisionReason), "do not keep trying") {
+		t.Errorf("fail-closed without daemon: got %q (%v), want retryable deny", out.String(), err)
+	}
+}
+
 // A count with no new messages, which the daemon sends when the number changed, is shown alone.
 func TestTheUnreadCountAlone(t *testing.T) {
 	repo := newRepo(t)

@@ -86,12 +86,15 @@ For humans:
                                 how Murmur updates itself on this machine: off, stable releases (on),
                                 or prereleases and nightlies too; back goes back to the latest stable
                                 from a prerelease, until a newer release is out; alone, says what applies
+  mur subagents [on|off]        whether this device's subagents can use Murmur in this repo (off by
+                                default); both this device and the repo must allow them
   mur stop                      stop this clone's daemon
   mur owner                     show the mesh owner; in the owning clone, transfer before you delete it
   mur owner transfer DEVICE     hand ownership to another device
   mur owner mode [team|private|off]
                                 show or change repo encryption. To turn it off, put --allow-plaintext
                                 before mode.
+  mur owner subagents [on|off]  show or change whether subagents can use Murmur in this repo (on by default)
   mur owner signed off          stop requiring signed messages, in a repo that requires them. Turning it
                                 on comes in a later release
   mur rotate [--force]          make a new team key if a collaborator has left the repo (listed with gh),
@@ -195,6 +198,8 @@ func main() {
 		err = runNickname(ctx, args, os.Stdout)
 	case "updates":
 		err = runUpdates(ctx, args, os.Stdout)
+	case "subagents":
+		err = runSubagents(ctx, args, os.Stdout)
 	case "stop":
 		err = runStop(ctx, args, os.Stdout)
 	case "rotate":
@@ -715,8 +720,22 @@ func runOwner(ctx context.Context, args []string, out io.Writer) error {
 	case fs.NArg() == 2 && fs.Arg(0) == "signed" && (fs.Arg(1) == "on" || fs.Arg(1) == "off"):
 		on := fs.Arg(1) == "on"
 		req.Op, req.RequireSigned = proto.OpRepoMode, &on
+	case fs.Arg(0) == "subagents" && fs.NArg() <= 2:
+		req.Op, req.ShowSubagents = proto.OpRepoMode, true
+		if fs.NArg() == 2 {
+			switch fs.Arg(1) {
+			case "on":
+				on := true
+				req.AllowSubagents = &on
+			case "off":
+				off := false
+				req.AllowSubagents = &off
+			default:
+				return errors.New("use mur owner subagents, mur owner subagents on, or mur owner subagents off")
+			}
+		}
 	default:
-		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], or mur owner signed off")
+		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], mur owner subagents [on|off], or mur owner signed off")
 	}
 	gitDir, err := client.FindGitDir(ctx, *dir)
 	if err != nil {
@@ -737,6 +756,45 @@ func runOwner(ctx context.Context, args []string, out io.Writer) error {
 	if req.Op == proto.OpRepoMode && req.EncryptionMode != "" {
 		fmt.Fprintln(out, "Existing messages keep the protection they had when written.")
 	}
+	return nil
+}
+
+func runSubagents(ctx context.Context, args []string, out io.Writer) error {
+	fs, dir := flags("subagents")
+	fs.Parse(args)
+	req := proto.Request{Op: proto.OpSubagents}
+	switch fs.NArg() {
+	case 0:
+	case 1:
+		switch fs.Arg(0) {
+		case "on":
+			on := true
+			req.AllowSubagents = &on
+		case "off":
+			off := false
+			req.AllowSubagents = &off
+		default:
+			return errors.New("use mur subagents, mur subagents on, or mur subagents off")
+		}
+	default:
+		return errors.New("use mur subagents, mur subagents on, or mur subagents off")
+	}
+	gitDir, err := client.FindGitDir(ctx, *dir)
+	if err != nil {
+		return err
+	}
+	c, err := client.Connect(ctx, gitDir, true)
+	if err != nil {
+		return err
+	}
+	resp, err := c.Do(ctx, req)
+	if err != nil {
+		return err
+	}
+	if resp.Error != "" {
+		return errors.New(resp.Error)
+	}
+	fmt.Fprintln(out, resp.Note)
 	return nil
 }
 

@@ -99,13 +99,26 @@ func (d *Daemon) noteHookChildLocked(native, parentNative string) {
 	}
 }
 
-// routeChildLocked makes s a child where its MCP server says Codex started its thread for another:
-// Codex marks the subagent's tool calls so (proto.Route's Child), and the first is what starts
-// its server, so this comes before the session is ever listed (#487). Outside T3 only, as
-// Codex's state is taken. It says whether s became one. Caller holds mu.
+// routeChildLocked makes s a child where its client says another session started it: Codex marks a
+// subagent's tool calls (proto.Route's Child, #487), Pi's extension marks pi-subagents (#457,
+// #1499), and Hermes' plugin marks delegate_task children (#1499). For Codex, T3's database decides
+// whenever T3CLI is set (#452); for Pi and Hermes, only an actual T3Thread defers to T3's database
+// so a child that inherited T3CODE_CLI_PATH without a thread of its own cannot bypass the repo
+// switch. It says whether s became one. Caller holds mu.
 func (d *Daemon) routeChildLocked(s *session) bool {
 	r := s.route
-	if !r.Child || r.Native == "" || r.T3CLI != "" || !isAgent(s.agent, "codex") {
+	if !r.Child {
+		return false
+	}
+	if isAgent(s.agent, "codex") {
+		if r.T3CLI != "" || r.Native == "" {
+			return false
+		}
+	} else if isAgent(s.agent, "pi") || isAgent(s.agent, "hermes") {
+		if r.T3Thread != "" {
+			return false
+		}
+	} else {
 		return false
 	}
 	return d.markKidLocked(s.id, r.ParentNative)
@@ -122,7 +135,11 @@ func (d *Daemon) markKidLocked(id, parentNative string) bool {
 	}
 	d.kids[id] = k
 	if !was {
-		d.log.Printf("session %s was started by another session, so it is off the mesh", bus.Addr(d.device, id))
+		if d.subagentsAllowed() {
+			d.log.Printf("session %s was started by another session", bus.Addr(d.device, id))
+		} else {
+			d.log.Printf("session %s was started by another session, so it is off the mesh", bus.Addr(d.device, id))
+		}
 	}
 	return !was
 }
