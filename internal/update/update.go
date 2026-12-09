@@ -174,6 +174,9 @@ func Run(ctx context.Context, o Options, restart func()) {
 	var checked time.Time
 	asked := ""        // the release a person asked to install (Install), which the next check does
 	requested := false // a person asked for the next check (Check), which asks GitHub
+	// A stop is this updater's, not the last daemon's: the folder may be writable since, and until
+	// a lookup works the old note would have mur version say no update comes (#1406).
+	noteStopped(o.GitDir, false)
 	// seen is the write of the machine's shared answers this daemon has taken account of: another
 	// daemon's write since asks for a check, which takes its answer (shared.go). pick moves it on
 	// past this daemon's own write, unless another's came first.
@@ -892,15 +895,18 @@ func recordLatest(gitDir, tag string) {
 
 // markStopped notes in the clone's latest.json that its updater has stopped, keeping the file's
 // time, which is when GitHub answered (Checked). With no file, there is no release to note it on.
-func markStopped(gitDir string) {
+func markStopped(gitDir string) { noteStopped(gitDir, true) }
+
+// noteStopped sets or clears latest.json's Stopped, keeping the file's time.
+func noteStopped(gitDir string, stopped bool) {
 	path := latestPath(gitDir)
 	b, err := os.ReadFile(path)
 	fi, statErr := os.Stat(path)
 	var l latest
-	if gitDir == "" || err != nil || statErr != nil || json.Unmarshal(b, &l) != nil || l.Latest == "" || l.Stopped {
+	if gitDir == "" || err != nil || statErr != nil || json.Unmarshal(b, &l) != nil || l.Latest == "" || l.Stopped == stopped {
 		return
 	}
-	l.Stopped = true
+	l.Stopped = stopped
 	b, _ = json.Marshal(l)
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, path) == nil {
