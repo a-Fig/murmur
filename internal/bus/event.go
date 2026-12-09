@@ -783,5 +783,7 @@ func RandHex(n int) string {
 	return hex.EncodeToString(b)[:n]
 }
 
-// NewID returns a fresh event ID.
-func NewID() string { return RandHex(8) }
+// NewID returns a fresh event ID: 64 random bits. It was 32 until 2026-12 (#1368), when two of a
+// busy mesh's events could share one: even odds by 77,000. validID takes both, as every version
+// that reads events does.
+func NewID() string { return RandHex(16) }

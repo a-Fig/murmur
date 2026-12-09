@@ -302,7 +302,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 			other := errors.Is(err, errNotAsked)
 			turnedOff := errors.Is(err, errTurnedOff)
 			off = off || turnedOff
-			if errors.Is(err, os.ErrPermission) || errors.Is(err, errNoLink) {
+			if unwritable(err) || errors.Is(err, errNoLink) {
 				stopped = err
 				markStopped(o.GitDir) // install may have recorded the release before it failed
 			}
@@ -315,7 +315,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				timer.Reset(checkGap)
 				continue
 			}
-			if errors.Is(err, os.ErrPermission) {
+			if unwritable(err) {
 				o.Log.Printf("self-update disabled until restart: binary directory is not writable: %v", err)
 			} else if stopped != nil {
 				o.Log.Printf("self-update disabled until restart: %v", err)
@@ -402,6 +402,16 @@ func keepHTTPS(req *http.Request, via []*http.Request) error {
 // a check picked isn't the one to install by the time it has downloaded.
 var errNotAsked = errors.New("another release is out")
 
+// unwritable says err means the binary's folder can't be written, so no install there will work
+// until something outside the daemon changes: permission denied, or a read-only file system, as a
+// Nix store or a mount made read-only is (EROFS, which isn't os.ErrPermission, #1407).
+func unwritable(err error) bool {
+	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS)
+}
+
+// updateLock is proc.Lock, for the binary's update lock. A variable, for the test.
+var updateLock = proc.Lock
+
 // errBusy says another daemon's updater holds the binary's update lock: it is checking or installing.
 var errBusy = errors.New("another updater is checking")
 
@@ -421,7 +431,7 @@ func install(ctx context.Context, o Options, original os.FileInfo, want string) 
 	}
 	// Serialize daemons from different clones sharing this install. Never replace a binary
 	// another updater has already installed with a release selected by this older process.
-	lock, err := proc.Lock(o.Executable + ".update.lock")
+	lock, err := updateLock(o.Executable + ".update.lock")
 	if errors.Is(err, proc.ErrLocked) {
 		return false, latest, errBusy
 	}

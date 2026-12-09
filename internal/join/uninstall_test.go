@@ -780,6 +780,96 @@ func TestUninstallRefusesWhereACloneOwnsItsMesh(t *testing.T) {
 	}
 }
 
+// A clone's file on the record that is a link counts as a clone, wherever it points, so the files
+// the clones share stay for it, and the link stays; a folder named like a clone's file doesn't
+// count (#1356).
+func TestRemoveRecordCountsALinkedClone(t *testing.T) {
+	for _, target := range []string{"there", "missing"} {
+		t.Run(target, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "clones")
+			a, linked := clones.Clone{GitDir: filepath.Join(root, "a", ".git")}, clones.Clone{GitDir: filepath.Join(root, "b", ".git")}
+			elsewhere := filepath.Join(root, "elsewhere")
+			for _, c := range []struct {
+				dir string
+				c   clones.Clone
+			}{{dir, a}, {elsewhere, linked}} {
+				if err := clones.Add(c.dir, c.c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(dir, linked.ID()+".json")
+			if err := os.Symlink(filepath.Join(elsewhere, linked.ID()+".json"), link); err != nil {
+				t.Skipf("can't make a link here: %v", err)
+			}
+			if target == "missing" {
+				if err := os.RemoveAll(elsewhere); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, filepath.Join(dir, clones.AllReposFile), "{}")
+			write(t, filepath.Join(dir, "releases.json"), "{}")
+			r, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a})
+			if err != nil || r.kept != 1 || !slices.Equal(r.links, []string{linked.ID() + ".json"}) {
+				t.Errorf("removeRecord: %+v, %v; want the linked clone kept, and named as a link", r, err)
+			}
+			if !exists(filepath.Join(dir, clones.AllReposFile)) || !exists(filepath.Join(dir, "releases.json")) {
+				t.Error("what the clones share went, with a linked clone on the record")
+			}
+			if _, err := os.Lstat(link); err != nil {
+				t.Errorf("the link went: %v", err)
+			}
+		})
+	}
+	dir := filepath.Join(t.TempDir(), "clones")
+	a := clones.Clone{GitDir: filepath.Join(dir, "a", ".git")}
+	if err := clones.Add(dir, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, clones.Clone{GitDir: "/b/.git"}.ID()+".json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, clones.AllReposFile), "{}")
+	if r, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a}); err != nil || r.kept != 0 || exists(filepath.Join(dir, clones.AllReposFile)) {
+		t.Errorf("a folder named like a clone's file: %+v, %v; want nothing kept and the settings gone", r, err)
+	}
+}
+
+// Uninstall keeps a clone whose file on the record is a link, when the clone's folder isn't there,
+// says what to do about the link, and doesn't say every clone is off the record (#1356).
+func TestUninstallKeepsALinkedCloneAndSaysWhatToDo(t *testing.T) {
+	sb, record := uninstallSandbox(t)
+	p, _ := clone(t)
+	if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
+		t.Fatal(err)
+	}
+	away := clones.Clone{GitDir: filepath.Join(sb.root, "unmounted", ".git")}
+	elsewhere := filepath.Join(sb.root, "elsewhere")
+	if err := clones.Add(elsewhere, away); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(record, away.ID()+".json")
+	if err := os.Symlink(filepath.Join(elsewhere, away.ID()+".json"), link); err != nil {
+		t.Skipf("can't make a link here: %v", err)
+	}
+	write(t, filepath.Join(record, clones.AllReposFile), "{}")
+	write(t, filepath.Join(record, "releases.json"), "{}")
+	r, err := Uninstall(context.Background(), sb.Env, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, r)
+	}
+	out := r.String()
+	if !strings.Contains(out, "Kept 1 clone") || !strings.Contains(out, away.ID()+".json in "+record+" isn't an ordinary file, a link most likely") || strings.Contains(out, "Took every clone off") {
+		t.Errorf("report:\n%s", out)
+	}
+	if !exists(filepath.Join(record, clones.AllReposFile)) || !exists(filepath.Join(record, "releases.json")) {
+		t.Error("what the clones share went")
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link went: %v", err)
+	}
+}
+
 // Left for you doesn't say nothing reads a clone's .git/murmur: a clone that joins again while
 // uninstall runs is still joined at the end, and its folder holds its consent and keys. It says to
 // leave such a clone first, and still tells a mesh's owner to keep the folder (#1359).
