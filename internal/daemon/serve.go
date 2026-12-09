@@ -857,12 +857,11 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		// Wait for the first sync so the repo policy is known before answering a subagent check or
 		// printing the combined status (#1499).
 		d.awaitFirstSync(ctx)
+		d.mu.Lock()
 		allowed := d.subagentsAllowed()
 		var note string
 		if req.Subagent {
-			d.mu.Lock()
-			policyKnown := d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != "")
-			d.mu.Unlock()
+			policyKnown := d.checkOwnerHistoryLocked() == nil && (d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != ""))
 			if !policyKnown {
 				allowed = false
 				note = fmt.Sprintf("Subagents are off on %s until this clone syncs the repo's policy. Report back to your parent session instead; do not keep trying to use %s.",
@@ -880,6 +879,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			note = fmt.Sprintf("This device: %s\nThis repo: %s\nSubagents can use %s here: %s",
 				onOff(d.deviceSubagents.Load()), onOff(d.repoAllowsSubagents()), brand.Product, onOff(allowed))
 		}
+		d.mu.Unlock()
 		return proto.Response{OK: true, Self: from, SubagentsAllowed: allowed, Note: note}
 	case proto.OpTransferOwner:
 		if err := d.transferOwner(ctx, req.To); err != nil {
@@ -1438,8 +1438,13 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 			if len(e.Files) > 0 && !sends() {
 				return errSendOff
 			}
-			if !bus.IsPerson(from) && ((fromChild && d.subagentsEpoch.Load() != subEpoch) || d.childRefusal(fromSess) != "") {
-				return errSubagentsOff
+			if !bus.IsPerson(from) {
+				d.mu.Lock()
+				blocked := (fromChild && d.subagentsEpoch.Load() != subEpoch) || d.childRefusalLocked(fromSess) != ""
+				d.mu.Unlock()
+				if blocked {
+					return errSubagentsOff
+				}
 			}
 			return nil
 		}
