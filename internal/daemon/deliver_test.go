@@ -146,7 +146,7 @@ func fakeT3(dir string) int {
 	if s, err := os.ReadFile(filepath.Join(dir, fakeT3Sleep)); err == nil {
 		sleep, _ = time.ParseDuration(strings.TrimSpace(string(s)))
 	}
-	_, err := os.Stat(filepath.Join(dir, fakeT3Fail))
+	failure, err := os.ReadFile(filepath.Join(dir, fakeT3Fail))
 	fail := err == nil
 	in, _ := io.ReadAll(os.Stdin)
 	line, _ := json.Marshal(t3Call{Args: os.Args[1:], Stdin: string(in), Home: os.Getenv("T3CODE_HOME"), CodexHome: os.Getenv("CODEX_HOME"),
@@ -159,6 +159,17 @@ func fakeT3(dir string) int {
 	f.Close()
 	time.Sleep(sleep)
 	if fail {
+		if string(failure) == "sender_unverified" {
+			// Let the test replace the registration before this command answers.
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+				if _, err := os.Stat(filepath.Join(dir, fakeT3Fail)); os.IsNotExist(err) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			os.Stdout.WriteString(`{"status":"unavailable","error_code":"sender_unverified"}`)
+			return 1
+		}
 		os.Stdout.WriteString("no thread with that id\nsecond line\n")
 		return 1
 	}
@@ -404,6 +415,31 @@ func throughMuse(_ *testing.T, exe string, calls func() []t3Call) via {
 			}
 			return c.Stdin
 		},
+	}
+}
+
+func TestMuseRefusalFromAnOldRegistrationLeavesTheNewRoute(t *testing.T) {
+	t.Parallel()
+	exe, calls := useFakeT3(t)
+	setFakeT3(t, exe, fakeT3Fail, "sender_unverified")
+	var log syncBuf
+	d := newDeviceWith(t, newRemote(t), func(d *device) { d.logTo = &log })
+	d.session("aaaaaa", "")
+	route := proto.Route{MuseCLI: exe, Native: "muse-bob"}
+	bob, old := d.agentSession("bbbbbb", "muse", 0, route)
+	d.send("aaaaaa", bob, "old attempt", "the first body")
+	eventually(t, "old handoff starts", func() bool { return len(calls()) == 1 })
+	old.Close()
+	d.awaitDrop("bbbbbb")
+	d.agentSession("bbbbbb", "muse", 0, route)
+	setFakeT3(t, exe, fakeT3Fail, "")
+	eventually(t, "the old refusal returns", func() bool { return strings.Contains(log.String(), "sender_unverified") })
+	d.send("aaaaaa", bob, "new attempt", "the second body")
+	eventually(t, "the new connection still has its route", func() bool {
+		return len(calls()) == 2 && logHas(d, `handed "new attempt"`)
+	})
+	if inbox, _ := d.unread("bbbbbb", ""); len(inbox) != 1 || inbox[0] != "old attempt" {
+		t.Fatalf("inbox after the two sends: %v", inbox)
 	}
 }
 

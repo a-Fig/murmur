@@ -266,6 +266,9 @@ type Request struct {
 	// Continues says, on OpTurnEnd, that the hook can keep the turn going with messages (Claude
 	// Code's Stop hook, by blocking the stop): the reply's Read is what it should give.
 	Continues bool `json:"continues,omitempty"`
+	// MuseTurn identifies the turn on Muse's start and failure hooks. An async Interrupt may
+	// reach the daemon after the next turn has started.
+	MuseTurn string `json:"museTurn,omitempty"`
 	// Whole says, on OpNotices, that the hook prints the reply's Read. A hook from before it
 	// prints only Messages, so the daemon gives it a message's subject, and keeps the message in the
 	// inbox, even where the page says to give it whole (#229). An older daemon ignores it, and gives

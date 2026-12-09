@@ -101,6 +101,11 @@ func (d *Daemon) sameClone(gitDir string) bool {
 // they are active. Caller holds mu.
 func (d *Daemon) touchHookLocked(req proto.Request) []*session {
 	sessions := d.hookSessionsLocked(req)
+	if req.Op == proto.OpTurnEnd && req.MuseTurn != "" {
+		sessions = slices.DeleteFunc(sessions, func(s *session) bool {
+			return s.museTurn != req.MuseTurn || s.busyAt.IsZero()
+		})
+	}
 	now := time.Now()
 	for _, s := range sessions {
 		s.hookSeen = true
@@ -125,6 +130,9 @@ func (d *Daemon) touchHookLocked(req proto.Request) []*session {
 			}
 			s.hooked, s.busyAt, s.runSeenAt = true, now, time.Time{}
 			if req.Op != proto.OpTurnEnd {
+				if req.MuseTurn != "" {
+					s.museTurn = req.MuseTurn
+				}
 				// The turn went on: a Stop's continuation is no longer in doubt, and Claude Code
 				// counts its continuations afresh after a tool call (and in a new turn).
 				s.continuedAt = time.Time{}

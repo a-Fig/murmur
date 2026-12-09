@@ -184,11 +184,12 @@ type pushJob struct {
 	conv, explainKey string
 	// msgs are the messages the turn carries, in the order they arrived: one, or, for a session in
 	// T3 with no hook, all it has waiting (see batchLocked).
-	msgs        []*inMsg
-	via         string
-	route       proto.Route
-	text        string
-	museStarted time.Time
+	msgs             []*inMsg
+	via              string
+	route            proto.Route
+	text             string
+	museStarted      time.Time
+	museRegistration uint64
 }
 
 // wakeSnapshot copies the page's settings, the wake setting among them. setMu is taken alone,
@@ -762,7 +763,7 @@ func (d *Daemon) endTurnLocked(s *session, wake pageSettings) {
 			m.Held, held = true, true
 		}
 	}
-	s.busyAt, s.turnStart, s.endedAt = time.Time{}, time.Time{}, time.Now()
+	s.busyAt, s.turnStart, s.continuedAt, s.endedAt = time.Time{}, time.Time{}, time.Time{}, time.Now()
 	if held {
 		d.saveLocked()
 	}
@@ -954,8 +955,12 @@ func (d *Daemon) nextPushLocked(id string, wake pageSettings) *pushJob {
 			}
 		}
 	}
-	return &pushJob{id: id, addr: bus.Addr(d.device, id), key: key, conv: d.conversationLocked(id), explainKey: d.explainKeyLocked(id), msgs: msgs, via: via,
+	job := &pushJob{id: id, addr: bus.Addr(d.device, id), key: key, conv: d.conversationLocked(id), explainKey: d.explainKeyLocked(id), msgs: msgs, via: via,
 		route: route, text: text}
+	if via == viaMuse {
+		job.museRegistration = d.sessions[id].registration
+	}
+	return job
 }
 
 // maxBatch is how much text one turn of several messages may carry (batchLocked): a message past
@@ -1067,7 +1072,7 @@ func (d *Daemon) sendTurn(ctx context.Context, j *pushJob) error {
 	ok := !held && (d.mayWakeLocked(j.id, wake) || allAsk && d.personWakesLocked(j.id, wake)) && !d.hookBusyLocked(j.id)
 	if j.via == viaMuse {
 		s := d.sessions[j.id]
-		ok = ok && s != nil && s.dropped.IsZero() && s.route == j.route
+		ok = ok && j.sameMuseRegistration(s)
 	}
 	d.mu.Unlock()
 	if !ok {
@@ -1254,7 +1259,7 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 	d.kickPush() // what waited behind this message, in an inbox that took it over, may go now
 	d.health.handedOff(j.via, err)
 	if err != nil {
-		if s := d.sessions[j.id]; s != nil && j.via == viaMuse && s.route == j.route &&
+		if s := d.sessions[j.id]; j.via == viaMuse && j.sameMuseRegistration(s) &&
 			errors.Is(err, clientcli.ErrMuseUnavailable) {
 			// Subsequent messages use the inbox and hooks until this session registers again.
 			s.route.MuseCLI, s.route.MuseEnv = "", proto.MuseEnv{}
@@ -1301,12 +1306,16 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 	if s := d.sessions[j.id]; s != nil && j.via == viaT3 && !seen {
 		s.handedAt = time.Now()
 	}
-	if s := d.sessions[j.id]; s != nil && j.via == viaMuse && s.route == j.route &&
+	if s := d.sessions[j.id]; j.via == viaMuse && j.sameMuseRegistration(s) &&
 		s.busyAt.IsZero() && !s.endedAt.After(j.museStarted) {
 		s.handedAt = time.Now()
 	}
 	d.saveLocked()
 	delete(d.pushWarned, j.id)
+}
+
+func (j *pushJob) sameMuseRegistration(s *session) bool {
+	return s != nil && s.dropped.IsZero() && s.registration == j.museRegistration && s.route == j.route
 }
 
 // maxWholeReply is how much of one reply to the hook its messages may take, whole or as notices. A

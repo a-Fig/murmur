@@ -191,7 +191,8 @@ the turn took, so nothing waits for good.
   15-minute cap, unlike a run no hook has shown going: no hook will come either way, and a message
   T3 queued behind a run that never ends waits as long as one in the inbox, where `inbox` and the
   page still have it. The one turn is for these sessions only: a hooked session that becomes idle
-  gets the rest of what waits by its hook, at its turn's end.
+  gets the rest of what waits by its hook, at its turn's end. If Escape or a model error ends a
+  Muse turn on Linux, the hook leaves the messages in the inbox for the next handoff.
 - **Subagents.** A subagent's tool call carries its parent's `session_id`, with `agent_id` set
   (Claude Code 2.1.312, 2026-10-29). The hook tells it nothing, as the notice would land in the
   subagent's context and not the session's (inferred, not seen; #188), and doesn't mark the session

@@ -225,8 +225,9 @@ whole and the turn went on. The last T3 check used `muse serve` (Tyler, 2026-11-
   of those answers reaches the model: `additionalContext` on a prompt or after a tool call, and
   `{"decision": "block", "reason": ...}` at `Stop`, whose next `Stop` comes with
   `stop_hook_active`. A user's own hooks there stay, and uninstall takes out only the groups that
-  run `mur hook muse`. On Linux, join also adds `PreLLMCall` to mark peer-started turns busy.
-  It reports activity without taking notices. Run join again and start a new Muse session to pick it up.
+  run `mur hook muse`. On Linux, `PreLLMCall` marks peer-started turns busy without taking notices.
+  The asynchronous `Interrupt` hook and `StopFailure` clear the busy state after Escape or a
+  terminal model error. Run join again and start a new Muse session to pick up these hooks.
 - **The command line.** On Windows Muse runs a hook through cmd, and a token in double quotes broke
   it, a quoted path and a quoted argument alike. So the path is bare, or its 8.3 short form where it
   has a space; a path neither works for is a join problem, not a hook that never runs.

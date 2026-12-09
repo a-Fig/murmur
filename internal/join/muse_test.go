@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/a-Fig/murmur/internal/brand"
+	"github.com/a-Fig/murmur/internal/clones"
+	"github.com/a-Fig/murmur/internal/jsonedit"
 )
 
 // museHooks is what Muse's settings.json says runs on each event, as "matcher command" lines.
@@ -69,6 +71,12 @@ func TestMuseHook(t *testing.T) {
 	}
 	if runtime.GOOS == "linux" {
 		want["PreLLMCall"] = append(want["PreLLMCall"], " command "+command)
+		want["Interrupt"] = []string{" command " + command}
+		want["StopFailure"] = []string{" command " + command}
+		async, ok, err := jsonedit.GetIn(got, []string{"hooks", "Interrupt"})
+		if err != nil || !ok || !strings.Contains(async, `"async": true`) {
+			t.Errorf("Interrupt handler must run asynchronously: %q, %v", async, err)
+		}
 	}
 	if hooks := museHooks(t, got); !equalHooks(hooks, want) {
 		t.Errorf("hooks: %q\n%s", hooks, got)
@@ -92,6 +100,8 @@ func TestMuseHook(t *testing.T) {
 	want["UserPromptSubmit"] = []string{" command " + moved}
 	if runtime.GOOS == "linux" {
 		want["PreLLMCall"][1] = " command " + moved
+		want["Interrupt"][0] = " command " + moved
+		want["StopFailure"][0] = " command " + moved
 	}
 	want["PostToolUse"] = []string{"write_file command lint", "* command " + moved}
 	want["Stop"] = []string{" command " + moved}
@@ -111,6 +121,42 @@ func TestMuseHook(t *testing.T) {
 	}
 	if strings.Contains(left, brand.MCPServer) || strings.Contains(left, "UserPromptSubmit") || !strings.Contains(left, `"schema_version": 1`) {
 		t.Errorf("after uninstall:\n%s", left)
+	}
+}
+
+func TestLastLeaveRemovesOnlyMurmursMuseEndHooks(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	sb, record := uninstallSandbox(t)
+	first, _ := clone(t)
+	last, _ := clone(t)
+	for _, p := range []Place{first, last} {
+		if _, err := p.RecordConsent(); err != nil {
+			t.Fatal(err)
+		}
+		if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(sb.MuseDir, "settings.json")
+	write(t, path, `{"hooks":{"Interrupt":[{"hooks":[{"type":"command","command":"observe-escape","async":true}]}]}}`)
+	if _, _, err := sb.registerMuseAt(sb.defaultHome(agents[agentIndex("muse")])); err != nil {
+		t.Fatal(err)
+	}
+	joined := read(t, path)
+	if _, err := Leave(context.Background(), sb.Env, first.Top); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, path) != joined {
+		t.Fatal("the first leave changed Muse's shared settings")
+	}
+	if _, err := Leave(context.Background(), sb.Env, last.Top); err != nil {
+		t.Fatal(err)
+	}
+	left := museHooks(t, read(t, path))
+	if !slices.Equal(left["Interrupt"], []string{" command observe-escape"}) || len(left["StopFailure"]) != 0 || len(left["Stop"]) != 1 {
+		t.Fatalf("after the last leave: %q", left)
 	}
 }
 

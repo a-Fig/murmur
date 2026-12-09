@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/a-Fig/murmur/internal/brand"
@@ -132,15 +133,23 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 	return did, changed, herr
 }
 
-// museHookEvents are the events join puts the hook on, the fewest that do its work, as in Codex: a
-// prompt marks the session at work, and its words mark a message handed over as the turn read
-// (#611); a tool call brings the notices; and Stop ends the turn, keeping it going with what wasn't
-// read (#202).
-var museHookEvents = []struct{ name, matcher string }{
-	{"UserPromptSubmit", ""},
-	{"PreLLMCall", ""},
-	{"PostToolUse", "*"},
-	{"Stop", ""},
+const museInterrupt = "Interrupt"
+
+var museInterruptedEvents = []string{museInterrupt, "StopFailure"}
+
+// A prompt marks the session at work, and its words mark a message handed over as the turn read
+// (#611). A tool call brings notices, and Stop keeps the turn going with what wasn't read (#202).
+// Linux also sees peer-started turns and ends by Escape or model failure.
+var museHookEvents = []struct {
+	name, matcher string
+	linuxOnly     bool
+}{
+	{"UserPromptSubmit", "", false},
+	{"PreLLMCall", "", true},
+	{"PostToolUse", "*", false},
+	{"Stop", "", false},
+	{museInterrupt, "", true},
+	{"StopFailure", "", true},
 }
 
 // museHookCommand is the hook's command line for Murmur's binary at exe. On Windows Muse runs it
@@ -156,20 +165,22 @@ func museHookCommand(exe string) (string, error) {
 
 // museGroup is a hook group in Muse's settings: what its one handler runs, and its matcher. ours
 // says it is join's, by that command (`mur hook muse`).
-func museGroup(g any) (command, matcher string, ours bool) {
+func museGroup(g any) (command, matcher string, async, ours bool) {
 	o, _ := g.(*jsonedit.Object)
 	list, _ := o.Get("hooks")
 	hs, _ := list.([]any)
 	if len(hs) != 1 {
-		return "", "", false
+		return "", "", false, false
 	}
 	h, _ := hs[0].(*jsonedit.Object)
 	c, _ := h.Get("command")
 	command, _ = c.(string)
 	m, _ := o.Get("matcher")
 	matcher, _ = m.(string)
+	a, _ := h.Get("async")
+	async, _ = a.(bool)
 	ours = strings.HasSuffix(strings.TrimSpace(command), " hook muse") && isAgentHookCommand(command)
-	return command, matcher, ours
+	return command, matcher, async, ours
 }
 
 // editMuseHooks returns the settings' text with join's hook on each of museHookEvents, running
@@ -189,7 +200,7 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		doc.Set("hooks", hooks)
 	}
 	for _, ev := range museHookEvents {
-		if ev.name == "PreLLMCall" && runtime.GOOS != "linux" {
+		if ev.linuxOnly && runtime.GOOS != "linux" {
 			continue
 		}
 		var groups []any
@@ -201,6 +212,9 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		handler := jsonedit.New()
 		handler.Set("type", "command")
 		handler.Set("command", command)
+		if ev.name == museInterrupt {
+			handler.Set("async", true) // Muse admits only asynchronous Interrupt handlers.
+		}
 		group := jsonedit.New()
 		if ev.matcher != "" {
 			group.Set("matcher", ev.matcher)
@@ -208,13 +222,13 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		group.Set("hooks", []any{handler})
 		kept, placed := []any{}, false
 		for _, g := range groups {
-			c, m, ours := museGroup(g)
+			c, m, async, ours := museGroup(g)
 			switch {
 			case !ours:
 				kept = append(kept, g)
 			case placed:
 				changed = true // a second group of join's
-			case c == command && m == ev.matcher:
+			case c == command && m == ev.matcher && (ev.name != museInterrupt || async):
 				kept, placed = append(kept, g), true
 			default:
 				kept, placed, changed = append(kept, group), true, true
@@ -237,13 +251,16 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 
 // removeMuseHooks returns the settings' text without join's hook groups, an event, and hooks, left
 // with none taken out too. changed is false where there were none.
-func removeMuseHooks(text string) (out string, changed bool, err error) {
+func removeMuseHooks(text string, only ...string) (out string, changed bool, err error) {
 	doc, err := jsonedit.Parse([]byte(text))
 	if err != nil {
 		return "", false, err
 	}
 	hooks := doc.Object("hooks")
 	for _, ev := range hooks.Keys() {
+		if len(only) > 0 && !slices.Contains(only, ev) {
+			continue
+		}
 		v, _ := hooks.Get(ev)
 		groups, ok := v.([]any)
 		if !ok {
@@ -251,7 +268,7 @@ func removeMuseHooks(text string) (out string, changed bool, err error) {
 		}
 		var kept []any
 		for _, g := range groups {
-			if _, _, ours := museGroup(g); !ours {
+			if _, _, _, ours := museGroup(g); !ours {
 				kept = append(kept, g)
 			}
 		}
@@ -276,6 +293,35 @@ func removeMuseHooks(text string) (out string, changed bool, err error) {
 		return "", false, err
 	}
 	return string(b), true, nil
+}
+
+// removeMuseEndHooks is for the last clone leaving. These extra hooks serve Linux's idle wake.
+func (e Env) removeMuseEndHooks() (did []string, err error) {
+	homes, _ := e.homesWith(true)
+	for _, h := range homes[agentIndex("muse")] {
+		if h.Dir == "" {
+			continue
+		}
+		path := filepath.Join(h.Dir, "settings.json")
+		config, readErr := readConfig(path)
+		if readErr != nil || config == "" {
+			err = errors.Join(err, readErr)
+			continue
+		}
+		out, changed, editErr := removeMuseHooks(config, museInterruptedEvents...)
+		if editErr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", path, editErr))
+			continue
+		}
+		if changed {
+			if writeErr := writeJSONConfig(path, out, 0o644); writeErr != nil {
+				err = errors.Join(err, writeErr)
+				continue
+			}
+			did = append(did, h.Label+": removed "+brand.Product+"'s turn-end hooks ("+path+")")
+		}
+	}
+	return did, err
 }
 
 // unregisterMuse takes Murmur's hook out of Muse's settings.json, then its server

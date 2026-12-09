@@ -470,16 +470,17 @@ type Daemon struct {
 	// identity could rewrite it (keepDamagedState), so loadState keeps no second one.
 	keptState string
 
-	mu         sync.Mutex
-	sessions   map[string]*session
-	peers      map[string]*peer
-	known      map[string]string // local copy of each bus ref: ref → SHA last fetched
-	st         state
-	recent     []proto.EventView
-	lastActive time.Time
-	mode       syncMode
-	pending    []bus.Event // what arrived while down, for sessions that reconnect
-	heldTags   []bus.Event // changes to tags read then for sessions not known yet (holdForLocked)
+	mu            sync.Mutex
+	sessions      map[string]*session
+	peers         map[string]*peer
+	known         map[string]string // local copy of each bus ref: ref → SHA last fetched
+	st            state
+	recent        []proto.EventView
+	lastActive    time.Time
+	registrations uint64 // gives each hello a distinct in-memory generation
+	mode          syncMode
+	pending       []bus.Event // what arrived while down, for sessions that reconnect
+	heldTags      []bus.Event // changes to tags read then for sessions not known yet (holdForLocked)
 	// heldPrompts are turns' prompts that came while no session of their client was connected, kept
 	// for the session's return (holdPromptLocked).
 	heldPrompts []heldPrompt
@@ -828,6 +829,9 @@ type session struct {
 	// claudeSession: the token in it opens the session's messaging socket, so it is never logged
 	// or put on the page or the bus.
 	route proto.Route
+	// registration changes each time a hello takes over this address. A handoff started
+	// under an earlier connection can finish after the new one has registered.
+	registration uint64
 	// transcript is where Claude Code keeps the session's conversation, as its hook reported it;
 	// it holds the title. title is the conversation's title as last read from its client (see
 	// titles.go), "" if it has none. It is shown where doing, the status the agent set, is empty.
@@ -855,6 +859,7 @@ type session struct {
 	endedAt, handedAt, unseenAt     time.Time
 	runSeenAt                       time.Time
 	toldUnread, continuations       int
+	museTurn                        string // the turn ID from the latest Muse prompt or model call
 	// sending is the start of the turn a `t3 thread send` is handing the session, as a prompt shows
 	// it (turnStart), while the send runs, and sendingSeen says a prompt that is that turn came
 	// meanwhile: finishPush then sets no handedAt (#677).

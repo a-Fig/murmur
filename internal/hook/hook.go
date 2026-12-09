@@ -67,6 +67,7 @@ type input struct {
 	Event          string `json:"hook_event_name"`
 	Cwd            string `json:"cwd"`
 	ToolName       string `json:"tool_name"`
+	MuseTurn       string `json:"turn_id"`
 	// Tools names the tools available to Muse's model on PreLLMCall.
 	Tools json.RawMessage `json:"tools"`
 	// ToolInput and ToolResponse are what a tool call was given and gave back, on PostToolUse. The
@@ -402,20 +403,27 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 		fillUserDirs()
 	}
 	musePreLLM := agent == Muse && in.Event == preLLM
-	if in.SessionID == "" || !events[in.Event] && !musePreLLM {
+	museInterrupted := agent == Muse && (in.Event == "Interrupt" || in.Event == "StopFailure")
+	if in.SessionID == "" || !events[in.Event] && !musePreLLM && !museInterrupted {
 		return
 	}
 	if !byExtension(agent) {
-		in.Interrupted = false // the extensions' own field: Claude Code fires no Stop then
+		in.Interrupted = museInterrupted // other agents set this only in Murmur's extensions
 	}
 	if agent != OpenCode {
 		in.Child, in.ParentNative = false, ""
 	}
 	who := identify(agent, in)
+	if musePreLLM || agent == Muse && in.Event == "UserPromptSubmit" || museInterrupted {
+		who.MuseTurn = in.MuseTurn
+	}
 	if agent == Cursor {
 		nameServer(in, who.Ancestors)
 	}
-	if in.Event == stop {
+	if in.Event == stop || museInterrupted {
+		if museInterrupted && who.MuseTurn == "" {
+			return // an asynchronous end must name the turn it ended
+		}
 		turnEnd(agent, in, who, stdout)
 		return
 	}

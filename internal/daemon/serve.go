@@ -364,7 +364,8 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		// notices. Everyone else was never told it was gone.
 		taken = true
 		from := s.name
-		if s.agent != agent || s.branch != branch || s.key != key {
+		if s.agent != agent || s.branch != branch || s.key != key ||
+			viaOf(s.route, true) != viaOf(route, true) {
 			d.kickPresence() // what presence shows changed; otherwise nothing is written
 		}
 		s.agent, s.cwd, s.claudeSession, s.branch, s.reconnect = agent, h.Cwd, claude, branch, h.Reconnect
@@ -405,6 +406,8 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		s.route = route
 		d.rememberRouteLocked(s)
 	}
+	d.registrations++
+	s.registration = d.registrations
 	if h.Command {
 		d.touchLocked(s, time.Now()) // at work: the hold mustn't end before the command's request
 	}
@@ -1250,8 +1253,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		offline := d.offlineLocked(dev, sess)
 		// Do not disturb doesn't hold a message from this device's person to its own sessions (#777).
 		dnd := d.peerDNDLocked(dev, sess) && !(dev == d.device && from == d.personAddr())
-		hookOff, turnRoute := d.peerHookOffLocked(dev, sess)
-		_, agent, _ := d.sessionInfoLocked(at)
+		hookOff, turnRoute, museRoute := d.peerDeliveryLocked(dev, sess)
 		noWake := d.peerNoWakeLocked(dev, sess, wake)
 		// A T3 thread T3 stopped while it was idle has no session, but its route is kept and a message
 		// wakes it as one does an idle session, if the wake setting lets it (#669).
@@ -1280,16 +1282,14 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 			note = nameOr(toName, at) + " is on do not disturb: the message is queued in its inbox until it reads its inbox or do not disturb comes off, with no notice or turn."
 		case known && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, hookOff)
-		case known && agent == "muse" && turnRoute:
-			note = "If " + nameOr(toName, at) + " is idle, Murmur tries to start a turn. If Muse can't accept the message, it waits in the inbox."
 		case known && hookOff:
 			if turnRoute {
 				note = nameOr(toName, at) + "'s hook isn't running, so it won't be told while it works: it gets this as its next turn."
 			} else {
 				note = nameOr(toName, at) + "'s hook isn't running, so it sees this when it next reads its inbox."
 			}
-		case known && agent == "muse":
-			note = "If " + nameOr(toName, at) + " is idle, the message waits in its inbox."
+		case known && museRoute:
+			note = "If " + nameOr(toName, at) + " is idle, Murmur tries to start a turn. If Muse can't accept the message, it waits in the inbox."
 		case known:
 		case sleeping && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, false)

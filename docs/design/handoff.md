@@ -264,13 +264,16 @@ runtime directories. The server must be connected, the daemon must see the sessi
 
 Only `accepted` takes a message out of the inbox. A refusal, timeout or rendered message over
 8,192 bytes stays in the inbox. Muse issues a new message ID on each send, so Murmur cannot safely
-repeat an uncertain send. `sender_unverified` and `session_messaging_unavailable` disable the route
-until the MCP server registers again.
+repeat an uncertain send. `sender_unverified` and `session_messaging_unavailable` disable the
+registration that started the send. A new registration has its own route, even with the same
+session ID and executable.
 
-A peer message skips `UserPromptSubmit`, so `PreLLMCall` marks the turn busy. Admission confirms
-delivery. The hook cannot match admission to a model read. The reminder model can still run after
-`Stop` while Muse shows “Double checking”. Murmur ignores its model calls. A send that races a
-running turn can queue in Muse. The daemon counts admission once.
+A peer message skips `UserPromptSubmit`, so `PreLLMCall` marks the turn busy. `Interrupt` and
+`StopFailure` end that turn without continuing it. Murmur matches the turn ID so a late interrupt
+cannot end the next turn. Admission confirms delivery. The hook cannot match admission to a model
+read. The reminder model can still run after `Stop` while Muse shows “Double checking”. Murmur
+ignores its model calls. A send that races a running turn can queue in Muse. The daemon counts
+admission once.
 
 On 2026-12-08, Muse 1.4.28 started a turn in an idle Linux terminal through a real Murmur daemon.
 An oversize message stayed in the inbox. A message sent mid-turn was given whole once at `Stop`.
@@ -281,3 +284,9 @@ unknown. A macOS GUI launch was not tried. On Windows Muse returned
 `session_messaging_unavailable`, and an idle message stayed in the inbox. In separate Linux and
 Windows terminal runs with a local model fixture, a notice reached the model after `read_file`
 and the whole unread message reached it at `Stop`. Muse in T3 Code was last checked on 2026-11-21.
+
+On 2026-12-08, Muse 1.4.28 on Linux fired `Interrupt` after Escape and `StopFailure` after a
+terminal model error from a local fixture. Neither turn fired `Stop`. Muse required the
+`Interrupt` handler to run asynchronously. A peer message after the model error started a new
+model call. After Escape interrupted a startup prompt, Muse restored the prompt as a draft. It
+accepted and displayed the peer message, with no model call in the next minute.
