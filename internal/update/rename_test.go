@@ -62,3 +62,31 @@ func TestARenameThatStaysRefusedIsBusy(t *testing.T) {
 		t.Errorf("a rename refused throughout: %v, want errRenameBusy and not os.ErrPermission", err)
 	}
 }
+
+// A rename over a mur.exe marked read-only gets the same refusal from Windows, but no wait ends it:
+// it is os.ErrPermission at once, which Run stops on, not errRenameBusy, which it would try again
+// every hour, downloading the release each time (#1545).
+func TestARenameOverAReadOnlyBinaryStops(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows refuses a rename over a read-only file")
+	}
+	path := filepath.Join(t.TempDir(), "mur.exe")
+	if err := os.WriteFile(path, []byte("running"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0o644)
+	if err := os.WriteFile(path+".new", []byte("the update"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	err := renameRetried(path+".new", path)
+	if !errors.Is(err, os.ErrPermission) || errors.Is(err, errRenameBusy) {
+		t.Errorf("a rename over a read-only file: %v, want os.ErrPermission and not errRenameBusy", err)
+	}
+	if took := time.Since(start); took >= renameTries {
+		t.Errorf("took %v, want no wait for a file nothing will let go", took)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "running" {
+		t.Errorf("in place: %q", b)
+	}
+}

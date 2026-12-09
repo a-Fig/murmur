@@ -89,7 +89,8 @@ information in the request; a network failure waits quietly for the next hour. A
     `latest.json`, making `.git/murmur` if it isn't there, as lookups with updates off do: a daemon
     still running after `mur join --leave` or `mur uninstall` stops within about a second, when it finds
     `joined.json` gone. It covers a binary's folder the daemon can't write (a permission error, or
-    `EROFS` on a read-only file system) and a file system with no hard links.
+    `EROFS` on a read-only file system, or on Windows a binary marked read-only) and a file system
+    with no hard links.
     The watch misses an update at another
     path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
     After those, each clone's daemon is restarted by hand. A development build doesn't watch.
