@@ -15,9 +15,10 @@ import { filesOnly } from "./files.js";
 export { recentPage, feedOf };
 
 // Recent: what agents have been doing, newest first, as much as a render can build quickly (#448).
-// A message opens its conversation. Between the messages are the things sessions did: joined or
-// left, changed their status or tags, committed, and what GitHub says became of pull requests and
-// issues. It is a feed, not a log, so what repeats is one line: a session's status changes close
+// A message opens its conversation. Between the messages are the things sessions did: joined,
+// changed their status or tags, committed, and what GitHub says became of pull requests and issues.
+// A session stopping isn't one (#1502): sessions stop all the time, and the sidebar shows who is
+// running. It is a feed, not a log, so what repeats is one line: a session's status changes close
 // together show the last, and its commits to one branch are counted.
 const RECENT_MAX = 300;
 const RECENT_RUN = 30 * 60 * 1000; // how far apart two of a kind may be and still be one line
@@ -71,6 +72,7 @@ function recentEntries() {
   const runs = new Map();
   const acts = [...ui.acts].sort((a, b) => a.t - b.t);
   for (const a of acts) {
+    if (a.kind === "stopped") continue;
     const who = nameOf(a.addr, a.who);
     if (a.kind === "issue") {
       const repo = (a.repo || "").toLowerCase();
@@ -233,8 +235,6 @@ function activityItem(e) {
   switch (a.kind) {
     case "started":
       return activityLine("logIn", "", e.t, a.id, who, " joined", a.agent && [" as ", a.agent], a.branch && [" on ", actBranch(a.branch)]);
-    case "stopped":
-      return activityLine("logOut", "", e.t, a.id, who, " left");
     case "status":
       return activityLine("activity", "status", e.t, a.id, who, " is now ", h("span", { class: "g-act-quote" }, a.doing), e.n > 1 && h("span", { class: "g-act-more" }, " after " + plural(e.n - 1, "earlier update")));
     case "tags": {
