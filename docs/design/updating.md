@@ -82,8 +82,8 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
     - It records what it finds in the clone's `latest.json`, making `.git/murmur` if needed. A
       daemon still running after `mur join --leave` or `mur uninstall` stops within about a second,
       when it finds `joined.json` gone.
-    - It covers an unwritable binary folder (permission error, `EROFS`) and a file system with no
-      hard links.
+    - It covers an unwritable binary folder (permission error, `EROFS`, or on Windows a binary
+      marked read-only, #1545) and a file system with no hard links.
   - **What the watch misses.** An update at another path, as where Homebrew or Nix points a link at
     a new one, and one written over the same file. Restart each clone's daemon by hand. A
     development build doesn't watch.

@@ -726,8 +726,14 @@ var osFiles = files{renameRetried, os.Link}
 // One still refused at the end is errRenameBusy, not the access-denied error Windows gives, which
 // Go reports as os.ErrPermission: Run takes that to mean the folder can't be written and stops
 // updating until the daemon restarts, where the next hour's try would likely work (#1375).
+//
+// Windows gives the same error for a rename over a file marked read-only, which no wait fixes, so
+// that one is returned as it came, at once, and Run stops on it as before #1375 (#1545).
 func renameRetried(from, to string) error {
 	err := os.Rename(from, to)
+	if err != nil && runtime.GOOS == "windows" && busy(err) && readOnly(to) {
+		return err
+	}
 	for deadline := time.Now().Add(renameTries); err != nil && runtime.GOOS == "windows" && busy(err) && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 		err = os.Rename(from, to)
@@ -736,6 +742,13 @@ func renameRetried(from, to string) error {
 		return fmt.Errorf("%w: %v", errRenameBusy, err)
 	}
 	return err
+}
+
+// readOnly says the file at path is marked read-only, which Go reports on Windows as a mode with no
+// write bits.
+func readOnly(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode().Perm()&0o200 == 0
 }
 
 // errRenameBusy is a rename Windows kept refusing for renameTries, as the file was open.
