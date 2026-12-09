@@ -288,5 +288,7 @@ and the whole unread message reached it at `Stop`. Muse in T3 Code was last chec
 On 2026-12-08, Muse 1.4.28 on Linux fired `Interrupt` after Escape and `StopFailure` after a
 terminal model error from a local fixture. Neither turn fired `Stop`. Muse required the
 `Interrupt` handler to run asynchronously. A peer message after the model error started a new
-model call. After Escape interrupted a startup prompt, Muse restored the prompt as a draft. It
-accepted and displayed the peer message, with no model call in the next minute.
+model call. After Escape, Muse accepted and displayed the next peer message. It made no model call
+during a 65-second trace after interrupting a startup prompt or a 45-second trace after interrupting
+a peer-started turn. The startup prompt came back as a draft. The peer-started turn left the input
+empty.
