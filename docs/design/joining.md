@@ -236,9 +236,13 @@ of this machine's clones (`internal/clones`). Each shared entry can serve every 
   or its `sessions` links to. Deleting it could hide joined clones from every later uninstall. That
   is so when a clone is kept, the record couldn't be read or cleaned up, or a file in it named as a
   clone's is a link. The report points to where it says more instead. A clone that joins after the
-  last listing isn't covered: the report can still say to delete the folder. Nor does this keep what
-  the clones share: the counts skip a clone's file that is a link, which Murmur doesn't make, so
-  those files can still be deleted while it is there (#1356).
+  last listing isn't covered: the report can still say to delete the folder.
+- **A clone's file on the record that is a link counts as a clone** (#1356), wherever it points,
+  even nowhere now: `clones.List` follows it, and the clone may be on a drive that isn't mounted. So
+  what the clones share stays, and the report names the link and says to delete it if its clone is
+  gone for good, since running uninstall again won't help while its target is away. Uninstall never
+  follows or deletes one. Murmur doesn't make these links; a folder named like a clone's file
+  doesn't count.
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it, and lock it
   after, while another daemon locks the file made in its place. Both would write, and one save of
   the settings could be lost. So the updater, a save of the settings and uninstall each check that
