@@ -250,7 +250,10 @@ func RefreshHermes() (bool, error) {
 // RefreshHermesStatus runs RefreshHermes and also reports whether the plugin in the calling Hermes
 // home, HERMES_HOME's profile, is now current for this binary: rewritten just now, or already so
 // from an earlier refresh (#1499). Only that one is the plugin the caller's gateway loads: a sibling
-// profile's being current says nothing of it, and a restart wouldn't help (#1518).
+// profile's being current says nothing of it, and a restart wouldn't help (#1518). A gateway that
+// serves several profiles keeps HERMES_HOME at the one it started with, and the plugin this guard is
+// for, from before #1499, passes nothing that names the profile, so there the answer is still that
+// home's, as before.
 func RefreshHermesStatus() (ready, updated bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
