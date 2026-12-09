@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
@@ -121,12 +122,18 @@ func TestMessageForEveryoneReachesAThreadOnce(t *testing.T) {
 	})
 }
 
-// awaitDrop waits until the daemon has seen session id's connection close: from then on it refuses
-// the session's requests, as it does those of any session not connected.
+// awaitDrop waits until the daemon has seen session id's connection close, which lookup says
+// (Dropped, or not Running once the grace is over) without acting as the session. It asked by reading the session's inbox until that was
+// refused, but a read that came before the drop was seen succeeded and took the messages waiting
+// there, so a test that then waited for one to be handed over waited in vain (#1522).
 func (d *device) awaitDrop(id string) {
 	d.t.Helper()
+	dev, _ := bus.SplitAddr(d.do(proto.Request{Op: proto.OpPing}).Self)
+	addr := bus.Addr(dev, id)
 	eventually(d.t, "the daemon to see "+id+"'s connection close", func() bool {
-		return d.do(proto.Request{Op: proto.OpInbox, Session: id}).Error != ""
+		r := d.do(proto.Request{Op: proto.OpLookup, Name: addr})
+		// Stopped once its grace has run out, as a slow poll may first see it: refused as well.
+		return r.Lookup != nil && (r.Lookup.Dropped || !r.Lookup.Running)
 	})
 }
 
