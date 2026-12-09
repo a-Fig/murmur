@@ -25,13 +25,12 @@ import (
 // refused, as Murmur never writes one. A seal that doesn't hold, or one with another key, is refused
 // whatever the policy says.
 //
-// Nothing turns the setting on in v0.5.7 (#1471, setRepoSigned): this release has every device
-// sign, and a later one requires it (#1473). A mesh that already has it on keeps it. A refused
-// message from a device on an older version gets its sender one notice saying which version it
-// needs (signNoticeLocked).
+// v0.5.7 signs every event so it can keep sending when a later release requires signing (#1473).
+// A refused message from an older device gets its sender a notice with the minimum version
+// (signNoticeLocked).
 
-// SignedVersion is the first release with "require signed messages": what a refused sender is
-// told to update to. The release sets it.
+// SignedVersion is the first release that seals every event, and the minimum version in the
+// notice sent to an older device.
 const SignedVersion = "v0.5.7"
 
 // signNoticeFrom is the session part of a refusal notice's sender (signNoticeLocked). Versions from

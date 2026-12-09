@@ -13,26 +13,25 @@ import (
 )
 
 func TestSigningPolicyChangeRequiresDaemonSupport(t *testing.T) {
-	for _, protocol := range []int{30, 31, 32} {
-		gitDir := stateOnly(t)
-		d := startStandIn(t, gitDir, protocol)
-		c, err := Connect(t.Context(), gitDir, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		on := false
-		resp, err := c.Do(t.Context(), proto.Request{Op: proto.OpRepoMode, RequireSigned: &on})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// 31 is a nightly or v0.5.7-rc.1, which would turn the setting on, or write Off over none (#1471).
-		if protocol < 32 {
-			if d.got(proto.OpRepoMode) || !strings.Contains(resp.Error, "Update Murmur and restart the daemon") {
-				t.Errorf("protocol %d: expected an update error before sending, got %+v", protocol, resp)
+	for _, protocol := range []int{30, 31, 32, 33, 34} {
+		for _, on := range []bool{true, false} {
+			gitDir := stateOnly(t)
+			d := startStandIn(t, gitDir, protocol)
+			c, err := Connect(t.Context(), gitDir, false)
+			if err != nil {
+				t.Fatal(err)
 			}
-			t.Log(resp.Error)
-		} else if !d.got(proto.OpRepoMode) {
-			t.Error("protocol 32: the signing change did not reach the daemon")
+			resp, err := c.Do(t.Context(), proto.Request{Op: proto.OpRepoMode, RequireSigned: &on})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if protocol < 34 {
+				if d.got(proto.OpRepoMode) || !strings.Contains(resp.Error, "Update Murmur and restart the daemon") {
+					t.Errorf("protocol %d, on=%v: expected an update error before sending, got %+v", protocol, on, resp)
+				}
+			} else if !d.got(proto.OpRepoMode) {
+				t.Errorf("protocol %d, on=%v: the signing change did not reach the daemon", protocol, on)
+			}
 		}
 	}
 }

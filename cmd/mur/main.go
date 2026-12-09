@@ -95,8 +95,8 @@ For humans:
                                 show or change repo encryption. To turn it off, put --allow-plaintext
                                 before mode.
   mur owner subagents [on|off]  show or change whether subagents can use Murmur in this repo (on by default)
-  mur owner signed off          stop requiring signed messages, in a repo that requires them. Turning it
-                                on comes in a later release
+  mur owner signed on|off       require signed messages. While on, devices older than v0.5.7
+                                need to update for their messages to be delivered
   mur rotate [--force]          make a new team key if a collaborator has left the repo (listed with gh),
                                 so what is written from now on can't be read by them; --force always does.
                                 First remove every other way they can push (deploy keys they added, team
@@ -735,7 +735,7 @@ func runOwner(ctx context.Context, args []string, out io.Writer) error {
 			}
 		}
 	default:
-		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], mur owner subagents [on|off], or mur owner signed off")
+		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], mur owner subagents [on|off], or mur owner signed on|off")
 	}
 	gitDir, err := client.FindGitDir(ctx, *dir)
 	if err != nil {

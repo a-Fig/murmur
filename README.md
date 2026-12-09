@@ -137,6 +137,7 @@ for in T3 Code runs `mur who` and `mur send` in its thread's shell instead.
 | `mur init [--no-push\|--refs-only]` | Sets the repo up for Murmur (once per repo). `--refs-only` leaves its files alone. |
 | `mur owner` | Shows the mesh owner. For a new mesh, this is the clone that ran `mur init`. Ownership lives in that clone's `.git/murmur`, so run `mur owner transfer DEVICE` before you delete either. |
 | `mur owner mode [team\|private\|off]` | Shows the repo's encryption mode. The mesh owner can change it. Turning it off requires `mur owner --allow-plaintext mode off`. |
+| `mur owner signed on\|off` | Sets whether the repo requires signed messages. The mesh owner can also change this in Repo settings. |
 | `mur owner subagents [on\|off]` | Shows or changes whether subagents can use Murmur in this repo (on by default). Only the mesh owner can change it. |
 | `mur subagents [on\|off]` | Shows or changes whether this device's subagents can use Murmur in this repo (off by default). Both this and the repo setting must be on. |
 | `mur join`             | Joins this clone. Usually your agent runs it after asking you. |
@@ -171,6 +172,10 @@ push access can read the team's messages, including Team history. In **Private**
 device and the devices addressed at send time can read a new message. In **Off**, anyone who can
 read the repo can read new traffic. The mesh owner chooses the [mode](docs/design/encryption.md#repo-encryption-modes).
 Existing history keeps the protection it had when written. Keep secrets out of messages.
+
+From the stable release after v0.5.7, new meshes require signed messages. On upgrade, the owner's
+daemon turns the setting on if it was never set. While it's on, devices need v0.5.7 or newer for
+their new messages to be delivered.
 
 **Whatever can push to the repo can join.** That includes a deploy key with write access, and a
 GitHub Actions workflow that runs a pull request's code with a write token (`pull_request_target`):

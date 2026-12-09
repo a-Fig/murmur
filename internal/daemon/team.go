@@ -601,9 +601,17 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 		return "", false, errAutoStale
 	}
 	rotate := ask != nil && ask.rotate
-	if o := d.st.TeamOwner; o != nil && o.Seq == 0 && d.isOwnerLocked() && d.checkOwnerHistoryLocked() == nil {
-		policy := o.Policy
-		recs = append(recs, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, Policy: &policy, At: now})
+	if o := d.st.TeamOwner; o != nil && d.isOwnerLocked() && d.checkOwnerHistoryLocked() == nil {
+		autoSign := ask == nil && synced && d.teamReadSeq != 0 && o.Policy.RequireSigned == nil && d.defaultSigning()
+		if o.Seq == 0 || autoSign {
+			policy := o.Policy
+			if autoSign {
+				// The first successful sync gives the owner the log tips. Older devices can read
+				// the cutoff history, and the usual notice tells them when a new message is refused.
+				d.requireSigningLocked(&policy)
+			}
+			recs = append(recs, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, Policy: &policy, At: now})
+		}
 	}
 	var nextPolicy *bus.RepoPolicy
 	if ask != nil && ask.policy != nil {
@@ -630,11 +638,6 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 		if err := d.checkOwnerLocked(); err != nil {
 			d.mu.Unlock()
 			return "", false, err
-		}
-	} else if o := d.st.TeamOwner; o != nil && o.Policy.RequireSigned == nil && d.isOwnerLocked() && d.defaultSigning() {
-		// A stable owner turns on signing when the policy has no setting yet.
-		if policy, err := d.nextRepoPolicyLocked(repoPolicyChange{}); err == nil {
-			nextPolicy = &policy
 		}
 	}
 	if rotate {
@@ -685,11 +688,11 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 			// (acceptTeamAdminLocked). Alone, it was a second push right after this one, which went
 			// to the remote ahead of a starting session's presence (TestSessionStartPushesPresenceFirst).
 			policy := bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
-			if on := d.defaultSigning(); on || d.opt.MeshSigning == "off" {
-				policy.RequireSigned = &on
-				if on {
-					policy.SignedTips = d.signedTipsLocked()
-				}
+			if d.defaultSigning() {
+				d.requireSigningLocked(&policy)
+			} else if d.opt.MeshSigning == "off" {
+				off := false
+				policy.RequireSigned = &off
 			}
 			recs = append(recs, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, Policy: &policy, AdminSeq: 1, At: now})
 		}

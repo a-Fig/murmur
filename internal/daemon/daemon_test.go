@@ -155,12 +155,14 @@ type device struct {
 	// about a device that doesn't, or can't, hold it.
 	noKey bool
 	// signing is what a mesh this device makes has for "require signed messages": "" off, as the
-	// tests written before it expect, "on", or "older" (the daemon's MeshSigning); "release" is a
-	// release's daemon, with no MeshSigning, which nothing turns it on in.
-	signing string
-	c       *client.Client
-	stop    func()
-	done    chan struct{} // closed when the daemon's Run has returned
+	// tests written before it expect, "on", or "older" (the daemon's MeshSigning); "release" uses
+	// binaryVersion with no MeshSigning override.
+	signing       string
+	binaryVersion string
+
+	c    *client.Client
+	stop func()
+	done chan struct{} // closed when the daemon's Run has returned
 }
 
 // testStale is how long a test device's presence may go unchanged before others call it stale,
@@ -279,7 +281,8 @@ func (d *device) start() {
 			ReceiptGather: 200 * time.Millisecond, ReceiptGap: 200 * time.Millisecond, TellWait: d.tellWait,
 			Consent: d.consent, ConsentPoll: d.consentPoll,
 			PageOpen: d.pageOpen, PageMessages: d.pageMsgs, PageAddr: d.pageAddr, SnapshotTimeout: snapshot, TitleEvery: titleEvery, ThreadState: d.threadState, ThreadOf: d.threadOf,
-			CodexLineage: d.codexLineage, Clones: d.clones, Joined: d.joined, Log: logger, ListCollaborators: d.listCollaborators, MeshSigning: meshSigning(d.signing)})
+			CodexLineage: d.codexLineage, Clones: d.clones, Joined: d.joined, Log: logger, ListCollaborators: d.listCollaborators,
+			MeshSigning: meshSigning(d.signing), BinaryVersion: d.binaryVersion})
 		if err != nil {
 			d.t.Errorf("daemon: %v", err)
 		}

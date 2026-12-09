@@ -176,13 +176,12 @@ type Options struct {
 	// ListCollaborators lists GitHub collaborators for automatic rotation. Tests can supply
 	// a stand-in for the authenticated GitHub CLI.
 	ListCollaborators func(context.Context, string) ([]string, error)
-	// BinaryVersion is the running binary's version. Nothing reads it in v0.5.7 (#1471): it is kept
-	// for the release that turns signing on by default again, in stable releases only (#1473).
+	// BinaryVersion is the running binary's version. Stable releases after v0.5.7 require
+	// signed messages by default.
 	BinaryVersion string
 	// MeshSigning is for tests of "require signed messages": "on" turns it on in a mesh this daemon
 	// makes and for a policy with no setting, "off" writes it off in such a mesh, and "older" writes
-	// no setting, as an owner from before it. With any of them the setting can be turned on by hand.
-	// Empty, as in every release, nothing turns it on (#1471).
+	// no setting, as an owner from before it. Empty uses BinaryVersion.
 	MeshSigning string
 	// Version, if set, is this binary's version and what is known of a newer release, for the
 	// page (#240). The daemon adds whether an installed update is waiting. The page calls for
@@ -1220,6 +1219,9 @@ type state struct {
 	// dropping unknown policy fields; it drops this unknown top-level field too, so re-upgrading
 	// forces a team history replay and restores SubagentsOff.
 	SubagentPolicyCached bool `json:"subagentPolicyCached,omitempty"`
+	// SigningPolicyCached is dropped by pre-34 daemons, which can lose the last explicit
+	// signing policy and cutoff when a later policy omits them.
+	SigningPolicyCached bool `json:"signingPolicyCached,omitempty"`
 	// Explained is, for each of this device's sessions, by its name as Tags is, the people whose
 	// first message to it said in full that they see only what the session sends (#345); their
 	// later messages end with the line an agent's do (see explained.go).
@@ -1933,6 +1935,7 @@ func (d *Daemon) loadState() error {
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
 		d.st.SubagentPolicyCached = true
+		d.st.SigningPolicyCached = true
 		d.loadPersonGroups(written)
 		return nil
 	}
@@ -1955,17 +1958,15 @@ func (d *Daemon) loadState() error {
 		}
 		d.st = state{}
 	}
-	if d.st.TeamPolicyV < teamPolicyVersion || !d.st.SubagentPolicyCached {
-		// The policy was cached by a daemon that didn't know every field, and dropped what it didn't
-		// know: AutoRotate, say, after a downgrade and upgrade (Sol's review of #1289), or
-		// SubagentsOff after rolling back to v0.5.7, which keeps teamPolicyCacheV >= 2 but drops
-		// subagentPolicyCached (#1499). The team history holds the signed policy, so it is read
-		// again from its root, and writes wait for that read.
+	if d.st.TeamPolicyV < teamPolicyVersion || !d.st.SubagentPolicyCached || !d.st.SigningPolicyCached {
+		// Older daemons can drop fields or lose the last explicit setting even when they keep
+		// teamPolicyCacheV intact. Restore the policy from signed history before writing.
 		if d.st.TeamOwner != nil {
 			d.st.TeamOwnerChecked = false
 		}
 		d.st.TeamPolicyV = teamPolicyVersion
 		d.st.SubagentPolicyCached = true
+		d.st.SigningPolicyCached = true
 	}
 	if d.st.TeamTip != "" && !d.st.TeamOwnerChecked && d.st.TeamReplayThrough == "" {
 		// The read from the root goes to the cached tip at least. With it named as the target, a

@@ -49,7 +49,7 @@ func main() {
 	taken := flag.Bool("taken", false, "start with an account named maya, a name the registry gives to the person on maya-mbp (#268)")
 	offer := flag.String("offer", "", "semicolon-separated cross-repo account offers as name[:nick]@repo (for #1277 screenshots/testing)")
 	owner := flag.Bool("owner", false, "this device owns the mesh, so Repo settings can change the repo policy: team encryption, files allowed, automatic rotation off. With -repos, each repo has a policy of its own")
-	signed := flag.Bool("signed", false, "with -owner or -member: the repo already requires signed messages, as one a nightly turned on, so Repo settings shows that row. No release turns it on (#1471)")
+	signed := flag.Bool("signed", false, "with -owner or -member: start with Require signed messages on")
 	member := flag.Bool("member", false, "maya's device owns the mesh, so Repo settings shows that policy and can't change it")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
@@ -921,13 +921,7 @@ func (f *fixtures) SetRepoPolicy(_ context.Context, change web.RepoPolicyChange)
 	case change.AllowFiles != nil:
 		f.policy.AllowFiles = *change.AllowFiles
 	case change.RequireSigned != nil:
-		// As the daemon's setRepoSigned (#1471): on is refused, and off writes nothing over no setting.
-		if *change.RequireSigned {
-			return fmt.Errorf("Require signed messages can't be turned on in this version of Murmur. A later release brings it, once every device signs what it sends.")
-		}
-		if f.policy.RequireSigned != nil {
-			f.policy.RequireSigned = change.RequireSigned
-		}
+		f.policy.RequireSigned = change.RequireSigned
 	case change.AutoRotate != nil:
 		f.policy.AutoRotate = *change.AutoRotate
 	case change.AllowSubagents != nil:
