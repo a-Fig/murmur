@@ -18,7 +18,7 @@ Only what a browser tab can't do:
   three at most at once. Windows shows a balloon from the notification-area icon (a toast on 10 and
   11, none under Do not disturb); clicking it brings the window up. macOS uses `osascript`, so the
   banner is Script Editor's: a binary outside an app bundle has no bundle identifier, which
-  `UNUserNotificationCenter` needs. Linux uses `notify-send`.
+  `UNUserNotificationCenter` needs. Linux uses `notify-send` where it is installed.
 - **Links to other sites open in the browser**, never in the window. A window that ends up on
   another page anyway (a file dropped on it) goes back to the clone's page within 10 seconds.
 
@@ -103,7 +103,8 @@ no such check, so an app under another window still counts as looked at.
 A daemon can still go: a crash, `mur stop`. Every 10 seconds the window asks for its clone's page,
 starting the daemon if it isn't running, and follows it if the port changed. So `mur stop` with the
 app open is undone within 10 seconds, and says so (#639). Leaving the repo isn't undone, as a clone
-that left is never started again.
+that left is never started again. A daemon that keeps failing to start is logged once, not every
+10 seconds.
 
 ## Starting it
 

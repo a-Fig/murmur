@@ -42,7 +42,8 @@ it outlives that session.
     inbox notice with the reason in plain words ("the push kept timing out"), not git's.
   - A stopping daemon gives up what is pending and keeps nothing across a restart. It first asks the
     remote, for 5 s at most and only in the stop's first 5 s, so a send that did land isn't called
-    not sent (#857). A stop waits up to 20 s for background work (`internal/daemon/pending.go`).
+    not sent (#857). A stop waits up to 20 s for background work. A send
+    whose push ends unsure as it stops says so (`internal/daemon/pending.go`).
 - **A stopped session's inbox is kept 24 hours**, across daemon restarts, and given back if the
   session returns.
   - A session still connected when the daemon stops counts as stopped from then (#736).
@@ -100,8 +101,8 @@ message to T3, so reading the file is running code as the user.
   takes one for no daemon and sends it nothing, not even a stop, which could hand the token (also
   the proof's key) to a process that had taken the port. Such a daemon exits 10 minutes after its
   last session (#1414).
-- **It answers before its first sync** (#372). That sync may take its whole 10 s, past the
-  15 s a starter waits on Windows. A registration, `who`, `send`
+- **It answers before its first sync** (#372). The sync can take 10 s, and on Windows a first
+  start can pass the 15 s a starter waits. A registration, `who`, `send`
   and `lookup` still wait for the sync, at most 10 s, so what they see includes the backlog.
 - **A send doesn't wait out a slow sync** (#738). After its push lands, a write to this device's log
   queues its own event for the sessions on this device, which needs the lock a sync holds through

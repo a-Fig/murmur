@@ -26,15 +26,15 @@ agent) and `internal/mcpserver`.
   Claude Code. Each agent's session ID is hashed into the Murmur ID. Muse's and OpenCode's begin with
   the time, so raw prefixes collide. Claude Code's is hashed too (#51), since six raw characters put 24
   bits of it in every address on the bus. A conversation from before that change resumes at a new
-  address with its name; the old address forwards to it, and other devices label later messages by the
-  new one once it stops, because the registry keeps the name at the old one (T3 threads avoid this with
-  `threadIDLocked`). A session of the shared OpenCode server registers at its first call and drops after
+  address with its name, and the old address forwards to the new one. The registry keeps the name at
+  the old address, so once the old conversation stops, other devices label its later messages by the
+  new address (T3 threads avoid this with `threadIDLocked`). A session of the shared OpenCode server registers at its first call and drops after
   30 quiet minutes.
 - **Delivery.** In T3, `t3 thread send` needs nothing new: an OpenCode or Muse thread takes a message
   as a turn and answers with `send`. Outside T3, Muse terminals on Linux use
   [session messaging](handoff.md#muse-code-in-a-linux-terminal) (#1500), and an idle Muse terminal on
   macOS or Windows, or Grok, gets messages in the inbox. Hooks give notices mid-work for Grok (#225),
-  Muse (#461), Pi (#205), OpenCode 2 (#431) and OpenCode 1 (#446); Pi and both OpenCodes (#135) also get
+  Muse (#461), Pi (#205), OpenCode 2 (#431) and OpenCode 1 (#446); Pi, OpenCode 2 (#135) and OpenCode 1 (#446) also get
   turns when idle. See [handoff](handoff.md).
 - **OpenCode 2's plugin** (#431, #455). OpenCode 2 has no Claude Code-style hooks, so join writes
   `plugins/murmur.js` to its config directory, which OpenCode loads without a config entry. It runs
@@ -69,10 +69,12 @@ agent) and `internal/mcpserver`.
   - *A turn when idle.* The plugin opens a socket that takes Claude Code's messaging-socket lines, as
     Pi's extension does, and gives its address and token to the MCP server with the ID. The daemon hands
     an idle session its message as it does Pi's, as a prompt the terminal UI shows.
-  - *Children.* A `task` child has a `parentID`, runs no hook and gets no turn. Its Murmur calls go
-    through its parent's server, so it sends as the parent and reads the parent's inbox.
+  - *Children.* A `task` child has a `parentID`, runs no hook and gets no turn (read in the source,
+    not tried). Its Murmur calls go through its parent's server, so it sends as the parent and reads
+    the parent's inbox. The plugin could refuse them in `tool.execute.before` (not tried).
   - *Under T3* the plugin does nothing (`T3CODE_CLI_PATH` in OpenCode's environment); T3 hands the
-    thread a message as a turn when its turn ends.
+    thread a message as a turn when its turn ends. Nobody has tried the plugin in T3, where its turn
+    at an idle session's Stop would be one T3 didn't start.
   - *Not covered.* Two sessions at work at once in one process (`opencode serve` with two clients)
     share one session's messages, and a turn goes to the one at work last. A server killed by a signal
     leaves its socket file in the temporary directory. Untried: Windows (the socket is a named pipe
@@ -183,7 +185,7 @@ Muse's identity (#461).
     call after `Stop` would mark the session at work again. It also skips the reminder model's
     `PreLLMCall` (1.4.28 on Linux), which uses the terminal's session ID.
   - A subagent shares its parent's `MUSE_SESSION_ID` ([delegates](delegates.md)), so it is skipped the
-    same way if its hooks carry an ID of its own.
+    same way if its hooks carry an ID of its own (not tried).
 - **Its environment.** A hook gets no APPDATA, which it uses to find its session's record, so on
   Windows it takes the folders Windows records for any of APPDATA, LOCALAPPDATA and USERPROFILE that are
   unset. A user who moved APPDATA for Muse's MCP server alone isn't followed; the hook then uses its
@@ -266,8 +268,8 @@ join wrote, and a stand-in for Cursor's process ran the hook against a real daem
   - A turn for an idle chat (#923; `agent --resume <id> -p` is the way in).
   - T3 Code (#924): one process runs every Cursor thread, and nothing in the hook's payload or the
     server's environment says which is which. That process isn't Cursor's command line, so no chat is
-    paired with a server, the server doesn't wait, and messages wait in `inbox`. The editor is handled
-    the same way.
+    paired with a server, the server doesn't wait, and messages wait in `inbox`. The editor reads the
+    same files and wasn't tried; it is handled the same way.
   - Past `loop_limit` follow-ups in a row Cursor runs no `stop` hook, so the daemon keeps that session
     at work until its next prompt.
   - A second chat in the same `agent` process is unknown to the daemon.
@@ -302,7 +304,7 @@ Added at Tyler's request (#975: #1183, #1184). Read in Nous Research's hermes-ag
 `mur join` gives tools only to agents it knows, so an agent T3 runs that Murmur has no join for (fx,
 any ACP-registry agent) had none (#913, Tyler approved option 2). Every harness can run a command, so
 `mur who`, `mur send`, `mur inbox` and `mur status` do what the tools of those names do
-(`internal/mcpserver/commands.go`, rendered by `internal/view`). Tyler's rule (#1118): every tool that
+(`internal/mcpserver/commands.go`, rendered by `internal/view`). Tyler's rule (2026-11-23, #1118): every tool that
 can be a command without exorbitant effort is one, so `mur lookup` (#1119), `mur tags` (#1120) and
 `mur mute` (#1121) are commands too.
 

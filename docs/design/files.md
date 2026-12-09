@@ -42,8 +42,8 @@ What each switch does:
     show it (#859).
   - Files a session sends another on the same device are already there, so they are shown.
   - Turned on again (by a person, the owner's policy, or a daemon starting with it on), the daemon
-    fetches files of inbox messages that came without them (#1316), new messages' first. Until each
-    arrives, the session is told its future path and that it is on its way.
+    fetches the files of messages still in an inbox that came without them (#1316). A new message's
+    files are fetched before these. Until each arrives, the session is told its future path and that it is on its way.
   - Each message is fetched this way once (`FilesDone`), so a failed fetch, or files deleted to stay
     under `FilesHeld`, isn't repeated every start. A message older than `FileKeep` is left alone.
 - **`lookup` shows them, every time:** one `files:` line (Tyler, 2026-11-17). For a session here it
@@ -53,8 +53,9 @@ What each switch does:
   - It uses the last presence read with its box open (`peerFilesLocked`), which stands while a newer
     one is fetched, waits, doesn't open, or is refused. So a device never flickers to unknown as it
     republishes, and a switch turned shows a fetch late. Nothing read is `takes: unknown`.
-  - Nothing says a device predates files: such a claim kept proving wrong for upgraded devices
-    (reviews of #865), and daemons update within the hour ([updating](updating.md)). Since #1408 the
+  - Nothing says a device predates files (Tyler, 2026-11-17): such a claim kept proving wrong for
+    upgraded devices (reviews of #865), and daemons update within the hour
+    ([updating](updating.md)). Since #1408 the
     `files` flag isn't read, so a daemon older than v0.5.0 is shown as taking files.
 - **The path limit stays** as a second guard when sending is on ([What is checked](#what-is-checked)).
 
@@ -129,7 +130,8 @@ Tyler left the numbers to us (2026-11-15): `MaxFiles`, `MaxFile` and `MaxFilesTo
     sleeping machine counts at most the cap, so a ref only waits longer.
   - A note of a ref that is off the remote goes at the next prune (#747). A ref is pushed before the
     event naming it, so one not listed was deleted.
-  - Some refs stay: one whose message failed after its push, one in a log this device can't open, and
+  - Some refs stay, as no event this device read names them (the sweep never reaches them): one
+    whose message failed after its push, one in a log this device can't open, and
     one sent before it first ran.
 - **A send to several recipients uploads once** (#739). Each recipient gets its own message (#520),
   and a file is sealed to its ref, so a send of the same files (names and contents) within 10
@@ -178,18 +180,18 @@ Tyler left the numbers to us (2026-11-15): `MaxFiles`, `MaxFile` and `MaxFilesTo
     `HEAD` (a regular file or a link into `refs/`) and an `objects` directory, `objects` link, or
     `commondir` file or link. The daemon checks for those links without following them.
   - **Other refusals:** paths it can't open, including volumes mounted as folders, and Windows
-    network paths (`\\host\share`, `\/host/share`, `\\?\`), refused before anything as looking signs
+    network paths (`\\host\share`, `\/host/share`, `\\?\`), refused before any look, since a look signs
     in to that host as the user. `~/.claude` is out too, though a pasted screenshot may be there: it
     holds Claude Code's credentials and every conversation. A refusal says to copy the file into the
     temp folder. If the clone's git directory can't be opened, the send is refused first and says to
     send text alone. The page's uploads aren't paths and aren't limited.
   - **Handles, not paths.** Each folder is opened as an `os.Root`, and every later look and the read
     go through that handle, so the folder checked is the one read even if its path becomes a link.
-    From the folder down, each part is looked at in its parent's handle and opened as a handle of
+    The folder a file lands in (the landing folder) is found, and the git directory refused, by what
+    each folder is, not how its path is spelled, so `.GIT`, a short Windows name (`RUNNER~1`) or an
+    alias doesn't get around them. From the landing folder down, each part is looked at in its parent's handle and opened as a handle of
     its own, which must be the folder looked at (#773). A path's links are followed one part at a
-    time, through its volume's handle, which refuses a link to a share. The landing folder is found,
-    and the git directory refused, by what each folder is, not how its path is spelled, so `.GIT`, a
-    short Windows name (`RUNNER~1`) or an alias doesn't get around them. A link met in the folder
+    time, through its volume's handle, which refuses a link to a share. A link met in the folder
     after that can only have been swapped in, and is refused. A Windows reparse point that leads
     nowhere (a OneDrive file not yet downloaded) is the file it stands for.
   - **Finding the worktree** (#772). The nearest folder above the file with a `.git` that, through

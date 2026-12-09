@@ -126,11 +126,12 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
   - The page sends the version it showed, and the updater installs only that one. If GitHub now has
     another (a newer release, or a stable one where a nightly was shown before the channel
     changed), it installs nothing, and the row shows the release it found, or no "X is out" if that
-    one isn't newer than the one running.
+    one isn't newer than the one running. With updates on, a newer one installs on its own at the
+    next check, 10 s later.
   - The request returns at once; the row says "Installing it", then "Installed" with Restart now,
     or why it failed.
-  - *Not offered* while updates are on and working (a newer release installs at the next check,
-    10 s later), while an update waits for its restart, once this daemon's updater has stopped
+  - *Not offered* while updates are on and working (they install it within the hour, or at once
+    after a change), while an update waits for its restart, once this daemon's updater has stopped
     installing (nothing would act on it), or while `MURMUR_NO_UPDATE` is set, which may mean
     something else manages the binary.
   - *When the updater has stopped installing*, About says how to install by hand (#1217), and the

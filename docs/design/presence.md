@@ -63,8 +63,8 @@ session made a commit, so the daemon watches tool calls.
   `cd ../other && git commit` and `git -C ../other commit` aren't credited. A subagent's hooks carry
   the parent's session ID, so its commits are the parent's.
 - **What it costs.** A call that cannot run a command (`Read`, `Edit` and the like, named in
-  `internal/hook`) isn't bracketed. The start is one `git` process the call waits for, or an earlier
-  commit would count as new.
+  `internal/hook`) isn't bracketed. The start is one `git` process, and the call must wait for it,
+  or a commit made before the snapshot would count as old history; the end is answered at once.
 - **It never stops a call.** `PreToolUse` waits at most 5 s for the daemon. Claude Code's hook
   prints nothing and Antigravity's returns `{"decision":"allow"}`.
 - **Where it is kept.** Each session's latest 100 credited commits are in `state.json` only, for 24
@@ -102,7 +102,8 @@ whose it is, so a device can have a nickname, such as its owner's name (#190).
   device can still say any nickname, so it proves nothing about whose a device is.
 - **Its form is a person's name's** (`bus.ValidNick`), so it never reads as a session's name.
 - **Shown after the ID, in words**: `who` and `lookup` print `tyler-laptop-3f2a, called tyler`.
-  Shown first, agents read it as an address (#542). A send or a lookup
+  Shown first, where a session's name goes, an agent read it as an address and sent to it (#542).
+  A send or a lookup
   to a name that is only a nickname is refused with the device's ID. A person's name stays the
   person's address, and a device's ID stands before any nickname, even for a device whose presence
   has gone but whose log is on the bus.

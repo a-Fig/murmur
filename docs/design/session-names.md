@@ -44,7 +44,7 @@ bus, so the event format is unchanged and a daemon that knows no names routes by
 - **A Codex session outside T3 follows its thread** (#36). Codex's MCP server learns the thread ID at
   its first tool call (`_meta.threadId`), and the key is then `codex:<threadId>`. Codex keeps the ID
   across resume and compaction and renews it on `/new`, `/clear` and a fork, the life a name should
-  have. A Codex CLI session whose server restarts has a new name until its first tool call.
+  have. A Codex CLI session whose server restarts has a new name until its first tool call, then takes the thread's name back, as a T3 thread does.
 - **A Codex thread that moves between programs keeps its name** (#568). When another program resumes
   a thread (as the app does one begun in the command line; read in openai/codex at 5cb38e7, the app
   wasn't run), Codex keeps the thread ID, and each program starts its own MCP server. Once the first
@@ -79,7 +79,7 @@ bus, so the event format is unchanged and a daemon that knows no names routes by
   - A T3 session that registers before it knows its thread has an ID made from its Claude session, as
     the command line's is, so the name's address can't say which the name was given to. A name given
     first to such a T3 session is recorded (`NamedInT3`), and only such a name lets the thread take
-    that address. A session from before #643 has no record, so if it finds its thread after the
+    that address. A session from before #643 that registered before it knew its thread has no record, so if it finds its thread after the
     upgrade it gets an address made from the thread; its name doesn't change.
   - Cost: after `/clear` in T3 the thread keeps the old conversation's name, but its Claude session
     is new, so the rule no longer matches the two. Whichever registers while the other runs gets a
@@ -104,7 +104,7 @@ bus, so the event format is unchanged and a daemon that knows no names routes by
     listed) read the registry from its start and write the snapshot if the name isn't there. A push
     clears a repair only if it is a new root holding every name in use when it lands, since a sync can
     find a name lost while the push is out.
-  - *Trust.* This gives no one more than push access already does. Whatever a presence names, fresh
+  - *Trust.* This lets a presence cause a rewrite of the registry, but gives no one more than push access already does. Whatever a presence names, fresh
     or stale, is used for good on every daemon that reads it and goes into any later snapshot. A seal
     shows a presence is its device's, not that the device is real ([encryption](encryption.md)).
 - **Sending to a name.** A name is looked up in this device's sessions, then in this device's record
@@ -154,7 +154,8 @@ bus, so the event format is unchanged and a daemon that knows no names routes by
   - One ID can hold several names over time (after `/clear`), so a message sent by name also carries
     it, as `toName` (#45). The receiving daemon forwards by that name, not the address's last name,
     even while the session at the address runs. A message in a kept inbox goes to the next session to
-    take the name it carries. A daemon from before that ignores the field and goes by the address.
+    take the name it carries. A daemon from before that ignores the field and goes by the address. It stays at the address when
+    no other session has taken the name since.
   - The sending device's mute, offline and do-not-disturb checks still look at the address's session.
   - A session that comes back under its own ID still takes its whole inbox, including messages for a
     name it left (#847).

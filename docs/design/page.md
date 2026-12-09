@@ -175,9 +175,9 @@ from memory, so a poll makes no git call. Writing from the page is in
     leaves the file alone until the next save, by its page or a later All repos change, replaces it.
     It can't tell which writes the repo had taken, so it takes only those after it first reads the
     record; changes made while it was stopped are skipped until picked again.
-  - *Files.* **Agents too** is off for sending and receiving files, even if it was on before, until
-    the person turns it on, in the repo or on All repos. Turning a main switch on doesn't turn it
-    on. The tab holds the person's own settings, never a repo's policy: where the mesh owner has
+  - *Files.* If the daemon can't use `settings.json`, **Agents too** is off for sending and
+    receiving files, even if it was on before, until the person turns it on, in the repo or on All
+    repos. Turning a main switch on doesn't turn it on. The tab holds the person's own settings, never a repo's policy: where the mesh owner has
     turned files off they stay off whatever the tab says, taking effect once the owner allows files
     again. Its Files section says so.
   - *Per repo only.* Availability, each session's own choices, the account and Mutes, since they

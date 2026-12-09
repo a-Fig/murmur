@@ -48,8 +48,10 @@ availability state (#186) removed (2026-11-08), so no tag carries behavior excep
   - If it stops before its name lands, they go with its inbox (#503). A session whose daemon stopped
     or was killed with it counts as stopped from about then (#736, #762).
   - After a restart, a person's change to the tags of a session the daemon doesn't know, and an
-    agent's add of such a session to a group, wait in memory for 30 s for a session of that ID to
-    reconnect, as a message does (#524). Nothing is written to disk, as the daemon can't tell the ID
+    agent's add of such a session to a group, read in the first 30 s, wait in memory for 30 s for a
+    session of that ID to reconnect, as a message does (#524). It is applied before the messages
+    that waited, so the group's message read with an add reaches the session, and a held add is
+    checked again as one read in a catch-up. Nothing is written to disk, as the daemon can't tell the ID
     from a made-up one, so a session that reconnects later, or whose daemon restarts again within the
     30 s, loses what waited.
   - A daemon back after more than 10 minutes refuses such an add, as it does any add from history it
