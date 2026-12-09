@@ -98,6 +98,10 @@ func TestAddYAMLPluginRefusesFormsItCantRead(t *testing.T) {
 		"a bare dash at its indent":          "model: x\nplugins:\n-\n  name: foo\n  path: /x\nother: 1\n",
 		"a bare dash, then a value":          "plugins:\n-\n  foo\n",
 		"a bare dash after a blank, in CRLF": "plugins:\r\n\r\n# mine\r\n-\r\n  foo\r\n",
+		// #1404: the same one level down, where enabled's first item is a bare - at its own indent.
+		"enabled's bare dash at its indent":   "plugins:\n  enabled:\n  -\nother: 1\n",
+		"enabled's bare dash, then a value":   "plugins:\n  enabled:\n  -\n    foo\n",
+		"enabled's bare dash after a comment": "plugins:\n  enabled:\n  # mine\n\n  -\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, changed, err := addYAMLPlugin(in, "murmur")
@@ -382,10 +386,14 @@ func TestHermesProfilesFromAProfile(t *testing.T) {
 	}
 }
 
-// Uninstall leaves a config.yaml whose plugins is a list as it was, as before #1363 (it logs its
-// result, so a change in what it says shows).
+// Uninstall leaves a config.yaml whose plugins is a list as it was, as before #1363, and one whose
+// enabled starts with a bare dash, as before #1404 (it logs its result, so a change in what it says
+// shows).
 func TestHermesUninstallLeavesAPluginsList(t *testing.T) {
-	for _, cfg := range []string{"model: x\nplugins:\n  - foo\n  - bar\nother: 1\n", "plugins:\n- foo\n"} {
+	for _, cfg := range []string{
+		"model: x\nplugins:\n  - foo\n  - bar\nother: 1\n", "plugins:\n- foo\n",
+		"plugins:\n  enabled:\n  -\nother: 1\n", "plugins:\n  enabled:\n  -\n    murmur\n",
+	} {
 		sb := hermesSandbox(t)
 		h := sb.defaultHome(agents[agentIndex("hermes")])
 		path := filepath.Join(h.Dir, "config.yaml")
