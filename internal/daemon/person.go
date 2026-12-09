@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -395,18 +396,33 @@ func (d *Daemon) loadPersonLog() {
 
 // loadGroupLog puts other senders' messages in the person's group chats kept on disk among the
 // page's, apart from person-messages.jsonl so group traffic can't push out direct messages (#1266).
+// The newest maxGroupLog are taken from the replies in groups the person is still in, each once: the
+// log also holds replies kept from groups that have since aged out of st.Groups, and counted among
+// the newest lines, those pushed a tracked group's older replies out at every restart (#1458).
 func (d *Daemon) loadGroupLog() {
-	events, total, ok := d.readMsgLog(d.groupLogPath(), maxGroupLog, "group messages", nil)
+	logged := map[string]bool{}
+	var mine []bus.Event
+	_, total, ok := d.readMsgLog(d.groupLogPath(), maxGroupLog, "group messages", func(e bus.Event) {
+		key := msgKey(e)
+		if logged[key] {
+			return
+		}
+		logged[key] = true
+		if d.groupPersonMsgLocked(e) {
+			if mine = append(mine, e); len(mine) >= 2*maxGroupLog {
+				mine = append(mine[:0], mine[len(mine)-maxGroupLog:]...)
+			}
+		}
+	})
 	if !ok {
 		return
 	}
 	if d.groupLogged == nil {
 		d.groupLogged = map[string]bool{}
 	}
-	for _, e := range events {
-		key := msgKey(e)
-		d.groupLogged[key] = true
-		if d.groupPersonMsgLocked(e) && !d.msgKeys[key] {
+	maps.Copy(d.groupLogged, logged)
+	for _, e := range mine[max(0, len(mine)-maxGroupLog):] {
+		if !d.msgKeys[msgKey(e)] {
 			d.keepMessageLocked(e)
 		}
 	}

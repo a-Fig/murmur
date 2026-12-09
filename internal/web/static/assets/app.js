@@ -13,6 +13,7 @@ import { setDrawer, closeRepoMenu } from "./sidebar.js";
 import { closeTagMenu, closeProfile } from "./tags.js";
 import { markOpenRead } from "./messages.js";
 import { closeViewer, attach } from "./files.js";
+import { refreshPreferences } from "./preferences.js";
 
 // A file dropped anywhere on the page goes with the open conversation's next message. Left to the
 // browser, a dropped file opens in place of the page.
@@ -64,7 +65,9 @@ window.addEventListener("hashchange", () => {
   else setView(location.hash.slice(1));
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && ui.token && ui.conn !== "denied") poll();
+  if (document.hidden || !ui.token || ui.conn === "denied") return;
+  poll();
+  refreshPreferences(); // another clone's page may have changed the shared ones (#1487)
 });
 window.addEventListener("focus", () => {
   if (ui.token && ui.conn !== "denied") markOpenRead();

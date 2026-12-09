@@ -8,7 +8,7 @@ import { AuthError, api } from "./api.js";
 import { deny, tokenEra } from "./sync.js";
 import { render } from "./render.js";
 
-export { THEMES, theme, loadPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded, starHidden, setStarHidden };
+export { THEMES, theme, loadPreferences, refreshPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded, starHidden, setStarHidden };
 
 // The theme is chosen in Settings. style.css reads it from <html data-theme>.
 const THEMES = [
@@ -68,22 +68,65 @@ async function loadPreferences(era) {
   }
 }
 
+// The theme and the Star button's choice are shared by every clone on the device (#1486), so
+// another clone's page can change them. applyShared shows what the daemon says they are, and says
+// whether that changed anything.
+function applyShared(saved) {
+  let changed = false;
+  if (saved.theme && saved.theme !== theme) {
+    document.documentElement.dataset.theme = theme = saved.theme;
+    changed = true;
+  }
+  const hide = saved.hideStar ?? false;
+  if (hide !== starHidden) {
+    starHidden = hide;
+    changed = true;
+  }
+  return changed;
+}
+
+// refreshPreferences reads the shared choices again, as the page comes back into view: one made on
+// another clone's page meanwhile shows without a reload (#1487). Not while a choice of this page's
+// is being saved, or was since the read began: the read may predate it (Sol's review).
+async function refreshPreferences() {
+  if (pendingWrites) return;
+  const era = tokenEra;
+  const saves = savesStarted;
+  try {
+    const saved = await api("/api/preferences", { signal: AbortSignal.timeout(2000) });
+    if (era === tokenEra && saves === savesStarted && applyShared(saved)) render();
+  } catch {}
+}
+
 let preferenceWrites = Promise.resolve();
+let pendingWrites = 0;
+let savesStarted = 0;
 function savePreference(field, value) {
   const era = tokenEra;
+  pendingWrites++;
+  savesStarted++;
   preferenceWrites = preferenceWrites.then(async () => {
-    if (era !== tokenEra) return;
     try {
-      await api("/api/preferences", { method: "PATCH", body: JSON.stringify({ [field]: value }), keepalive: true });
-      if (era === tokenEra && ui.preferenceError) {
-        ui.preferenceError = "";
+      if (era !== tokenEra) return;
+      try {
+        const saved = await api("/api/preferences", { method: "PATCH", body: JSON.stringify({ [field]: value }), keepalive: true });
+        // Another clone's daemon can save the other choice between this write and its read, and
+        // the answer is what the file holds: show that, unless a newer choice here is on its way
+        // (#1487).
+        let changed = era === tokenEra && pendingWrites === 1 && saved && applyShared(saved);
+        if (era === tokenEra && ui.preferenceError) {
+          ui.preferenceError = "";
+          changed = true;
+        }
+        if (changed) render();
+      } catch (e) {
+        if (era !== tokenEra) return;
+        if (e instanceof AuthError) return deny(e.token);
+        ui.preferenceError = "Couldn't save this preference.";
         render();
       }
-    } catch (e) {
-      if (era !== tokenEra) return;
-      if (e instanceof AuthError) return deny(e.token);
-      ui.preferenceError = "Couldn't save this preference.";
-      render();
+    } finally {
+      pendingWrites--;
     }
   });
 }

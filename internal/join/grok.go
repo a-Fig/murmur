@@ -36,7 +36,7 @@ func (e Env) registerGrokAt(h agentHome) (did []string, fresh bool, err error) {
 		return nil, false, nil
 	}
 	path := filepath.Join(h.Dir, "config.toml")
-	b, err := os.ReadFile(path)
+	b, err := readForEdit(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, false, err
 	}

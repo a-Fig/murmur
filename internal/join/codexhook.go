@@ -395,7 +395,7 @@ func (e Env) installCodexHook(h agentHome) (did []string, err error) {
 	// Read where writeAtomic writes: Windows follows a link with `..` in its target lexically, so
 	// reading through the link could read another file than the one written.
 	path := filepath.Join(h.Dir, "hooks.json")
-	b, err := os.ReadFile(resolveLinks(path))
+	b, err := readForEdit(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -409,7 +409,7 @@ func (e Env) installCodexHook(h agentHome) (did []string, err error) {
 		}
 	}
 	cfg := filepath.Join(h.Dir, "config.toml")
-	cb, err := os.ReadFile(resolveLinks(cfg))
+	cb, err := readForEdit(cfg)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
