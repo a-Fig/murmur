@@ -52,8 +52,8 @@ It usually comes as a turn headed `Message from quiet-otter (...) via Murmur:`.
 - `files` when the thing itself says it better: a screenshot, a log, a diff, from this repo or the
   temp folder. `lookup` shows whether a session can receive them.
 - One complete message beats a back-and-forth.
-- Not for thanks, progress chatter, or secrets. Teammates can read statuses and usually messages,
-  and both stay in the repo's history for good.
+- Not for thanks, progress chatter, or secrets. Teammates (or, in Off mode, anyone who can read the
+  repo) can read statuses and usually messages, and both stay in the repo's history for good.
 
 For waiting on replies, handoffs, settling an interface with another agent, broadcasts and quiet
 sessions, load the `murmur-pro` skill.

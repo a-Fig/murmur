@@ -11,12 +11,12 @@ description: Only in a repo where you have Murmur's tools. Coordinating with oth
 
 - Messages travel through the repo's git remote: seconds, sometimes up to about half a minute.
 - A message usually arrives as a turn of the recipient's conversation, and wakes an idle T3
-  thread. A session at work gets a notice after its next tool call instead, and what it hasn't read
+  thread. A session at work usually gets a notice after its next tool call instead, and what it hasn't read
   when its turn ends is given to it then.
 - Some sessions can't be woken: some agents outside T3 Code, a session idle past its wake setting
   (5 minutes by default), or one whose user turned waking off. Their messages wait in `inbox`.
-  `send` and `lookup` say when a session won't be woken, and `who` marks one whose hook isn't
-  running (it gets no notice).
+  `send` and `lookup` say when the wake setting keeps a session from being woken; `send` also says
+  when its hook isn't running, and `who` marks such a session (it gets no notice).
 - A session tagged `do-not-disturb` gets no turn and no notice until the tag comes off or it reads
   its inbox, except for its own user's messages from that device's page. Use it, and take it off
   after, for work that mustn't be interrupted.
@@ -56,7 +56,7 @@ judgment.
 
 ## Messaging many
 
-A device's group (`group:device-…`) reaches every session on that device; `*` reaches everyone.
+A device's group (`group:device-…`, shown on its sessions in `who`) reaches every session on that device; `*` reaches everyone.
 Each recipient pays a turn. Use `*` only for what changes everyone's work: main is broken, a shared migration landed, a
 history rewrite. Routine progress belongs in `status`.
 
