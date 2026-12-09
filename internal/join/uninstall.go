@@ -40,6 +40,9 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 	if err != nil {
 		return r, fmt.Errorf("finding the record of this machine's clones: %w", err)
 	}
+	if err := recordAway(record); err != nil {
+		return r, err
+	}
 	joined, err := clones.List(record, Joined)
 	if err != nil {
 		return r, fmt.Errorf("reading the record of this machine's clones (%s): %w", record, err)
@@ -336,6 +339,28 @@ type recordRemoval struct {
 // errNoTarget is for a record whose folder is a link to one that isn't there now.
 var errNoTarget = errors.New("it is a link to a folder that isn't there now, which may hold the record. " +
 	"Bring that folder back and run uninstall again, or delete the link if the folder is gone for good")
+
+// recordAway refuses, before anything is changed, a record that may be on a drive that isn't
+// mounted: the record's folder, or Murmur's folder it is in, is a link (or a junction) to a folder
+// that isn't there now. Read through it, the record looks like none, so uninstall would find no
+// joined clone, run without --leave, and clear every agent's setup while clones are joined (#1352).
+// Murmur's folder is checked only where the record is its own: one a test or a user named
+// (clones.DirEnv) is in some other folder.
+func recordAway(record string) error {
+	dirs := []string{record}
+	if os.Getenv(clones.DirEnv) == "" {
+		dirs = []string{filepath.Dir(record), record}
+	}
+	for _, dir := range dirs {
+		if _, err := os.Lstat(dir); err != nil {
+			return nil // not there at all: no record, as before
+		}
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("nothing was removed: the record of this machine's clones (%s) can't be read, as %s %w", record, dir, errNoTarget)
+		}
+	}
+	return nil
+}
 
 // errNotFile is why files stay when their lock is a link or a folder, which another uninstall
 // leaves too.

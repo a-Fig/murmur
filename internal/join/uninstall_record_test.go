@@ -347,14 +347,14 @@ func TestUninstallLeavesALinkedRecord(t *testing.T) {
 			if err == nil || r.gone || !r.link || !strings.Contains(err.Error(), "a link to a folder that isn't there now") {
 				t.Errorf("with its folder away: %+v, %v; want that it isn't there", r, err)
 			}
+			// Uninstall refuses before it changes anything (#1352), and says what to do.
 			rep, err := Uninstall(context.Background(), sb.Env, false)
-			if err == nil || strings.Contains(err.Error(), "Running it again retries") || !strings.Contains(err.Error(), "see above for what to do") {
+			if err == nil || !strings.Contains(err.Error(), "nothing was removed") ||
+				!strings.Contains(err.Error(), "Bring that folder back and run uninstall again, or delete the link if the folder is gone for good") {
 				t.Errorf("with its folder away, the error: %v", err)
 			}
-			if s := rep.String(); !strings.Contains(s, "Bring that folder back and run uninstall again, or delete the link if the folder is gone for good") {
-				t.Errorf("with its folder away, the report doesn't say what to do:\n%s", s)
-			} else if strings.Contains(s, "delete the folder") || !strings.Contains(s, "which still holds clones. "+mayHoldClones+"Problems above") {
-				t.Errorf("with its folder away, the report says to delete Murmur's folder, and the link with it:\n%s", s)
+			if len(rep.Did) != 0 {
+				t.Errorf("with its folder away, it changed things:\n%s", rep)
 			}
 			if _, err := os.Lstat(dir); err != nil {
 				t.Errorf("with its folder away, the link went: %v", err)
@@ -396,5 +396,48 @@ func TestUninstallSaysNothingIsLeftOnceTheRecordIsGone(t *testing.T) {
 	})
 	if r, err := removeRecord(dir, nil); err != nil || !r.gone || len(r.held) != 0 || exists(dir) {
 		t.Errorf("%+v, %v; want the folder gone and nothing held", r, err)
+	}
+}
+
+// A record that may be on a drive that isn't mounted, because the record's folder or Murmur's
+// folder it is in is a link to a folder that isn't there, is refused before anything is changed:
+// read through, it would look like no record, and uninstall would clear every agent's setup while
+// clones are joined (#1352). Once the folder is back, uninstall runs.
+func TestUninstallRefusesARecordAway(t *testing.T) {
+	for kind, link := range linkKinds {
+		for _, which := range []string{"Murmur's folder", "the record's folder"} {
+			t.Run(kind+", "+which, func(t *testing.T) {
+				sb, _ := uninstallSandbox(t)
+				dir := defaultRecord(t, sb)
+				linked := dir
+				if which == "Murmur's folder" {
+					linked = filepath.Dir(dir)
+				}
+				real := filepath.Join(sb.root, "elsewhere")
+				if err := os.MkdirAll(real, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(linked), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				link(t, real, linked)
+				if err := os.Rename(real, real+"-away"); err != nil {
+					t.Fatal(err)
+				}
+				r, err := Uninstall(context.Background(), sb.Env, false)
+				if err == nil || !strings.Contains(err.Error(), "nothing was removed") || !strings.Contains(err.Error(), "Bring that folder back") {
+					t.Errorf("error %v", err)
+				}
+				if len(r.Did)+len(r.Notes)+len(r.Problems) != 0 {
+					t.Errorf("it went on:\n%s", r)
+				}
+				if err := os.Rename(real+"-away", real); err != nil {
+					t.Fatal(err)
+				}
+				if r, err := Uninstall(context.Background(), sb.Env, false); err != nil {
+					t.Errorf("with the folder back: %v\n%s", err, r)
+				}
+			})
+		}
 	}
 }
