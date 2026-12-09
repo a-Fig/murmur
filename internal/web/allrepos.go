@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,13 @@ type AllReposRecord struct {
 	Settings AllRepos `json:"settings"`
 	// Set is the write that last set each setting, by its JSON name.
 	Set map[string]int64 `json:"set,omitempty"`
+	// Replaced is the Unusable of the file this record was first saved over, if that file was
+	// there but couldn't be used. A daemon that saw that file, and didn't know which write it had
+	// last taken, takes this record's writes as new (#1349).
+	Replaced string `json:"replaced,omitempty"`
+	// Unusable is set, and nothing else is, when ReadAllRepos found a file it couldn't use: a
+	// digest of the file, which tells that file from a new record saved over it. Never written.
+	Unusable string `json:"-"`
 }
 
 // check refuses a value the repo's page wouldn't save.
@@ -89,13 +97,37 @@ func (a *AllRepos) fields(s *Settings) []allField {
 // switches it copied, as a save from the page does, so the daemon takes those and no others; Set is
 // left nil, so it takes the wake and busy choices as they are in s.
 func (r AllReposRecord) Since(s *Settings, id string, seq int64) bool {
+	took, _ := r.SinceMissed(s, id, seq, nil)
+	return took
+}
+
+// SinceMissed is Since, and also copies each setting named in missed whose write in the record is
+// still the one missed names. It returns, by JSON name, the writes since seq, and those in missed,
+// whose value this release can't read: a newer release's setting, or a value it added (#1348). A
+// later read, by this release or by one updated since, takes them from that list once it can read
+// them, and nothing else again: what the person chose for this repo since then stands.
+func (r AllReposRecord) SinceMissed(s *Settings, id string, seq int64, missed map[string]int64) (bool, map[string]int64) {
 	if r.ID != id {
-		seq = 0
+		seq, missed = 0, nil
 	}
 	s.FilesSet, s.Set = nil, nil
 	any := false
+	var left map[string]int64
+	miss := func(name string, at int64) {
+		if left == nil {
+			left = map[string]int64{}
+		}
+		left[name] = at
+	}
+	known := map[string]bool{}
 	for _, f := range r.Settings.fields(s) {
-		if !f.has || r.Set[f.name] <= seq {
+		known[f.name] = true
+		at, ok := r.Set[f.name]
+		if !ok || at <= seq && missed[f.name] != at {
+			continue
+		}
+		if !f.has {
+			miss(f.name, at)
 			continue
 		}
 		f.apply()
@@ -104,11 +136,17 @@ func (r AllReposRecord) Since(s *Settings, id string, seq int64) bool {
 			s.FilesSet = append(s.FilesSet, f.name)
 		}
 	}
-	return any
+	for name, at := range r.Set {
+		if !known[name] && (at > seq || missed[name] == at) {
+			miss(name, at)
+		}
+	}
+	return any, left
 }
 
-// ReadAllRepos reads the record at path; one that isn't there, or isn't one, is empty. A setting in
-// it that this release can't read counts as having no value (readable), and the rest are read.
+// ReadAllRepos reads the record at path; one that isn't there is empty, and one that isn't a record
+// this release can use has only Unusable. A setting in it that this release can't read counts as
+// having no value (readable), and the rest are read.
 func ReadAllRepos(path string) (AllReposRecord, error) {
 	var b []byte
 	err := retryShared(func() (err error) {
@@ -126,15 +164,21 @@ func ReadAllRepos(path string) (AllReposRecord, error) {
 		AllReposRecord
 		Settings map[string]json.RawMessage `json:"settings"` // in place of the record's own
 	}
+	unusable := AllReposRecord{Unusable: digest(b)} // sets nothing
 	if json.Unmarshal(b, &file) != nil {
-		return AllReposRecord{}, nil // a file in a shape this doesn't know sets nothing
+		return unusable, nil // a file in a shape this doesn't know
 	}
 	r := file.AllReposRecord
 	r.Settings = readable(file.Settings)
 	if !r.whole() {
-		return AllReposRecord{}, nil
+		return unusable, nil
 	}
 	return r, nil
+}
+
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // readable is the settings in raw, by their JSON names, that this release can read. Each is decoded
@@ -226,7 +270,7 @@ func SetAllRepos(path string, change AllRepos) (AllReposRecord, error) {
 	if r.ID == "" {
 		b := make([]byte, 8)
 		rand.Read(b)
-		r = AllReposRecord{ID: hex.EncodeToString(b)}
+		r = AllReposRecord{ID: hex.EncodeToString(b), Replaced: r.Unusable}
 	}
 	if r.Set == nil {
 		r.Set = map[string]int64{}

@@ -83,8 +83,17 @@ func TestAllReposRecord(t *testing.T) {
 		if err := os.WriteFile(path, []byte(rec), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if r, err := ReadAllRepos(path); err != nil || r.ID != "" {
-			t.Errorf("the record %s: %+v %v, want an empty one", rec, r, err)
+		r, err := ReadAllRepos(path)
+		if err != nil || r.ID != "" || r.Unusable == "" {
+			t.Errorf("the record %s: %+v %v, want an unusable one", rec, r, err)
+		}
+		// The page's next save starts a record that says which file it replaced (#1349).
+		on := true
+		if saved, err := SetAllRepos(path, AllRepos{ReceiveFiles: &on}); err != nil || saved.ID == "" || saved.Seq != 1 || saved.Replaced != r.Unusable {
+			t.Errorf("a save over the record %s: %+v %v, want a new record that names the one it replaced", rec, saved, err)
+		}
+		if again, err := ReadAllRepos(path); err != nil || again.Replaced != r.Unusable || again.Unusable != "" {
+			t.Errorf("the record saved over %s, read: %+v %v", rec, again, err)
 		}
 	}
 	if err := os.WriteFile(path, []byte(`{"id":"x","seq":2,"settings":{"busy":"whole"},"set":{"busy":2}}`), 0o600); err != nil {

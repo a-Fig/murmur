@@ -549,6 +549,46 @@ type pageSettings struct {
 	// AllSeq is allUnknown when that isn't known.
 	AllID  string `json:"allID,omitempty"`
 	AllSeq int64  `json:"allSeq,omitempty"`
+	// AllMissed are the writes of that record, by setting, whose value this release couldn't read
+	// (#1348), and AllOver the record seen unusable while AllSeq was allUnknown (#1349). allMark
+	// says what each is for.
+	AllMissed map[string]int64 `json:"allMissed,omitempty"`
+	AllOver   string           `json:"allOver,omitempty"`
+}
+
+// allMark is where a clone is in the settings for all repos (allrepos.go): the newest write it
+// took (ID and Seq), the writes it took without being able to read their value (Missed), which a
+// later read takes once it can, and, while which write it took isn't known (allUnknown), the
+// digest of an unusable record it saw (Over), so that a record saved over that one is taken whole.
+type allMark struct {
+	ID     string
+	Seq    int64
+	Missed map[string]int64
+	Over   string
+}
+
+func (p pageSettings) allMark() allMark { return allMark{p.AllID, p.AllSeq, p.AllMissed, p.AllOver} }
+
+// settingChanged says whether the setting of the All repos tab with JSON name name differs from a to
+// b. A name this release doesn't have never does.
+func settingChanged(name string, a, b pageSettings) bool {
+	switch name {
+	case "wake":
+		return a.Wake != b.Wake
+	case "busy":
+		return a.Busy != b.Busy
+	case "sendFiles":
+		return a.SendFiles != b.SendFiles
+	case "receiveFiles":
+		return a.ReceiveFiles != b.ReceiveFiles
+	case "agentsSendOff":
+		return a.AgentsSendOff != b.AgentsSendOff
+	case "agentsReceiveOff":
+		return a.AgentsReceiveOff != b.AgentsReceiveOff
+	case "allowSubagents":
+		return a.AllowSubagents != b.AllowSubagents
+	}
+	return false
 }
 
 // defaultSettings are what stands with no settings.json, and what one from before a setting
@@ -561,6 +601,7 @@ func defaultSettings() pageSettings {
 func (p pageSettings) clone() pageSettings {
 	p.SessionWake = maps.Clone(p.SessionWake)
 	p.SessionBusy = maps.Clone(p.SessionBusy)
+	p.AllMissed = maps.Clone(p.AllMissed)
 	return p
 }
 
@@ -655,12 +696,12 @@ func (s pageSource) SetSettings(ctx context.Context, set web.Settings) (web.Sett
 	}
 	d.setMu.Lock()
 	defer d.setMu.Unlock()
-	return d.setSettingsLocked(set, d.settings.AllID, d.settings.AllSeq)
+	return d.setSettingsLocked(set, d.settings.allMark())
 }
 
-// setSettingsLocked is SetSettings, noting allID and allSeq as the settings for all repos taken in.
-// Caller holds setMu.
-func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64) (web.Settings, error) {
+// setSettingsLocked is SetSettings, noting mark as where this clone is in the settings for all
+// repos. Caller holds setMu.
+func (d *Daemon) setSettingsLocked(set web.Settings, mark allMark) (web.Settings, error) {
 	next := pageSettings{Wake: set.Wake, SessionWake: maps.Clone(set.SessionWake),
 		Busy: cmp.Or(set.Busy, web.BusySubject), SessionBusy: maps.Clone(set.SessionBusy), Mode: set.Mode,
 		SendFiles: set.SendFiles, ReceiveFiles: set.ReceiveFiles, AgentsSendOff: set.AgentsSendOff, AgentsReceiveOff: set.AgentsReceiveOff,
@@ -674,7 +715,7 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 	if len(next.SessionBusy) == 0 {
 		next.SessionBusy = nil
 	}
-	next.AllID, next.AllSeq = allID, allSeq
+	next.AllID, next.AllSeq, next.AllMissed, next.AllOver = mark.ID, mark.Seq, mark.Missed, mark.Over
 	if set.Set != nil { // the wake and busy choices this save doesn't name stay as they are
 		if !slices.Contains(set.Set, "wake") {
 			next.Wake = d.settings.Wake
@@ -700,6 +741,15 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 	} {
 		if !slices.Contains(set.FilesSet, sw.name) {
 			*sw.next = *sw.cur
+		}
+	}
+	// A setting changed since a write this clone couldn't read keeps its new value: the write is
+	// no longer taken once it can be read (#1348).
+	if len(next.AllMissed) > 0 {
+		next.AllMissed = maps.Clone(next.AllMissed)
+		maps.DeleteFunc(next.AllMissed, func(name string, _ int64) bool { return settingChanged(name, d.settings, next) })
+		if len(next.AllMissed) == 0 {
+			next.AllMissed = nil
 		}
 	}
 	was := d.settings.Mode

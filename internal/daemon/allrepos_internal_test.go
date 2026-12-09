@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"testing"
 
@@ -257,6 +258,103 @@ func TestFileSwitchesWithAMissingOrUsableSettingsFile(t *testing.T) {
 			want.send, want.receive = true, true
 			checkFiles(t, d, "with both main switches on", want)
 			checkFiles(t, startedWith(t, d), "with both main switches on, after a restart", want)
+		})
+	}
+}
+
+// A record the daemon can't use, read while it doesn't know which write it took, is noted as
+// neither "no record" nor any write (#1349). If the same record becomes usable again, none of its
+// writes is taken; if the page saves a new record over it, that one is taken whole.
+func TestAllReposUnusableRecordWhileTheWriteTakenIsUnknown(t *testing.T) {
+	t.Parallel()
+	for _, unusable := range []string{
+		allReposRecord[:len(allReposRecord)-1], // cut off
+		`{"id":"x","seq":"3","settings":{"sendFiles":true},"set":{"sendFiles":2}}`,
+	} {
+		for _, saved := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%.20s, saved over %v", unusable, saved), func(t *testing.T) {
+				d := tagsDaemon(t)
+				d.opt.Clones = t.TempDir()
+				if err := os.WriteFile(d.settingsPath(), []byte(`{"wake":{"when":"someday"}}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(d.allReposPath(), []byte(unusable), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				d.loadSettings()
+				for range 2 {
+					if err := d.takeAllRepos(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if d.settings.AllSeq != allUnknown || d.settings.AllOver == "" {
+					t.Fatalf("with an unusable record: %+v, want the write unknown and the record noted", d.settings)
+				}
+				if saved {
+					if _, err := web.SetAllRepos(d.allReposPath(), web.AllRepos{Wake: &web.Wake{When: web.WakeAlways}}); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(d.allReposPath(), []byte(allReposRecord), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := d.takeAllRepos(); err != nil {
+					t.Fatal(err)
+				}
+				checkFiles(t, d, "after", fileChoices{agentsSendOff: true, agentsReceiveOff: true})
+				if s := d.settings; saved && (s.Wake.When != web.WakeAlways || s.AllSeq != 1) || !saved && (s.Wake.When == web.WakeAlways || s.Busy != web.BusySubject || s.AllSeq != 3) {
+					t.Errorf("after: %+v; want the new record's write taken, or the old record's noted and none taken", s)
+				}
+				if d = startedWith(t, d); saved && d.settings.Wake.When != web.WakeAlways || d.settings.SendFiles || d.settings.ReceiveFiles {
+					t.Errorf("after a restart: %+v", d.settings)
+				}
+			})
+		}
+	}
+}
+
+// A write whose value this release can't read is taken once it can be, by a later read or an
+// updated daemon, and the rest of the record isn't taken again (#1348). A choice made on the
+// repo's own page since stands over it.
+func TestAllReposWriteThatCouldNotBeReadIsTakenLater(t *testing.T) {
+	t.Parallel()
+	const record = `{"id":"x","seq":3,"settings":{"busy":"whole","wake":%s,"newer":"on"},"set":{"sendFiles":1,"busy":3,"wake":3,"newer":3}}`
+	for _, changedHere := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed here %v", changedHere), func(t *testing.T) {
+			d := tagsDaemon(t)
+			d.opt.Clones = t.TempDir()
+			if err := os.WriteFile(d.settingsPath(), []byte(`{"wake":{"when":"within"},"busy":"subject","allID":"x","allSeq":2}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// A wake a newer release brought, and a setting this one doesn't have.
+			if err := os.WriteFile(d.allReposPath(), fmt.Appendf(nil, record, `{"when":"later"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d = startedWith(t, d)
+			if s := d.settings; s.Busy != web.BusyWhole || s.Wake.When != web.WakeWithin || s.AllSeq != 3 ||
+				!maps.Equal(s.AllMissed, map[string]int64{"wake": 3, "newer": 3}) {
+				t.Fatalf("at the start: %+v, want busy taken and the wake and newer writes missed", s)
+			}
+			if changedHere {
+				if _, err := (pageSource{d}).SetSettings(t.Context(), web.Settings{Wake: web.Wake{When: web.WakeNever}, Busy: web.BusySubject, Set: []string{"wake", "busy"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d = startedWith(t, d) // still can't be read: nothing changes
+			// The daemon updates, and can read the wake now.
+			if err := os.WriteFile(d.allReposPath(), fmt.Appendf(nil, record, `{"when":"always"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d = startedWith(t, d)
+			s := d.settings
+			if changedHere {
+				if s.Wake.When != web.WakeNever || s.Busy != web.BusySubject || !maps.Equal(s.AllMissed, map[string]int64{"newer": 3}) {
+					t.Errorf("after the update: %+v, want the repo's own choices to stand", s)
+				}
+				return
+			}
+			if s.Wake.When != web.WakeAlways || s.Busy != web.BusyWhole || s.SendFiles || s.AllSeq != 3 || !maps.Equal(s.AllMissed, map[string]int64{"newer": 3}) {
+				t.Errorf("after the update: %+v, want the missed wake taken and nothing else", s)
+			}
 		})
 	}
 }

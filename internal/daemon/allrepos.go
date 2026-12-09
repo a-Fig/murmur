@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"time"
 
@@ -46,6 +47,10 @@ func (d *Daemon) allReposLoop(ctx context.Context) {
 // lost (Opus's review of 8dd57383). The next read of the record notes the write it is at instead,
 // in memory alone, and takes only later ones. A save before that read keeps allUnknown in the file,
 // so a restart does the same.
+//
+// A record that can't be used isn't noted (#1349): if it became usable again, its writes would all
+// look new. Its digest is kept instead (AllOver), and a record the page saves over it, which says
+// so (AllReposRecord.Replaced), is taken whole, as a first record would be.
 const allUnknown = -1
 
 // takeAllRepos copies into this clone's settings what the record set since the write they last
@@ -58,18 +63,34 @@ func (d *Daemon) takeAllRepos() error {
 	d.setMu.Lock()
 	defer d.setMu.Unlock()
 	cur := d.settings
-	if cur.AllSeq == allUnknown {
-		// With no record yet, its first write is a later one.
-		d.settings.AllID, d.settings.AllSeq = rec.ID, rec.Seq
+	if rec.Unusable != "" {
+		// Nothing it holds can be read, so nothing is taken, and the write this clone is at stands:
+		// a record saved over it has an ID of its own, and is taken whole.
+		if cur.AllSeq == allUnknown {
+			d.settings.AllOver = rec.Unusable
+		}
 		return nil
 	}
-	if rec.ID == "" || rec.ID == cur.AllID && rec.Seq <= cur.AllSeq {
+	mark := cur.allMark()
+	if cur.AllSeq == allUnknown {
+		if rec.Replaced == "" || rec.Replaced != cur.AllOver {
+			// With no record yet, its first write is a later one.
+			d.settings.AllID, d.settings.AllSeq, d.settings.AllMissed, d.settings.AllOver = rec.ID, rec.Seq, nil, ""
+			return nil
+		}
+		mark = allMark{} // saved over the record this clone couldn't use: every write is since
+	}
+	if rec.ID == "" || rec.ID == mark.ID && rec.Seq <= mark.Seq && len(mark.Missed) == 0 {
 		return nil
 	}
 	set := cur.view()
-	if !rec.Since(&set, cur.AllID, cur.AllSeq) {
+	took, missed := rec.SinceMissed(&set, mark.ID, mark.Seq, mark.Missed)
+	if !took {
+		if rec.ID == mark.ID && rec.Seq == mark.Seq && maps.Equal(missed, mark.Missed) {
+			return nil // a write it couldn't read still can't be
+		}
 		set.FilesSet = nil // nothing new: only the write is noted
 	}
-	_, err = d.setSettingsLocked(set, rec.ID, rec.Seq)
+	_, err = d.setSettingsLocked(set, allMark{ID: rec.ID, Seq: rec.Seq, Missed: missed})
 	return err
 }

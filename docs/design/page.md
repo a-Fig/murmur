@@ -199,6 +199,11 @@ from it is in [a person on the page](people.md).
   leaves the file alone until the next save, by its page or from a later All repos change, replaces
   it. It can't tell which writes the repo had taken, so it takes only those after it first reads the
   record. All repos changes made while it was stopped are skipped until they are picked again.
+  A record it can't use is noted as neither empty nor any write, so if it becomes usable again none
+  of its writes is taken. The record the page saves over it says which file it replaced, and is
+  taken whole (#1349). A write whose value this release can't read, such as a newer release's
+  wake choice, is listed as missed in `settings.json` (`allMissed`). A later read, after an
+  update, takes it unless the repo's own page has changed that setting since (#1348).
   **Agents too** is off for sending and receiving files, even if it was on before, until the person
   turns it on, in the repo or on All repos. Turning a main switch on doesn't turn it on. A clone
   with no `settings.json` takes every All repos change, with the usual defaults for the rest.

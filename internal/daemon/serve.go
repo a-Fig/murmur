@@ -859,7 +859,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			cur.AllowSubagents = *req.AllowSubagents
 			cur.FilesSet = []string{"allowSubagents"}
 			cur.Set = []string{}
-			_, err := d.setSettingsLocked(cur, d.settings.AllID, d.settings.AllSeq)
+			_, err := d.setSettingsLocked(cur, d.settings.allMark())
 			d.setMu.Unlock()
 			if err != nil {
 				return fail(err.Error())
