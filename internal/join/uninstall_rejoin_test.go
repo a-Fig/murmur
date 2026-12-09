@@ -479,9 +479,10 @@ func TestUninstallDoesNotSayToDeleteWhatMayRecordAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "Problems above"},
+		// Kept as a clone since #1356, its target away or not.
 		{"a clone's file that is a link", func(t *testing.T, dir string, _ clones.Clone) {
 			linkOrSkip(t, filepath.Join(filepath.Dir(dir), "away.json"), filepath.Join(dir, "0123456789abcdef.json"))
-		}, "what the record still holds, above,"},
+		}, "Not done above"},
 	} {
 		for _, at := range []string{"a folder", "a link", "a folder whose sessions are a link"} {
 			t.Run(c.name+", in "+at, func(t *testing.T) {
