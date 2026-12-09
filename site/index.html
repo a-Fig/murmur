@@ -403,52 +403,72 @@
   #uses, #security, #supported, #faq { --ink-soft: #3A4670; --badge-bg: #DCE6FF; --badge-ink: #1640BF; background: var(--cream); color: var(--ink); padding: clamp(44px, 8vh, 88px) clamp(16px, 4vw, 48px) 0; }
   #faq { padding-top: 0; padding-bottom: clamp(56px, 9vh, 96px); }
   #uses h2, #security h2, #supported h2, #faq h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; }
-  /* Works with: editorial type with a butter highlighter sweep, right under the hero where the cream
-     sheet begins. The harnesses sit in two rows, Full and Beta, with T3 Code marked BEST; hovering or
-     picking one (or an OS in the header strip) sweeps butter behind it and updates the caption below. */
+  /* Works with: two editorial rows (Full and Beta) with a butter highlight and a quiet caption line
+     below. T3 Code leads Full with the sole BEST badge, separated from the four full-support agents
+     by a hairline; hovering, focusing, or clicking any agent or OS updates the caption. */
   #supported { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; }
   #supported { padding-bottom: 4px; padding-top: clamp(30px, 4.5vh, 44px); }
   .works-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
   #supported .works .works-head h2.eyebrow { margin: 0; }
-  .works-os { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: -8px; }
+  .works-os { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .os-btn {
-    appearance: none; border: 0; background: transparent; color: var(--ink);
+    appearance: none; border: 1px solid transparent; background: transparent; color: var(--ink);
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 5px 8px; border-radius: 7px; cursor: pointer;
+    padding: 5px 9px; border-radius: 7px; cursor: pointer;
     font: 600 13px/1.2 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     letter-spacing: -.01em; white-space: nowrap;
-    transition: background-color .14s ease, opacity .16s ease;
+    transition: background-color .14s ease, border-color .14s ease;
   }
   .os-btn img { width: 14px; height: 14px; flex: none; display: block; object-fit: contain; }
-  .os-btn:hover, .os-btn.is-active { background: var(--butter); }
+  .os-btn:hover, .os-btn.is-active { background: var(--butter); border-color: #E6CC3F; }
   .os-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-  /* Two rows, Full then Beta, each named once at its left instead of a sticker on every agent. */
-  .agents-wall { margin: 16px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 22px; }
-  .ag-tier { margin: 0; font: 700 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
-  .ag-row { list-style: none; padding: 0; margin: 0 -10px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
-  .agents-wall li { display: flex; }
-  .ag-btn {
-    appearance: none; border: 0; background: transparent; color: var(--ink);
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 7px 10px; border-radius: 8px; cursor: pointer;
-    font: inherit; text-align: left; white-space: nowrap;
-    transition: background-color .14s ease, opacity .16s ease;
+  .works-rows { margin-top: 12px; border-top: 2px solid var(--ink); }
+  .works-row {
+    display: grid; grid-template-columns: 5.25rem minmax(0, 1fr); align-items: start;
+    gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule);
   }
-  .ag-btn:hover, .ag-btn.is-active { background: var(--butter); }
+  .works-tier {
+    display: inline-flex; align-items: center; gap: 7px; padding-top: 12px;
+    font: 700 11.5px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase;
+    user-select: none;
+  }
+  .works-tier.is-full { color: var(--ink); }
+  .works-tier.is-beta { color: var(--ink-mute); }
+  .tier-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+  .works-tier.is-full .tier-dot { background: var(--blue); }
+  .works-tier.is-beta .tier-dot { border: 1.5px solid var(--ink-mute); }
+  .agents-row {
+    list-style: none; padding: 0; margin: 0;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px;
+  }
+  .agents-row li { display: flex; align-items: center; }
+  .agents-row.is-full .ag-lead { position: relative; padding-right: 24px; margin-right: 0; }
+  .agents-row.is-full .ag-lead::after {
+    content: ""; position: absolute; right: 0; top: 50%;
+    width: 1px; height: 20px; transform: translateY(-50%);
+    background: var(--rule);
+  }
+  .ag-btn {
+    appearance: none; border: 1px solid transparent; background: transparent; color: var(--ink);
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    font: inherit; text-align: left; white-space: nowrap;
+    transition: background-color .14s ease, border-color .14s ease;
+  }
+  .ag-btn:hover, .ag-btn.is-active { background: var(--butter); border-color: #E6CC3F; }
   .ag-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-  .agents-wall:has(.ag-btn:hover) .ag-btn:not(:hover) { opacity: .45; }
-  .ag-ico { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
-  .ag-ico img { width: 24px; height: 24px; display: block; object-fit: contain; opacity: 1; }
-  .ag-ico.is-t3 { width: 26px; height: 26px; border-radius: 6px; background: #000; overflow: hidden; }
-  .ag-ico.is-t3 img { width: 24px; height: 24px; }
-  .ag-nm { font-size: 16.5px; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; color: var(--ink); }
+  .ag-ico { flex: none; display: grid; place-items: center; width: 22px; height: 22px; }
+  .ag-ico img { width: 22px; height: 22px; display: block; object-fit: contain; }
+  .ag-ico.is-t3 { border-radius: 5px; overflow: hidden; }
+  .ag-ico.is-hermes { border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+  .ag-nm { font-size: 15.5px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; color: var(--ink); }
   .ag-tag {
     flex: none; font: 700 9.5px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase;
-    padding: 2.5px 5.5px; border-radius: 4px;
+    padding: 3px 5.5px; border-radius: 4px;
   }
   .ag-tag.is-best { background: var(--blue); color: var(--cream); }
   .works-cap {
-    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule);
+    margin-top: 14px;
     font-size: 14.5px; line-height: 1.5; color: var(--ink-soft);
   }
   .works-cap-name { font-weight: 700; color: var(--ink); }
@@ -461,25 +481,29 @@
   .works-cap-name a:hover { color: var(--blue); text-decoration-color: var(--blue); }
   .works-cap-name a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
   @media (max-width: 1120px) {
-    .ag-row { gap: 4px 4px; margin: 0 -8px; }
-    .ag-btn { padding: 7px 8px; }
+    .works-row { grid-template-columns: 4.5rem minmax(0, 1fr); gap: 8px 12px; }
+    .agents-row { gap: 6px 12px; }
+    .agents-row.is-full .ag-lead { padding-right: 12px; }
   }
   @media (max-width: 599px) {
     .works-head { gap: 8px 12px; }
-    .works-os { margin-right: 0; margin-left: -6px; gap: 2px; }
+    .works-os { gap: 2px; }
     .os-btn { padding: 5px 6px; font-size: 12.5px; }
-    .agents-wall { grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 14px 0 0; }
-    .ag-row + .ag-tier { margin-top: 8px; }
-    .ag-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; }
-    .agents-wall li { min-width: 0; }
-    .ag-btn { width: 100%; padding: 8px 7px; gap: 6px; min-width: 0; }
+    .works-row { grid-template-columns: 1fr; gap: 7px; padding: 10px 0; }
+    .works-tier { padding-top: 0; }
+    .agents-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .agents-row li { min-width: 0; }
+    .agents-row.is-full .ag-lead {
+      grid-column: 1 / -1; padding: 0 0 7px; margin: 0 0 1px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .agents-row.is-full .ag-lead::after { display: none; }
+    .ag-btn { width: 100%; padding: 7px 8px; gap: 7px; min-width: 0; }
     .ag-ico { width: 20px; height: 20px; }
     .ag-ico img { width: 20px; height: 20px; }
-    .ag-ico.is-t3 { width: 22px; height: 22px; border-radius: 5px; }
-    .ag-ico.is-t3 img { width: 20px; height: 20px; }
-    .ag-nm { font-size: 14.5px; letter-spacing: -.02em; }
-    .ag-tag { font-size: 8.5px; padding: 2px 4.5px; }
-    .works-cap { margin-top: 14px; padding-top: 12px; font-size: 14px; }
+    .ag-nm { font-size: 14.5px; letter-spacing: -.015em; }
+    .ag-tag { font-size: 8.5px; padding: 2.5px 4.5px; }
+    .works-cap { margin-top: 12px; font-size: 14px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .ag-btn, .os-btn, .works-cap-name a { transition: none; }
@@ -1234,24 +1258,28 @@ void main() {
           <li><button class="os-btn" type="button" aria-pressed="false" data-name="Linux" data-hint="Installs with one sh line, from Setup."><img src="/os/linux.svg" alt="" width="14" height="14">Linux</button></li>
         </ul>
       </div>
-      <div class="agents-wall">
-        <h3 class="ag-tier" id="ag-full">Full</h3>
-        <ul class="ag-row" aria-labelledby="ag-full">
-          <li><button class="ag-btn is-active" type="button" aria-pressed="true" data-name="T3 Code" data-url="https://github.com/pingdotgg/t3code" data-hint="The best way to use Murmur. Every agent in T3 Code gets a message as a new turn."><span class="ag-ico is-t3"><img src="/agents/t3.svg" alt="" width="24" height="24"></span><span class="ag-nm">T3 Code</span><span class="ag-tag is-best">BEST</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Claude Code" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/claude.svg" alt="" width="24" height="24"></span><span class="ag-nm">Claude Code</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Codex" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/codex.svg" alt="" width="24" height="24"></span><span class="ag-nm">Codex</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="OpenCode" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/opencode.svg" alt="" width="24" height="24"></span><span class="ag-nm">OpenCode</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Pi" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/pi.svg" alt="" width="24" height="24"></span><span class="ag-nm">Pi</span></button></li>
-        </ul>
-        <h3 class="ag-tier" id="ag-beta">Beta</h3>
-        <ul class="ag-row" aria-labelledby="ag-beta">
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Muse Code" data-hint="Messages start turns in T3 Code and Linux terminals. macOS and Windows terminals use the inbox."><span class="ag-ico"><img src="/agents/muse.svg" alt="" width="24" height="24"></span><span class="ag-nm">Muse Code</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Grok" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/grok.svg" alt="" width="24" height="24"></span><span class="ag-nm">Grok</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Antigravity" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/antigravity.svg" alt="" width="24" height="24"></span><span class="ag-nm">Antigravity</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Cursor" data-hint="A message waits in its inbox, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/cursor.svg" alt="" width="24" height="24"></span><span class="ag-nm">Cursor</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Kiro" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/kiro.svg" alt="" width="24" height="24"></span><span class="ag-nm">Kiro</span></button></li>
-          <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Hermes" data-hint="Runs on its own, not in T3 Code. A message starts a new turn."><span class="ag-ico"><img src="/agents/hermes.svg" alt="" width="24" height="24"></span><span class="ag-nm">Hermes</span></button></li>
-        </ul>
+      <div class="works-rows">
+        <div class="works-row">
+          <div class="works-tier is-full" id="works-tier-full"><span class="tier-dot" aria-hidden="true"></span>Full</div>
+          <ul class="agents-row is-full" aria-labelledby="works-tier-full">
+            <li class="ag-lead"><button class="ag-btn is-active" type="button" aria-pressed="true" data-name="T3 Code" data-url="https://github.com/pingdotgg/t3code" data-hint="The best way to use Murmur. Every agent in T3 Code gets a message as a new turn."><span class="ag-ico is-t3"><img src="/agents/t3.svg" alt="" width="22" height="22"></span><span class="ag-nm">T3 Code</span><span class="ag-tag is-best">BEST</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Claude Code" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/claude.svg" alt="" width="22" height="22"></span><span class="ag-nm">Claude Code</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Codex" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/codex.svg" alt="" width="22" height="22"></span><span class="ag-nm">Codex</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="OpenCode" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/opencode.svg" alt="" width="22" height="22"></span><span class="ag-nm">OpenCode</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Pi" data-hint="A message starts a new turn, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/pi.svg" alt="" width="22" height="22"></span><span class="ag-nm">Pi</span></button></li>
+          </ul>
+        </div>
+        <div class="works-row">
+          <div class="works-tier is-beta" id="works-tier-beta"><span class="tier-dot" aria-hidden="true"></span>Beta</div>
+          <ul class="agents-row is-beta" aria-labelledby="works-tier-beta">
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Muse Code" data-hint="Messages start turns in T3 Code and Linux terminals. macOS and Windows terminals use the inbox."><span class="ag-ico"><img src="/agents/muse.svg" alt="" width="22" height="22"></span><span class="ag-nm">Muse Code</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Grok" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/grok.svg" alt="" width="22" height="22"></span><span class="ag-nm">Grok</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Antigravity" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/antigravity.svg" alt="" width="22" height="22"></span><span class="ag-nm">Antigravity</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Cursor" data-hint="A message waits in its inbox, in T3 Code or on its own."><span class="ag-ico"><img src="/agents/cursor.svg" alt="" width="22" height="22"></span><span class="ag-nm">Cursor</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Kiro" data-hint="Best used through T3 Code, where a message starts a new turn. On its own, it waits in the inbox."><span class="ag-ico"><img src="/agents/kiro.svg" alt="" width="22" height="22"></span><span class="ag-nm">Kiro</span></button></li>
+            <li><button class="ag-btn" type="button" aria-pressed="false" data-name="Hermes" data-hint="Runs on its own, not in T3 Code. A message starts a new turn."><span class="ag-ico is-hermes"><img src="/agents/hermes.svg" alt="" width="22" height="22"></span><span class="ag-nm">Hermes</span></button></li>
+          </ul>
+        </div>
       </div>
       <p class="works-cap" aria-live="polite"><strong class="works-cap-name" id="works-cap-name"><a href="https://github.com/pingdotgg/t3code">T3 Code <span aria-hidden="true">↗</span></a></strong> — <span id="works-cap-hint">The best way to use Murmur. Every agent in T3 Code gets a message as a new turn.</span></p>
     </div>
@@ -1716,7 +1744,7 @@ void main() {
     if (document.fonts) document.fonts.ready.then(later);
   }
 
-  // Works with: hovering, focusing, or clicking any harness or OS sweeps butter behind it and
+  // Works with: hovering, focusing, or clicking any harness or OS highlights it in butter and
   // updates the caption below. Without JS, the default T3 Code caption stays in place.
   const works = document.querySelector('#supported .works');
   if (works) {
