@@ -278,6 +278,8 @@ var linkKinds = map[string]func(t *testing.T, target, link string){
 		if runtime.GOOS != "windows" {
 			t.Skip("junctions are Windows'")
 		}
+		// cmd splits an argument at a comma, and Go quotes only those with spaces: a test whose name
+		// has a comma, kept in t.TempDir's path, gets "The syntax of the command is incorrect".
 		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
 			t.Fatalf("mklink /J: %v\n%s", err, out)
 		}
@@ -406,7 +408,7 @@ func TestUninstallSaysNothingIsLeftOnceTheRecordIsGone(t *testing.T) {
 func TestUninstallRefusesARecordAway(t *testing.T) {
 	for kind, link := range linkKinds {
 		for _, which := range []string{"Murmur's folder", "the record's folder"} {
-			t.Run(kind+", "+which, func(t *testing.T) {
+			t.Run(which+" as a "+kind, func(t *testing.T) {
 				sb, _ := uninstallSandbox(t)
 				dir := defaultRecord(t, sb)
 				linked := dir
