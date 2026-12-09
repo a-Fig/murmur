@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/a-Fig/murmur/internal/proc"
+	"github.com/a-Fig/murmur/internal/proto"
 )
 
 // The tests run the test binary again as `codex` or `opencode`: it records what it was given, then
@@ -29,6 +31,31 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if status := os.Getenv("MURMUR_TEST_MUSE_RECEIPT"); status != "" {
+		body, _ := io.ReadAll(os.Stdin)
+		if strings.Join(os.Args[1:], " ") != "session-message send --target muse-test --json" ||
+			string(body) != "line one\n> é" ||
+			os.Getenv("HOME") != "/session" || os.Getenv("XDG_CONFIG_HOME") != "/session/config" ||
+			os.Getenv("XDG_DATA_HOME") != "/session/data" || os.Getenv("XDG_RUNTIME_DIR") != "" ||
+			os.Getenv("MUSE_SESSION_ID") != "" {
+			os.Exit(3)
+		}
+		switch status {
+		case "hang":
+			time.Sleep(time.Minute)
+		case "invalid":
+			os.Stdout.Write(body)
+		case "exit":
+			os.Stdout.WriteString(`{"status":"accepted"}`)
+			os.Exit(1)
+		case "sender_unverified", "session_messaging_unavailable":
+			json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "unavailable", "error_code": status})
+			os.Exit(1)
+		default:
+			json.NewEncoder(os.Stdout).Encode(map[string]string{"status": status})
+		}
+		os.Exit(0)
+	}
 	if os.Getenv(fakeModeEnv) == "grandchild" {
 		// Its parent probes the same lock while it waits, so a probe can hold it for a moment.
 		held, err := proc.Lock(os.Getenv(fakeLockEnv))
@@ -82,6 +109,38 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+func TestMuseSendRequiresAnAcceptedReceipt(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := proto.MuseEnv{Home: "/session", ConfigHome: "/session/config", DataHome: "/session/data"}
+	t.Setenv("XDG_RUNTIME_DIR", "/wrong")
+	t.Setenv("MUSE_SESSION_ID", "unrelated-session")
+	for _, status := range []string{"accepted", "target_gone", "session_messaging_unavailable", "sender_unverified", "refused", "other", "invalid", "exit", "hang"} {
+		t.Run(status, func(t *testing.T) {
+			t.Setenv("MURMUR_TEST_MUSE_RECEIPT", status)
+			ctx := context.Background()
+			if status == "hang" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 300*time.Millisecond)
+				defer cancel()
+			}
+			err := MuseSend(ctx, exe, "muse-test", "line one\n> é", env)
+			unavailable := status == "sender_unverified" || status == "session_messaging_unavailable"
+			if (err == nil) != (status == "accepted") || errors.Is(err, ErrNotStarted) ||
+				errors.Is(err, ErrMuseUnavailable) != unavailable ||
+				err != nil && strings.Contains(err.Error(), "line one") {
+				t.Fatalf("send with %s: %v", status, err)
+			}
+		})
+	}
+	if err := MuseSend(context.Background(), exe, "muse-test", strings.Repeat("é", 4097), env); err == nil ||
+		!strings.Contains(err.Error(), "8,192-byte limit") {
+		t.Fatalf("oversize: %v", err)
+	}
 }
 
 // startGrandchild starts the grandchild with this stand-in's standard error, and returns once it

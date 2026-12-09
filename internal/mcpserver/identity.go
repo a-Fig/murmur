@@ -207,6 +207,16 @@ func routeWith(agent string, t3 t3Seen) proto.Route {
 		r.MsgSocket, r.MsgToken = os.Getenv("MURMUR_PI_MESSAGING_SOCKET"), os.Getenv("MURMUR_PI_MESSAGING_TOKEN")
 	case agent == "codex" && r.T3CLI == "":
 		r.CodexCLI = clientProgram("codex")
+	case agent == "muse" && r.T3CLI == "" && r.T3Home == "" && !t3.thread && runtime.GOOS == "linux":
+		_, exe := parentProgram()
+		name := programName(exe)
+		if name == "muse" || strings.HasPrefix(name, "muse-bin-") {
+			r.MuseCLI = programNamed(exe, name)
+			r.MuseEnv = proto.MuseEnv{
+				Home: os.Getenv("HOME"), ConfigHome: os.Getenv("XDG_CONFIG_HOME"),
+				DataHome: os.Getenv("XDG_DATA_HOME"), RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"),
+			}
+		}
 	case agent == "opencode":
 		r.MsgSocket, r.MsgToken = os.Getenv("MURMUR_OPENCODE_MESSAGING_SOCKET"), os.Getenv("MURMUR_OPENCODE_MESSAGING_TOKEN")
 		if r.T3CLI == "" {

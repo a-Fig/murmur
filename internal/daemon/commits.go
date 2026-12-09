@@ -109,7 +109,8 @@ func (d *Daemon) touchHookLocked(req proto.Request) []*session {
 		// Nor does it count as the session's hook having run: a session that reconnected after a
 		// restart stays at work by T3's database until its own hook runs (see hookBusyLocked).
 		if !req.Subagent {
-			if s.busyAt.IsZero() || d.continuationLapsedLocked(s) {
+			newTurn := s.busyAt.IsZero() || d.continuationLapsedLocked(s)
+			if newTurn {
 				s.turnStart = now
 				// A turn T3 started before the hook saw it began then: what came since came
 				// during it, and is held for its end however long it waited (#607).
@@ -126,7 +127,10 @@ func (d *Daemon) touchHookLocked(req proto.Request) []*session {
 			if req.Op != proto.OpTurnEnd {
 				// The turn went on: a Stop's continuation is no longer in doubt, and Claude Code
 				// counts its continuations afresh after a tool call (and in a new turn).
-				s.continuedAt, s.continuations = time.Time{}, 0
+				s.continuedAt = time.Time{}
+				if req.Op != proto.OpTurnStart || newTurn {
+					s.continuations = 0
+				}
 			}
 		}
 		d.touchLocked(s, now)

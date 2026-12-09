@@ -15,8 +15,9 @@ description: Only in a repo where you have Murmur's tools. Coordinating with oth
   it hasn't read when its turn ends is given to it then. Kiro's notice comes only with its next
   prompt. Outside a terminal, Cursor gets only its inbox. In T3 Code, OpenCode 1 and agents without
   Murmur's tools get a turn once theirs ends.
-- Otherwise it waits in `inbox`, usually with a notice: for Grok, Antigravity, Kiro and Muse Code
-  outside T3 Code and for Cursor, for a message that waited more than 15 minutes (the session was
+- Otherwise it waits in `inbox`, usually with a notice: for Grok, Antigravity and Kiro outside T3
+  Code, Muse Code in a macOS or Windows terminal, or Cursor. The same applies to a message that
+  waited more than 15 minutes (the session was
   away), where the user turned waking off on `mur ui`, and for a session idle longer than its wake
   setting allows (5 minutes by default). `send` and `lookup` say when a session won't be woken.
   `who` marks a session whose hook isn't running: it gets no notice.

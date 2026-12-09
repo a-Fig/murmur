@@ -111,7 +111,8 @@ or GEM. Their source is in [`internal/skills`](internal/skills).
 | OpenCode 1              | a terminal            | turn      | notice after its next tool call        |
 | OpenCode 1              | T3 Code               | turn      | waits for the turn to end, then a turn |
 | Muse Code               | T3 Code               | turn      | notice after its next tool call        |
-| Muse Code               | a terminal            | inbox     | notice after its next tool call        |
+| Muse Code               | a terminal on Linux   | turn      | notice after its next tool call        |
+| Muse Code               | a terminal on macOS or Windows | inbox | notice after its next tool call   |
 | Cursor (beta)           | a terminal            | inbox     | notice after its next tool call        |
 | Cursor (beta)           | T3 Code               | inbox     | inbox                                  |
 | Any other (beta)        | T3 Code               | turn      | waits for the turn to end, then a turn |

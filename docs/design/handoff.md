@@ -244,7 +244,7 @@ hook runs). Each has a command that does what `t3 thread send` does, so the daem
   driver didn't start, within the wake setting: Codex's desktop app, `codex exec`, a thread another
   tool drives through `codex app-server`. Not tried. Codex's own subagents are taken off the mesh
   ([delegates](delegates.md)).
-- *Not covered* (#446): Muse and Grok outside T3, neither installed where this was built. A T3 Codex
+- *Not covered* (#446): Grok outside T3. A T3 Codex
   session whose config doesn't forward `T3CODE_CLI_PATH` reads as one outside T3. T3's headless
   server (`t3 serve`, 0.1.9) sets no `T3CODE_CLI_PATH` at all: a Claude Code or Antigravity thread
   there is known by `T3CODE_THREAD_ID` and reached through the `t3` that runs it (its parent, else
@@ -254,3 +254,30 @@ hook runs). Each has a command that does what `t3 thread send` does, so the daem
   process per directory has the environment of whoever started the shared server, so a T3 thread on
   a server a terminal started reads as outside T3, and the other way round (not tried). Codex's
   desktop app wasn't looked at, and only Windows was tried with the real programs.
+
+## Muse Code in a Linux terminal
+
+The daemon runs `muse session-message send --target <session-id> --json` with the text on stdin.
+It uses the executable that started the MCP server and the session's home, config, data and
+runtime directories. The server must be connected, the daemon must see the session as idle, and
+[Muse's session messaging](https://dev.meta.ai/docs/muse-code/session-messaging) must be available.
+
+Only `accepted` takes a message out of the inbox. A refusal, timeout or rendered message over
+8,192 bytes stays in the inbox. Muse issues a new message ID on each send, so Murmur cannot safely
+repeat an uncertain send. `sender_unverified` and `session_messaging_unavailable` disable the route
+until the MCP server registers again.
+
+A peer message skips `UserPromptSubmit`, so `PreLLMCall` marks the turn busy. Admission confirms
+delivery. The hook cannot match admission to a model read. The reminder model can still run after
+`Stop` while Muse shows “Double checking”. Murmur ignores its model calls. A send that races a
+running turn can queue in Muse. The daemon counts admission once.
+
+On 2026-12-08, Muse 1.4.28 started a turn in an idle Linux terminal through a real Murmur daemon.
+An oversize message stayed in the inbox. A message sent mid-turn was given whole once at `Stop`.
+On macOS Monterey over SSH, the same release listed both peers and returned
+`sender_unverified` for the daemon, a standalone command and a command from a live sender's hook.
+The scratch binary passed signature verification and had no quarantine attribute. The cause is
+unknown. A macOS GUI launch was not tried. On Windows Muse returned
+`session_messaging_unavailable`, and an idle message stayed in the inbox. In separate Linux and
+Windows terminal runs with a local model fixture, a notice reached the model after `read_file`
+and the whole unread message reached it at `Stop`. Muse in T3 Code was last checked on 2026-11-21.

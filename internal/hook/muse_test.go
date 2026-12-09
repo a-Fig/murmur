@@ -106,6 +106,22 @@ func TestMuseSideSessionsAreSkipped(t *testing.T) {
 	}
 }
 
+func TestMusePreLLMCallOnlyReportsMainTurn(t *testing.T) {
+	repo := newRepo(t)
+	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
+	t.Setenv("MUSE_SESSION_ID", "muse-test")
+	payload := map[string]any{"hook_event_name": "PreLLMCall", "session_id": "muse-test", "cwd": repo,
+		"tools": []map[string]string{{"name": "submit_reminder_decision"}}}
+	if out := museRun(t, payload); out != "" || len(requests()) != 0 {
+		t.Fatalf("the reminder model reported a turn: %q, %+v", out, requests())
+	}
+	payload["tools"] = []map[string]string{{"name": "read_file"}}
+	if out := museRun(t, payload); out != "" || len(ops(requests(), proto.OpTurnStart)) != 1 ||
+		len(ops(requests(), proto.OpNotices)) != 0 {
+		t.Fatalf("model call hook: %q, %+v", out, requests())
+	}
+}
+
 // Muse gives a hook no APPDATA on Windows, by which the hook finds the records of the sessions' MCP
 // servers: it takes Windows' own folder for it, and leaves one that is set.
 func TestMuseHookFillsTheUsersFolders(t *testing.T) {

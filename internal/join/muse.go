@@ -48,6 +48,8 @@ func museEnv() []string {
 	vars := []string{t3CLIEnv, "T3CODE_HOME"}
 	if runtime.GOOS == "windows" {
 		vars = append(vars, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME", "PROGRAMDATA")
+	} else if runtime.GOOS == "linux" {
+		vars = append(vars, "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")
 	}
 	return vars
 }
@@ -136,6 +138,7 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 // read (#202).
 var museHookEvents = []struct{ name, matcher string }{
 	{"UserPromptSubmit", ""},
+	{"PreLLMCall", ""},
 	{"PostToolUse", "*"},
 	{"Stop", ""},
 }
@@ -186,6 +189,9 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 		doc.Set("hooks", hooks)
 	}
 	for _, ev := range museHookEvents {
+		if ev.name == "PreLLMCall" && runtime.GOOS != "linux" {
+			continue
+		}
 		var groups []any
 		if v, ok := hooks.Get(ev.name); ok {
 			if groups, ok = v.([]any); !ok {

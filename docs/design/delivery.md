@@ -53,8 +53,9 @@ has the session at work (below).
 | Claude Code outside T3 | the session's messaging socket | Unverified: a message written to the socket arrived as a turn while the session was working (2026-10-29, Claude Code 2.1.312, Windows); an idle session hasn't been tried |
 | Pi outside T3 | the socket Murmur's extension opens in the session | Yes (2026-11-09, Pi 1.5.0 in RPC mode with a stand-in model) |
 | Codex or OpenCode 2 outside T3 | the client's own command line | Yes (2026-11-11) |
+| Muse Code in a Linux terminal | the [Muse session-messaging command](handoff.md#muse-code-in-a-linux-terminal), text on stdin | Yes when Muse accepts it (1.4.28, 2026-12-08) |
 | Hermes (beta) | the socket Murmur's plugin opens in the session ([Hermes' plugin](handoff.md#hermes-plugin)) | Yes (2026-11-23, hermes-agent 8da31006 over ACP with a stand-in model) |
-| Muse, Grok or Antigravity outside T3 (Antigravity not tried), Cursor anywhere ([#923](https://github.com/a-Fig/murmur/issues/923), [#924](https://github.com/a-Fig/murmur/issues/924)), or any handoff that fails | the hook's notice where the hook runs, and `inbox` | No |
+| Muse Code in a macOS or Windows terminal, Grok or Antigravity outside T3 (Antigravity not tried), Cursor anywhere ([#923](https://github.com/a-Fig/murmur/issues/923), [#924](https://github.com/a-Fig/murmur/issues/924)), or any handoff that fails | the hook's notice where the hook runs, and `inbox` | No |
 
 What the agent reads:
 
@@ -249,7 +250,7 @@ the turn took, so nothing waits for good.
     writes presence when a session's answer changes, rather than leaving it to the 2-minute
     heartbeat: about two pushes more each time a session stays idle past its limit, one as it
     crosses it and one as it gets to work again.
-  - A session with no way in at all (Muse or Grok outside T3) is judged as any other: under the
+  - A session with no way in (such as Grok outside T3) is judged as any other: under the
     default nothing is said for its first 3 idle minutes, and `idle` after, with that reason, though
     it would not be woken at any time. `who`'s agent column shows it. Not counted: do not disturb,
     which says so itself, and a session of this device that has stopped, which `send` already calls

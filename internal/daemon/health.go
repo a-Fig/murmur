@@ -150,7 +150,7 @@ func (h *health) handedOff(via string, err error) {
 	case viaT3:
 	case viaSocket:
 		i = 1
-	case viaCodex, viaOpenCode:
+	case viaCodex, viaOpenCode, viaMuse:
 		i = 2
 	default:
 		return

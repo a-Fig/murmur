@@ -162,6 +162,9 @@ func fakeT3(dir string) int {
 		os.Stdout.WriteString("no thread with that id\nsecond line\n")
 		return 1
 	}
+	if len(os.Args) > 1 && os.Args[1] == "session-message" {
+		os.Stdout.WriteString(`{"status":"accepted"}`)
+	}
 	return 0
 }
 
@@ -390,6 +393,20 @@ func throughOpenCode(t *testing.T, exe string, calls func() []t3Call) via {
 	}
 }
 
+func throughMuse(_ *testing.T, exe string, calls func() []t3Call) via {
+	return via{
+		route:   proto.Route{MuseCLI: exe, Native: "muse-bob"},
+		reached: func() int { return len(calls()) }, one: 1, runs: 1,
+		turn: func(t *testing.T) string {
+			c := calls()[0]
+			if strings.Join(c.Args, " ") != "session-message send --target muse-bob --json" {
+				t.Fatalf("Muse was run as %q", c.Args)
+			}
+			return c.Stdin
+		},
+	}
+}
+
 // handoffCounts checks that the health snapshot counts want on the route that counted points to,
 // and nothing tried on the others.
 func handoffCounts(t *testing.T, d *device, counted func(*web.DeliveryHealth) *web.HandoffHealth, want web.HandoffHealth) {
@@ -429,6 +446,7 @@ func TestMessageIsHandedOverAsATurnThroughItsRoute(t *testing.T) {
 			func(t *testing.T, _ string, _ func() []t3Call) via { return throughSocket(t) }},
 		{"Codex's queue", false, "", "through Codex's queue", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughCodex},
 		{"OpenCode's server", false, "", "through OpenCode's server", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughOpenCode},
+		{"Muse session messaging", false, "", "through Muse session messaging", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughMuse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
