@@ -315,7 +315,7 @@ func TestSendMuseNoteUsesSessionMessagingAndHonorsMissingHooks(t *testing.T) {
 		hookOff bool
 		want    string
 	}{
-		{"Muse session messaging", museRoute, false, "Murmur tries to start a turn"},
+		{"Muse session messaging", museRoute, false, "After Escape, the terminal may show the message and wait for the next prompt."},
 		{"Muse session messaging with missing hook", museRoute, true, "hook isn't running"},
 		{"T3 with a plain agent label", t3Route, false, ""},
 		{"T3 with a missing hook", t3Route, true, "hook isn't running"},
@@ -334,6 +334,9 @@ func TestSendMuseNoteUsesSessionMessagingAndHonorsMissingHooks(t *testing.T) {
 				})
 				if !out.OK || (c.want == "" && out.Note != "") || !strings.Contains(out.Note, c.want) {
 					t.Fatalf("send to %s: note %q, error %q, want %q", dev, out.Note, out.Error, c.want)
+				}
+				if dev == d.device && c.route == museRoute && !c.hookOff {
+					t.Log(out.Note)
 				}
 			}
 		})

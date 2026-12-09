@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/a-Fig/murmur/internal/brand"
@@ -135,8 +134,6 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 
 const museInterrupt = "Interrupt"
 
-var museInterruptedEvents = []string{museInterrupt, "StopFailure"}
-
 // A prompt marks the session at work, and its words mark a message handed over as the turn read
 // (#611). A tool call brings notices, and Stop keeps the turn going with what wasn't read (#202).
 // Linux also sees peer-started turns and ends by Escape or model failure.
@@ -251,16 +248,13 @@ func editMuseHooks(text, command string) (out string, changed bool, err error) {
 
 // removeMuseHooks returns the settings' text without join's hook groups, an event, and hooks, left
 // with none taken out too. changed is false where there were none.
-func removeMuseHooks(text string, only ...string) (out string, changed bool, err error) {
+func removeMuseHooks(text string) (out string, changed bool, err error) {
 	doc, err := jsonedit.Parse([]byte(text))
 	if err != nil {
 		return "", false, err
 	}
 	hooks := doc.Object("hooks")
 	for _, ev := range hooks.Keys() {
-		if len(only) > 0 && !slices.Contains(only, ev) {
-			continue
-		}
 		v, _ := hooks.Get(ev)
 		groups, ok := v.([]any)
 		if !ok {
@@ -293,35 +287,6 @@ func removeMuseHooks(text string, only ...string) (out string, changed bool, err
 		return "", false, err
 	}
 	return string(b), true, nil
-}
-
-// removeMuseEndHooks is for the last clone leaving. These extra hooks serve Linux's idle wake.
-func (e Env) removeMuseEndHooks() (did []string, err error) {
-	homes, _ := e.homesWith(true)
-	for _, h := range homes[agentIndex("muse")] {
-		if h.Dir == "" {
-			continue
-		}
-		path := filepath.Join(h.Dir, "settings.json")
-		config, readErr := readConfig(path)
-		if readErr != nil || config == "" {
-			err = errors.Join(err, readErr)
-			continue
-		}
-		out, changed, editErr := removeMuseHooks(config, museInterruptedEvents...)
-		if editErr != nil {
-			err = errors.Join(err, fmt.Errorf("%s: %w", path, editErr))
-			continue
-		}
-		if changed {
-			if writeErr := writeJSONConfig(path, out, 0o644); writeErr != nil {
-				err = errors.Join(err, writeErr)
-				continue
-			}
-			did = append(did, h.Label+": removed "+brand.Product+"'s turn-end hooks ("+path+")")
-		}
-	}
-	return did, err
 }
 
 // unregisterMuse takes Murmur's hook out of Muse's settings.json, then its server

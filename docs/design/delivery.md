@@ -37,6 +37,7 @@ for a second message (#355).
 | `t3 thread send` | read when the turn carrying it starts | No: the daemon sees `t3` accept the message, not the turn start. T3's database would show it, but those tables are T3's own and may change |
 | The messaging socket (Claude Code, and Pi's extension, outside T3) | read when the client takes it as a turn | No: the socket answers nothing |
 | The client's command line (Codex and OpenCode 2 outside T3) | read when the turn carrying it starts | No: the daemon sees the command accept it |
+| Muse session messaging on Linux | handed over when Muse accepts it | Murmur sees acceptance. Muse usually starts a turn, and can display the message without starting one after Escape. |
 | The hook's notice | delivered when the notice is added, after the agent's next tool call or at its next prompt; read then if the busy setting says whole message, or the message has no body, since its notice would show all of it (it came again as a turn until 2026-11-09, #355) | Partly: the daemon sees the hook fetch the notice, not the hook's output reach the agent |
 | `inbox` | read when the tool's result returns to the agent | Partly: the daemon sees the messages leave in its answer |
 
@@ -53,7 +54,7 @@ has the session at work (below).
 | Claude Code outside T3 | the session's messaging socket | Unverified: a message written to the socket arrived as a turn while the session was working (2026-10-29, Claude Code 2.1.312, Windows); an idle session hasn't been tried |
 | Pi outside T3 | the socket Murmur's extension opens in the session | Yes (2026-11-09, Pi 1.5.0 in RPC mode with a stand-in model) |
 | Codex or OpenCode 2 outside T3 | the client's own command line | Yes (2026-11-11) |
-| Muse Code in a Linux terminal | the [Muse session-messaging command](handoff.md#muse-code-in-a-linux-terminal), text on stdin | Yes when Muse accepts it (1.4.28, 2026-12-08) |
+| Muse Code in a Linux terminal | the [Muse session-messaging command](handoff.md#muse-code-in-a-linux-terminal), text on stdin | Usually. After Escape, Muse may show the message and wait for the next prompt (1.4.28, 2026-12-08). |
 | Hermes (beta) | the socket Murmur's plugin opens in the session ([Hermes' plugin](handoff.md#hermes-plugin)) | Yes (2026-11-23, hermes-agent 8da31006 over ACP with a stand-in model) |
 | Muse Code in a macOS or Windows terminal, Grok or Antigravity outside T3 (Antigravity not tried), Cursor anywhere ([#923](https://github.com/a-Fig/murmur/issues/923), [#924](https://github.com/a-Fig/murmur/issues/924)), or any handoff that fails | the hook's notice where the hook runs, and `inbox` | No |
 

@@ -148,9 +148,7 @@ Everything it writes is outside the repo's tracked files:
   entry whose binary moved.
 - **`mur join --leave`** removes the consent and the hook an older join put in each working tree,
   and stops the daemon. It leaves the server registered, with its hooks, since those are
-  per user and do nothing where the user hasn't joined, and says how to remove them. When the
-  last recorded clone leaves on Linux, leave removes Murmur's Muse `Interrupt` and `StopFailure`
-  hooks. A later join adds them again.
+  per user and do nothing where the user hasn't joined, and says how to remove them.
 - **What it prints**: what it did, what went wrong, and "Tell your user", chosen from which agent
   ran it (see [reloading MCP servers](#reloading-mcp-servers)), so the agent can say exactly what to
   do next.

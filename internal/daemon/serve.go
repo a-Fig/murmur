@@ -1289,7 +1289,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 				note = nameOr(toName, at) + "'s hook isn't running, so it sees this when it next reads its inbox."
 			}
 		case known && museRoute:
-			note = "If " + nameOr(toName, at) + " is idle, Murmur tries to start a turn. If Muse can't accept the message, it waits in the inbox."
+			note = "If " + nameOr(toName, at) + " is idle, Muse usually starts a turn. After Escape, the terminal may show the message and wait for the next prompt. If Muse can't accept it, it stays in the inbox."
 		case known:
 		case sleeping && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, false)

@@ -116,7 +116,7 @@ func TestASenderIsToldItsTurnWasReadOnceItStarts(t *testing.T) {
 
 // A message handed over as a turn has been delivered: the client holds the turn whole. A sender
 // asking for delivered is told at the handoff, and the notice says how it got there.
-func TestASenderIsToldItsMessageWasHandedOverAsATurn(t *testing.T) {
+func TestASenderIsToldItsMessageWasHandedToTheClient(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
 	exe, calls := useFakeT3(t)
@@ -131,10 +131,11 @@ func TestASenderIsToldItsMessageWasHandedOverAsATurn(t *testing.T) {
 	}
 	eventually(t, "the handoff", func() bool { return len(calls()) > 0 })
 	told := a.awaitTold("aaaaaa")
-	if want := bobName + ` has been handed your message "Rerun CI?" as a turn`; told.Subject != want {
+	t.Logf("the inbox:\n%s", view.Inbox(proto.Response{Messages: []proto.MessageView{told}}))
+	if want := `Murmur handed your message "Rerun CI?" to ` + bobName + `'s client`; told.Subject != want {
 		t.Errorf("the notice's subject is %q, want %q", told.Subject, want)
 	}
-	if !strings.HasPrefix(told.Body, "- "+bobName+": handed over as a turn") {
+	if !strings.HasPrefix(told.Body, "- "+bobName+": handed to its client") {
 		t.Errorf("the notice's body is %q", told.Body)
 	}
 }

@@ -271,7 +271,8 @@ session ID and executable.
 A peer message skips `UserPromptSubmit`, so `PreLLMCall` marks the turn busy. `Interrupt` and
 `StopFailure` end that turn without continuing it. Murmur matches the turn ID so a late interrupt
 cannot end the next turn. Admission confirms delivery. The hook cannot match admission to a model
-read. The reminder model can still run after `Stop` while Muse shows “Double checking”. Murmur
+read. A matching turn end can still reach the daemon while Muse's MCP server is reconnecting.
+The reminder model can still run after `Stop` while Muse shows “Double checking”. Murmur
 ignores its model calls. A send that races a running turn can queue in Muse. The daemon counts
 admission once.
 
@@ -288,7 +289,8 @@ and the whole unread message reached it at `Stop`. Muse in T3 Code was last chec
 On 2026-12-08, Muse 1.4.28 on Linux fired `Interrupt` after Escape and `StopFailure` after a
 terminal model error from a local fixture. Neither turn fired `Stop`. Muse required the
 `Interrupt` handler to run asynchronously. A peer message after the model error started a new
-model call. After Escape, Muse accepted and displayed the next peer message. It made no model call
+model call. Muse usually starts a turn when it accepts a message. After Escape, it may show the
+message in the terminal and wait for the next prompt. In the Escape probes, Muse made no model call
 during a 65-second trace after interrupting a startup prompt or a 45-second trace after interrupting
 a peer-started turn. The startup prompt came back as a draft. The peer-started turn left the input
 empty.

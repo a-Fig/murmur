@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -510,7 +509,7 @@ func (e Env) cutShort(r Report, parent context.Context, step string, joined bool
 
 // Leave undoes a join for the clone containing dir: the consent, the daemon, and the hook an older
 // join put in each working tree. Shared MCP servers and hooks do nothing in a repo that hasn't
-// joined. The last recorded clone to leave also removes Muse's Linux turn-end hooks.
+// joined.
 func Leave(ctx context.Context, e Env, dir string) (Report, error) {
 	p, err := Locate(ctx, dir)
 	if err != nil {
@@ -535,26 +534,14 @@ func (e Env) leavePlace(ctx context.Context, p Place) (Report, error) {
 
 	// The consent first, so everything that checks it stops from here on, including a server that
 	// would start the daemon again the moment it is stopped.
-	had, consentErr := p.ForgetConsent()
-	if consentErr != nil {
-		problem("removing the record that you joined", consentErr)
+	if had, err := p.ForgetConsent(); err != nil {
+		problem("removing the record that you joined", err)
 	} else if had {
 		r.Did = append(r.Did, "Removed the record that you joined "+brand.Product+" in this clone")
 	}
 	if dir, err := clones.DefaultDir(); err == nil {
 		if err := clones.Remove(dir, p.GitDir); err != nil {
 			problem("taking this clone off the record of this machine's clones", err)
-		} else if had && consentErr == nil && runtime.GOOS == "linux" {
-			remaining, err := clones.List(dir, Joined)
-			if err != nil {
-				problem("checking for other joined clones before removing Muse's turn-end hooks", err)
-			} else if len(remaining) == 0 {
-				did, err := e.removeMuseEndHooks()
-				r.Did = append(r.Did, did...)
-				if err != nil {
-					problem("removing Muse's turn-end hooks", err)
-				}
-			}
 		}
 	}
 	if p.Top != "" {

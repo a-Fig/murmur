@@ -1276,7 +1276,9 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 		return
 	}
 	how := "as a turn, through " + j.via
-	if len(j.msgs) > 1 {
+	if j.via == viaMuse {
+		how = "through " + j.via
+	} else if len(j.msgs) > 1 {
 		how = fmt.Sprintf("as one turn with %d messages, through %s", len(j.msgs), j.via)
 	}
 	for _, m := range j.msgs {
@@ -1446,9 +1448,6 @@ func (d *Daemon) outOfInboxLocked(id string, m *inMsg, verb, how string) {
 	d.noteConversationLocked() // the client has the message for the agent; its answer may soon follow
 	e, addr := m.Event, bus.Addr(d.device, id)
 	d.noteLocked(time.Now(), fmt.Sprintf("%s %q from %s to %s %s", verb, e.Subject, e.From, addr, how))
-	if verb == "handed" {
-		how += "; it is read when that turn starts"
-	}
 	d.log.Printf("%s message %s to session %s %s", verb, e.ID, addr, how)
 }
 

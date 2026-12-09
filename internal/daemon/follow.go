@@ -956,7 +956,15 @@ func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 	}
 	var byID, byProcess []*session
 	for _, s := range sessions {
-		if !s.dropped.IsZero() || !isAgent(s.agent, req.Agent) {
+		if !isAgent(s.agent, req.Agent) {
+			continue
+		}
+		if !s.dropped.IsZero() {
+			// Muse can finish a turn while its MCP server reconnects. Record the end by the
+			// registered conversation ID so the terminal can take a handoff when it returns.
+			if req.Agent == "muse" && req.Op == proto.OpTurnEnd && s.route.Native == req.ClaudeSession {
+				byID = append(byID, s)
+			}
 			continue
 		}
 		if kiroPID != 0 && s.clientPID != kiroPID {

@@ -443,6 +443,40 @@ func TestMuseRefusalFromAnOldRegistrationLeavesTheNewRoute(t *testing.T) {
 	}
 }
 
+func TestMuseTurnEndDuringReconnectGrace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		turnID    string
+		continues bool
+	}{
+		{name: "Stop", continues: true},
+		{name: "interrupted", turnID: "turn-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, calls := useFakeT3(t)
+			d := newDevice(t, newRemote(t))
+			d.session("aaaaaa", "")
+			route := proto.Route{MuseCLI: exe, Native: "muse-bob"}
+			bob, conn := d.agentSession("bbbbbb", "muse", 0, route)
+			d.do(proto.Request{Op: proto.OpTurnStart, Agent: "muse", ClaudeSession: route.Native, MuseTurn: "turn-a"})
+			d.send("aaaaaa", bob, "while busy", "the message body")
+			conn.Close()
+			d.awaitDrop("bbbbbb")
+			end := d.do(proto.Request{Op: proto.OpTurnEnd, Agent: "muse", ClaudeSession: route.Native,
+				MuseTurn: tc.turnID, Continues: tc.continues})
+			if !end.OK || len(end.Read) != 0 || len(calls()) != 0 {
+				t.Fatalf("turn end while disconnected: %+v, %d handoffs", end, len(calls()))
+			}
+			d.agentSession("bbbbbb", "muse", 0, route)
+			eventually(t, "handoff after reconnect", func() bool { return logHas(d, `handed "while busy"`) })
+			if got := calls(); len(got) != 1 || !strings.Contains(got[0].Stdin, "the message body") {
+				t.Fatalf("handoffs: %+v", got)
+			}
+		})
+	}
+}
+
 // handoffCounts checks that the health snapshot counts want on the route that counted points to,
 // and nothing tried on the others.
 func handoffCounts(t *testing.T, d *device, counted func(*web.DeliveryHealth) *web.HandoffHealth, want web.HandoffHealth) {

@@ -124,20 +124,17 @@ func TestMuseHook(t *testing.T) {
 	}
 }
 
-func TestLastLeaveRemovesOnlyMurmursMuseEndHooks(t *testing.T) {
+func TestLastLeaveKeepsSharedMuseHooks(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux only")
 	}
 	sb, record := uninstallSandbox(t)
-	first, _ := clone(t)
-	last, _ := clone(t)
-	for _, p := range []Place{first, last} {
-		if _, err := p.RecordConsent(); err != nil {
-			t.Fatal(err)
-		}
-		if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
-			t.Fatal(err)
-		}
+	p, _ := clone(t)
+	if _, err := p.RecordConsent(); err != nil {
+		t.Fatal(err)
+	}
+	if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
+		t.Fatal(err)
 	}
 	path := filepath.Join(sb.MuseDir, "settings.json")
 	write(t, path, `{"hooks":{"Interrupt":[{"hooks":[{"type":"command","command":"observe-escape","async":true}]}]}}`)
@@ -145,18 +142,11 @@ func TestLastLeaveRemovesOnlyMurmursMuseEndHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := read(t, path)
-	if _, err := Leave(context.Background(), sb.Env, first.Top); err != nil {
+	if _, err := Leave(context.Background(), sb.Env, p.Top); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, path) != joined {
-		t.Fatal("the first leave changed Muse's shared settings")
-	}
-	if _, err := Leave(context.Background(), sb.Env, last.Top); err != nil {
-		t.Fatal(err)
-	}
-	left := museHooks(t, read(t, path))
-	if !slices.Equal(left["Interrupt"], []string{" command observe-escape"}) || len(left["StopFailure"]) != 0 || len(left["Stop"]) != 1 {
-		t.Fatalf("after the last leave: %q", left)
+	if p.Joined() || read(t, path) != joined {
+		t.Fatal("the last leave should revoke consent and keep Muse's settings")
 	}
 }
 

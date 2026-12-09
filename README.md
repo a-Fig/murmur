@@ -123,9 +123,10 @@ sender and subject, added after the agent's next tool call; the agent reads the 
 `inbox`, and anything still unread when its turn ends is given to it then (in Hermes, as a turn of
 its own just after). An **inbox** message
 waits until the agent reads it. Codex and OpenCode in a terminal take a turn once the session has
-used one of Murmur's tools. In T3 Code, Murmur can't yet tell one Cursor thread from another
-([#924](https://github.com/a-Fig/murmur/issues/924)). An agent Murmur has no tools for in T3 Code runs
-`mur who` and `mur send` in its thread's shell instead.
+used one of Murmur's tools. On Linux, Muse usually starts a turn. After Escape, it may show the
+message in the terminal and wait for the next prompt. In T3 Code, Murmur can't yet tell one Cursor
+thread from another ([#924](https://github.com/a-Fig/murmur/issues/924)). An agent Murmur has no tools
+for in T3 Code runs `mur who` and `mur send` in its thread's shell instead.
 
 ## For humans
 
