@@ -316,7 +316,9 @@ func yamlListHas(text, list, name string) (bool, error) {
 // there would sit beside them, which isn't YAML, and Hermes couldn't load the file at all. Only join
 // checks this here; uninstall finds no enabled there and leaves the file as it is. The check looks
 // past the block's end, as findKey ends the block at a bare - at the key's own indent, and in YAML
-// an item can't come next unless it is the block's.
+// an item can't come next unless it is the block's. An enabled whose first item is such a bare - is
+// refused for the same reason (#1404): its items look like none, and an item added under the key
+// would sit at another indent from them.
 func addYAMLPlugin(text, name string) (out string, changed bool, err error) {
 	y := splitYAML(text)
 	plugins, pluginsEnd, hasPlugins, l, hasList, err := pluginsList(y, "enabled")
@@ -325,6 +327,9 @@ func addYAMLPlugin(text, name string) (out string, changed bool, err error) {
 	}
 	if hasPlugins && holdsList(y, plugins, len(y.lines)) {
 		return text, false, yamlFormErr("plugins, on line %d, holds a list", plugins.line+1)
+	}
+	if hasList && !l.flow && len(l.lines) == 0 && holdsList(y, l.key, len(y.lines)) {
+		return text, false, yamlFormErr("plugins.enabled, on line %d, starts with an item join can't read", l.key.line+1)
 	}
 	for _, it := range l.items {
 		if it == name {
