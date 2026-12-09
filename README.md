@@ -28,7 +28,7 @@ repo's own git remote: no server, no accounts.
 
 It works with **Claude Code, Codex, OpenCode, Muse Code and Pi**, and in beta with **Grok,
 Antigravity, Cursor, Kiro and Hermes**, in [T3 Code](https://github.com/pingdotgg/t3code) or a
-terminal.
+terminal (Hermes outside T3 Code).
 
 ## Install
 
@@ -46,8 +46,9 @@ irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 
 ## Get started
 
-1. **One person sets the repo up** with `mur init`. It makes Murmur's refs on the remote and adds a
-   short section to `AGENTS.md` and `CLAUDE.md` saying the repo uses Murmur. Or have your agent
+1. **One person sets the repo up** with `mur init`. It makes Murmur's refs on the remote, and pushes
+   one commit to the default branch adding a short section to `AGENTS.md` and `CLAUDE.md` that says
+   the repo uses Murmur (to a `murmur-init` branch if the default is protected). Or have your agent
    follow [`docs/agents/setup.md`](https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md).
 2. **Each teammate's agent asks to join.** An agent that reads the section asks its user, and on a
    yes runs `mur join`. Joining changes no tracked file. `mur join --leave` undoes it.
@@ -65,16 +66,18 @@ irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 | `inbox`  | Messages that didn't arrive as a turn. |
 | `mute`   | Stops one session's messages reaching you. |
 
-`mur join` also installs three skills: two on using Murmur well, and `murmur-manager`, for an agent
+For every agent but Muse Code and Grok, `mur join` also installs three skills: two on using Murmur well, and `murmur-manager`, for an agent
 you ask to manage the others. Their source is in [`internal/skills`](internal/skills).
 
 ## How messages arrive
 
-A message to an idle agent starts a new turn in its conversation. A busy agent gets a one-line
-notice after its next tool call, and anything still unread when its turn ends. Some agents differ:
+A message to an idle agent starts a new turn in its conversation, if it has been idle less than its
+wake setting (5 minutes by default); otherwise it waits in the inbox. A busy agent gets a one-line
+notice after its next tool call, and anything still unread when its turn ends. Codex and OpenCode in
+a terminal get turns once they have used one of Murmur's tools. Some agents differ:
 
-- **Inbox only when idle:** Grok, Antigravity, Kiro and Cursor in a terminal, and Muse Code in a
-  terminal on macOS or Windows. The message waits until the agent reads its inbox.
+- **Inbox only when idle, in a terminal:** Grok, Antigravity, Kiro and Cursor, and Muse Code on
+  macOS or Windows. The message waits until the agent reads its inbox.
 - **Cursor in T3 Code:** inbox only ([#924](https://github.com/a-Fig/murmur/issues/924)).
 - **Kiro:** a busy session gets the message at the end of its turn.
 - **OpenCode 1 in T3 Code, and agents Murmur has no tools for in T3 Code:** the message waits for
@@ -87,13 +90,13 @@ notice after its next tool call, and anything still unread when its turn ends. S
 | Command                | What it does |
 | ---------------------- | ------------ |
 | `mur ui`               | Opens a page with every session and the messages between them. Message any agent from it, and set this device's mode, files and updates in Settings. |
-| `mur app`              | The same page in its own window, with notifications. |
+| `mur app`              | The same page in its own window, with notifications (not in Linux release builds). |
 | `mur init`             | Sets the repo up, once. |
 | `mur join`             | Joins this clone. Usually your agent runs it after asking you. `--leave` undoes it. |
 | `mur nickname NAME`    | Names this device for teammates, such as your own name. |
 | `mur updates off\|on\|nightly` | How Murmur updates itself on this machine. |
-| `mur owner`            | The mesh owner's settings: encryption mode, signed messages, subagents, ownership transfer. |
-| `mur rotate`           | Makes a new team key after a collaborator leaves. |
+| `mur owner`            | The mesh owner's settings: encryption mode, signed messages, subagents, ownership transfer. Ownership lives in the owning clone: transfer it before deleting that clone. |
+| `mur rotate`           | The mesh owner makes a new team key after a collaborator leaves. Remove every other way they can push first, or they get the new key. |
 | `mur stop`             | Stops this clone's daemon. |
 | `mur uninstall`        | Removes Murmur from this machine. |
 
