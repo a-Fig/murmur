@@ -144,7 +144,7 @@ func TestATurnEndDuringGraceMatchesOnlyItsOwnConversation(t *testing.T) {
 		drops[i]()
 		d.awaitDrop(s.id)
 	}
-	d.do(proto.Request{Op: proto.OpTurnEnd, Agent: "codex", ClaudeSession: bob.thread})
+	d.do(proto.Request{Op: proto.OpTurnEnd, Agent: "codex", ClaudeSession: bob.thread, Cwd: cwd}) // from the folder carol shares
 	hello(bob)
 	hello(carol)
 	eventually(t, "bob's handoff", func() bool { return logHas(d, `handed "for bbbbbb"`) })
