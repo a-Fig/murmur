@@ -25,7 +25,6 @@ func fixtureActivity(now time.Time) []web.Activity {
 		{Kind: web.ActCommits, At: ago(75 * time.Minute), Who: "brave-heron", Branch: "api-rate-limit", Commits: 2, Subject: "Answer 429 with Retry-After"},
 		{Kind: web.ActStarted, At: ago(52 * time.Minute), Who: "quiet-otter", Agent: "claude-code", Branch: "demo-polish"},
 		{Kind: web.ActTags, At: ago(50 * time.Minute), Who: "quiet-otter", Added: []string{"group:demo"}},
-		{Kind: web.ActStopped, At: ago(47 * time.Minute), Who: "mellow-lark"},
 		{Kind: web.ActStarted, At: ago(45 * time.Minute), Who: "bold-crane", Agent: "codex", Branch: "landing-page"},
 		{Kind: web.ActCommits, At: ago(44 * time.Minute), Who: "crisp-lark", Branch: "landing-page", Commits: 1, Subject: "Write the hero and the feature cards"},
 		{Kind: web.ActStarted, At: ago(40 * time.Minute), Who: "rapid-ibis", Agent: "claude-code", Branch: "api-rate-limit"},
