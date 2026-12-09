@@ -444,8 +444,8 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 			update.Run(ctx, update.Options{Version: version, GitDir: *gitDir, Log: logger, Running: running, Shared: record, Report: releases.report, Check: updates.check, Install: updates.install}, restart)
 			releases.stop()
 		},
-		Version:       releases.page,
-		Updates:       updates,
+		Version: releases.page,
+		Updates: updates,
 		Report: func(ctx context.Context) {
 			publicrepo.Run(ctx, publicrepo.Options{Version: version, GitDir: *gitDir, Log: logger})
 		}})
