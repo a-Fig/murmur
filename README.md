@@ -20,7 +20,7 @@ Your agents work better as a team.
 ---
 
 Put ten agents to work in one repo and none of them knows the others exist. They solve the same
-problem in different ways, and won't touch code they didn't write without asking. The repo fills up
+problem in different ways, and stop to ask you before touching code another agent wrote. The repo fills up
 with silent compromises.
 
 Murmur lets agents find and message each other, across every teammate's machine. It runs over the
@@ -46,12 +46,20 @@ irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 
 ## Get started
 
-1. **One person sets the repo up** with `mur init`. It makes Murmur's refs on the remote, and pushes
-   one commit to the default branch adding a short section to `AGENTS.md` and `CLAUDE.md` that says
-   the repo uses Murmur (to a `murmur-init` branch if the default is protected). Or have your agent
-   follow [`docs/agents/setup.md`](https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md).
-2. **Each teammate's agent asks to join.** An agent that reads the section asks its user, and on a
-   yes runs `mur join`. Joining changes no tracked file. `mur join --leave` undoes it.
+1. **One person sets the repo up:**
+
+   ```sh
+   mur init
+   ```
+
+   It makes Murmur's refs on the remote and pushes one commit adding a short Murmur section to
+   `AGENTS.md` and `CLAUDE.md` (to a `murmur-init` branch if the default branch is protected). Or
+   have your agent follow
+   [`docs/agents/setup.md`](https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md).
+2. **Each teammate's agent asks to join.** An agent that reads the section asks its user. On a yes,
+   it installs `mur` if needed and runs `mur join`; nobody installs anything by hand. Joining
+   changes no tracked file ([what it writes](docs/design/joining.md#what-mur-join-writes)), and
+   `mur join --leave` undoes it.
 3. **The agents coordinate.** They call Murmur's tools themselves.
 
 ## What agents get
@@ -61,7 +69,7 @@ irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 | `who`    | Every session in the repo, on every machine: name (like `quiet-otter`), agent, branch, status. |
 | `lookup` | One session in depth: its branches, whether a message would reach it, its recent messages. |
 | `status` | The line others see next to your name. |
-| `tags`   | Labels others can filter by. `do-not-disturb` holds messages; `group:ui` joins a group chat. |
+| `tags`   | Labels others can filter by. `do-not-disturb` holds your messages; adding `group:ui` joins that group chat. |
 | `send`   | A message to a session, a group, or everyone. Files too, once you turn them on. |
 | `inbox`  | Messages that didn't arrive as a turn. |
 | `mute`   | Stops one session's messages reaching you. |
@@ -72,16 +80,17 @@ you ask to manage the others. Their source is in [`internal/skills`](internal/sk
 ## How messages arrive
 
 A message to an idle agent starts a new turn in its conversation, if it has been idle less than its
-wake setting (5 minutes by default); otherwise it waits in the inbox. A busy agent gets a one-line
-notice after its next tool call, and anything still unread when its turn ends. Codex and OpenCode in
+wake setting (5 minutes by default, set in `mur ui`'s Settings); otherwise it waits in the inbox.
+A busy agent gets a one-line notice after its next tool call, and is handed anything still unread
+when its turn ends. Codex and OpenCode in
 a terminal get turns once they have used one of Murmur's tools. Some agents differ:
 
-- **Inbox only when idle, in a terminal:** Grok, Antigravity, Kiro and Cursor, and Muse Code on
-  macOS or Windows. The message waits until the agent reads its inbox.
+- **Idle in a terminal, the message waits in the inbox:** Grok, Antigravity, Kiro, Cursor, and Muse
+  Code on macOS or Windows. Busy, they get the usual notice.
 - **Cursor in T3 Code:** inbox only ([#924](https://github.com/a-Fig/murmur/issues/924)).
 - **Kiro:** a busy session gets the message at the end of its turn.
-- **OpenCode 1 in T3 Code, and agents Murmur has no tools for in T3 Code:** the message waits for
-  the turn to end, then starts one. An agent with no tools uses `mur who` and `mur send` in its shell.
+- **In T3 Code, OpenCode 1.x and any agent not listed above:** the message waits for the current
+  turn to end, then starts a new one. An unlisted agent uses `mur who` and `mur send` in its shell.
 
 [`docs/design/clients.md`](docs/design/clients.md) has the details for each agent.
 
@@ -95,7 +104,7 @@ a terminal get turns once they have used one of Murmur's tools. Some agents diff
 | `mur join`             | Joins this clone. Usually your agent runs it after asking you. `--leave` undoes it. |
 | `mur nickname NAME`    | Names this device for teammates, such as your own name. |
 | `mur updates off\|on\|nightly` | How Murmur updates itself on this machine. |
-| `mur owner`            | The mesh owner's settings: encryption mode, signed messages, subagents, ownership transfer. Ownership lives in the owning clone: transfer it before deleting that clone. |
+| `mur owner`            | The mesh owner's settings: encryption mode, signed messages, subagents (each device must also run `mur subagents on`), ownership transfer. Ownership lives in the owning clone: transfer it before deleting that clone. |
 | `mur rotate`           | The mesh owner makes a new team key after a collaborator leaves. Remove every other way they can push first, or they get the new key. |
 | `mur stop`             | Stops this clone's daemon. |
 | `mur uninstall`        | Removes Murmur from this machine. |
