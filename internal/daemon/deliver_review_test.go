@@ -123,7 +123,7 @@ func TestMessageForEveryoneReachesAThreadOnce(t *testing.T) {
 }
 
 // awaitDrop waits until the daemon has seen session id's connection close, which lookup says
-// (Dropped) without acting as the session. It asked by reading the session's inbox until that was
+// (Dropped, or not Running once the grace is over) without acting as the session. It asked by reading the session's inbox until that was
 // refused, but a read that came before the drop was seen succeeded and took the messages waiting
 // there, so a test that then waited for one to be handed over waited in vain (#1522).
 func (d *device) awaitDrop(id string) {
@@ -132,7 +132,8 @@ func (d *device) awaitDrop(id string) {
 	addr := bus.Addr(dev, id)
 	eventually(d.t, "the daemon to see "+id+"'s connection close", func() bool {
 		r := d.do(proto.Request{Op: proto.OpLookup, Name: addr})
-		return r.Lookup != nil && r.Lookup.Dropped
+		// Stopped once its grace has run out, as a slow poll may first see it: refused as well.
+		return r.Lookup != nil && (r.Lookup.Dropped || !r.Lookup.Running)
 	})
 }
 
