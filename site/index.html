@@ -1250,7 +1250,7 @@ void main() {
   .cr-w { display: inline-block; white-space: nowrap; }
   .cr-c { font-style: normal; transition: color .1s linear; }
   .cr-ghost .cr-c { color: rgba(14, 27, 69, .13); }
-  .cr-ghost .cr-git .cr-c { color: rgba(34, 91, 255, .2); }
+  .cr-ghost .cr-hl .cr-c { color: rgba(34, 91, 255, .2); }
   .cr-ghost .cr-c.cr-on { color: inherit; }
 
   /* The two places Claude and Codex set their tiles. */
@@ -1261,12 +1261,12 @@ void main() {
   .cr-js.cr-gone .cr-slot, .cr-js.cr-measure .cr-slot { width: 0; margin-left: 0; }
   .cr-hold .cr-slot, .cr-hold .cr-line { transition: none !important; }
 
-  .cr-git { position: relative; display: inline-block; padding: 0 .12em; line-height: 1.22; font-style: normal; color: var(--blue); isolation: isolate; }
-  .cr-git::before { content: ""; position: absolute; z-index: -1; inset: .12em 0 .04em; border-radius: .16em; background: var(--butter); transform: scaleX(var(--lit, 1)); transform-origin: left; transition: box-shadow .35s ease; }
+  .cr-hl { position: relative; display: inline-block; padding: 0 .12em; line-height: 1.22; font-style: normal; color: var(--blue); isolation: isolate; }
+  .cr-hl::before { content: ""; position: absolute; z-index: -1; inset: .12em 0 .04em; border-radius: .16em; background: var(--butter); transform: scaleX(var(--lit, 1)); transform-origin: left; transition: box-shadow .35s ease; }
   .cr-git.cr-pulse { animation: cr-pulse .5s cubic-bezier(.3, 1.6, .5, 1); }
   @keyframes cr-pulse { 40% { scale: 1.07; } }
   .cr-git.cr-on::before { box-shadow: 0 0 0 .06em rgba(253, 238, 140, .7), 0 0 .9em .12em rgba(253, 238, 140, .95); }
-  .cr-git svg { width: .72em; height: .72em; margin-right: .14em; vertical-align: -.04em; opacity: var(--ico, 1); transition: opacity .25s; }
+  .cr-hl svg { width: .72em; height: .72em; margin-right: .14em; vertical-align: -.04em; opacity: var(--ico, 1); transition: opacity .25s; }
 
   /* Typing: a cursor with its agent's tag, a frame round what it has typed, a caret. */
   .cr-cur { position: absolute; z-index: 12; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform, opacity; }
@@ -1320,7 +1320,7 @@ void main() {
 
   /* Narrower than 800px the sentence can't sit inside the ring, so the ring goes under it. */
   @media (max-width: 799px) {
-    .cr-line { font-size: min(34px, calc((100vw - 64px) / 24.6)); }
+    .cr-line { font-size: min(34px, calc((100vw - 64px) / 26)); }
     .cr-js .cr-line { top: 92px; translate: -50% 0; }
     .cr-msg::before { display: none; }
   }
@@ -1348,7 +1348,7 @@ void main() {
   <div class="cr-stage">
     <canvas class="cr-ring" aria-hidden="true"></canvas>
     <p class="cr-sr">Murmur lets coding agents on different machines message each other through git.</p>
-    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span><i class="cr-slot"></i> <span data-c>coding agents</span><i class="cr-slot"></i> <span data-c>on different machines</span></span> <span class="cr-l"><span data-c>message each other</span> <em class="cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>through git.</span></em></span></p>
+    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span><i class="cr-slot"></i> <span data-c>coding agents</span><i class="cr-slot"></i> <span data-c>on</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>different machines</span></em></span> <span class="cr-l"><span data-c>message each other</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>through git.</span></em></span></p>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <p class="cr-sr" aria-live="polite"></p>
@@ -1394,7 +1394,7 @@ void main() {
   // On a phone three agents type it: Claude the start, Codex the middle, Pi "through git.";
   // the rest drop onto the ring with the late three.
   const small = stage.getBoundingClientRect().width < 800;
-  const OWNER = small ? [0, 0, 1, 1, 4] : [0, 1, 2, 3, 4];
+  const OWNER = small ? [0, 0, 1, 1, 1, 4] : [0, 1, 2, 2, 3, 4];
   const TYPISTS = small ? [AG[0], AG[1], AG[4]] : AG.slice(0, 5);
   // Each exchange is a question and its answer. The first three are about this page and whoever is
   // reading it, once; then the agents get back to their work, over and over.
@@ -1435,6 +1435,11 @@ void main() {
       }
       child.replaceWith(frag);
     }
+  });
+  // The two highlights ("different machines", "through git.") fill in as their letters are typed.
+  const HL = [...line.querySelectorAll('.cr-hl')].map(el => {
+    const c = el.querySelector('.cr-c'), a = TYPISTS.find(t => t.chars.includes(c));
+    return { el, a, i0: a.chars.indexOf(c), len: el.querySelectorAll('.cr-c').length };
   });
 
   for (const a of AG) {
@@ -1600,7 +1605,7 @@ void main() {
     if (a.gone) return;
     const n = clamp(Math.floor((T - a.at) / TYPE), 0, a.chars.length);
     while (a.typed < n) a.chars[a.typed++].classList.add('cr-on');
-    if (a === AG[4]) { git.style.setProperty('--lit', n / a.chars.length); git.style.setProperty('--ico', n ? 1 : 0); }
+    for (const h of HL) if (h.a === a) { const k = clamp(n - h.i0, 0, h.len); h.el.style.setProperty('--lit', k / h.len); h.el.style.setProperty('--ico', k ? 1 : 0); }
     const typing = T > a.at - .05 && T < a.end + .25;
     a.frame.style.opacity = a.caret.style.opacity = typing ? 1 : 0;
     let tx, ty;
