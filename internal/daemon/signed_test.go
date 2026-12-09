@@ -34,42 +34,47 @@ func signedDevice(t *testing.T, remote, signing string) *device {
 	return newDeviceWith(t, remote, func(d *device) { d.signing = signing })
 }
 
-// commitOn writes msg on ref on the remote as a commit with parents (none: on the ref's tip), and
-// returns it. The ref's device may write at the same moment, so a push that loses is made again.
-// On the tip, the push is leased to the tip it was built on: a daemon writes in the background, as
-// the session.started a session's start queues, and a plain --force that landed after such a write
-// threw it away. Readers that had read it then took the log for rewritten and skipped the rest, the
-// commit written here among it (#1482). With parents, the caller means to replace what is there.
-func commitOn(t *testing.T, remote, ref, msg string, parents ...string) string {
+// commitOn writes msg on ref on the remote as a commit on the ref's tip, and returns it.
+func commitOn(t *testing.T, remote, ref, msg string) string {
+	t.Helper()
+	return commitOver(t, remote, ref, func(tip string) (string, []string) {
+		if tip == "" {
+			return msg, nil
+		}
+		return msg, []string{tip}
+	})
+}
+
+// commitOver writes on ref on the remote the commit build makes from the ref's tip ("" for none):
+// its message and parents. The ref's device may write at the same moment, so the push is leased to
+// the tip it was built on, and one that loses is built again on the new tip. A daemon writes in the
+// background, as the session.started a session's start queues, and a plain --force that landed after
+// such a write threw it away. Readers that had read it then took the log for rewritten and skipped
+// the rest, the commit written here among it (#1482, #1490).
+func commitOver(t *testing.T, remote, ref string, build func(tip string) (msg string, parents []string)) string {
 	t.Helper()
 	work, tree := junkTree(t)
 	git(t, work, "fetch", "-q", remote, "+refs/murmur/*:refs/murmur/*")
+	var fails []string
 	for try := 0; ; try++ {
-		args := []string{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-F", "-"}
-		ps := parents
-		tip := ""
-		if len(ps) == 0 {
-			if tip = gitOK(remote, "rev-parse", "--verify", "-q", ref); tip != "" {
-				git(t, work, "fetch", "-q", remote, ref)
-				ps = []string{tip}
-			}
+		tip := gitOK(remote, "rev-parse", "--verify", "-q", ref)
+		if tip != "" {
+			git(t, work, "fetch", "-q", remote, ref)
 		}
-		for _, p := range ps {
+		msg, parents := build(tip)
+		args := []string{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-F", "-"}
+		for _, p := range parents {
 			args = append(args, "-p", p)
 		}
 		sha := strings.TrimSpace(gitIn(t, work, msg, args...))
-		force := "--force"
-		if len(parents) == 0 {
-			force = "--force-with-lease=" + ref + ":" + tip
-		}
-		push := exec.Command("git", "push", "-q", force, remote, sha+":"+ref)
+		push := exec.Command("git", "push", "-q", "--force-with-lease="+ref+":"+tip, remote, sha+":"+ref)
 		push.Dir = work
 		out, err := push.CombinedOutput()
 		if err == nil {
 			return sha
 		}
-		if try == 20 {
-			t.Fatalf("pushing onto %s: %v\n%s", ref, err, out)
+		if fails = append(fails, fmt.Sprintf("%v: %s", err, out)); try == 20 {
+			t.Fatalf("pushing onto %s, every try:\n%s", ref, strings.Join(fails, "\n"))
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -266,9 +271,9 @@ func TestAnEventItsDeviceDidntSignIsRefused(t *testing.T) {
 				subject = "first"
 			case "merge":
 				// The tip's message again, on its own parent, merged with the tip: its seal holds.
-				tip := gitOK(remote, "rev-parse", ref)
-				last := gitOK(remote, "rev-parse", tip+"^")
-				fake = commitOn(t, remote, ref, gitOK(remote, "log", "-1", "--format=%B", tip), last, tip)
+				fake = commitOver(t, remote, ref, func(tip string) (string, []string) {
+					return gitOK(remote, "log", "-1", "--format=%B", tip), []string{gitOK(remote, "rev-parse", tip+"^"), tip}
+				})
 				subject = "first"
 				in.got = nil
 			}
@@ -501,13 +506,14 @@ func TestARefusedSenderIsTold(t *testing.T) {
 				holds(t, "no notice for a device with an unsealed presence", 2*time.Second, func() bool { return len(notices()) == 1 })
 				// A notice, sealed by a on its log, for r's session.
 				ref := brand.MeshPrefix + a.self()
-				tip := gitOK(remote, "rev-parse", ref)
-				notice, err := bus.EncodeSealedEvent(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: a.self() + "/murmur",
-					At: time.Now().UTC(), To: rAddr, Subject: "a notice"}, bus.EventSubject, keysOf(t, a).sign, a.self(), ref, tip)
-				if err != nil {
-					t.Fatal(err)
-				}
-				commitOn(t, remote, ref, notice, tip)
+				commitOver(t, remote, ref, func(tip string) (string, []string) {
+					notice, err := bus.EncodeSealedEvent(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: a.self() + "/murmur",
+						At: time.Now().UTC(), To: rAddr, Subject: "a notice"}, bus.EventSubject, keysOf(t, a).sign, a.self(), ref, tip)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return notice, []string{tip}
+				})
 				send(t, a, "aaaaaa", rAddr, "after")
 				eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
 				if in.has("a notice") {
