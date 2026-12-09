@@ -108,6 +108,7 @@ func (d *Daemon) addTeamKeysLocked(keys bus.Keyring) bool {
 	if !added {
 		return false
 	}
+	clear(d.keyWaits) // a log that waited for a key is read again: this may be it
 	d.kickHistory() // the page's earlier messages that this key opens
 	raw := map[string]string{}
 	for id, k := range d.teamKeys {

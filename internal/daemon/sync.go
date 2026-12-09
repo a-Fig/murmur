@@ -792,6 +792,10 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	}
 	d.mu.Lock()
 	prev := d.st.Processed[ref]
+	if w, ok := d.keyWaits[ref]; ok && w.from == prev && w.tip == sha && time.Since(w.at) < keyWaitRecheck {
+		d.mu.Unlock()
+		return // still waiting for a team key: nothing here has changed since the last read
+	}
 	mode := modeNormal
 	if d.backlog[ref] {
 		mode = d.mode
@@ -954,6 +958,9 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		if !ls.waitingForPin {
 			delete(d.backlog, ref)
 		}
+		if _, ok := d.keyWaits[ref]; ok {
+			d.keyWaits[ref] = keyWait{from: d.st.Processed[ref], tip: sha, at: time.Now()}
+		}
 		d.mu.Unlock()
 		return
 	}
@@ -970,6 +977,18 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		d.saveLocked()
 	}
 }
+
+// keyWait is where a log stopped for want of a team key: the cursor it stopped at, from, and the tip
+// it read up to. Until a key is added (addTeamKeysLocked) or the log moves, a read would decode the
+// same record and stop again, at the cost of three gits each poll, for as long as the grant takes
+// (#1367). It is read again after keyWaitRecheck all the same, in case what it waits for came
+// another way.
+type keyWait struct {
+	from, tip string
+	at        time.Time
+}
+
+const keyWaitRecheck = time.Minute
 
 // applyPageLocked runs apply, which applies a page of a log, with saveLocked put off, and then saves
 // once. Caller holds mu, as it must throughout: no save is left out that someone else is owed.
@@ -994,14 +1013,19 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 		e, ok, wait := d.logEventWaitLocked(c, dev, ref, ls)
 		if wait {
 			// Resume at this commit once its encryption key, signing pin or seal check is ready.
+			var why string
+			delete(d.keyWaits, ref)
 			switch {
-			case d.waitWarned[ref]:
 			case ls.waitingForPin:
-				d.log.Printf("%s: waiting for %s's signing key to read on from %s", ref, dev, short(c.SHA))
+				why = fmt.Sprintf("waiting for %s's signing key to read on from %s", dev, short(c.SHA))
 			case ls.held:
-				d.log.Printf("%s: holding %s and what follows until this device has looked along the log for %s's sealed events", ref, short(c.SHA), dev)
+				why = fmt.Sprintf("holding %s and what follows until this device has looked along the log for %s's sealed events", short(c.SHA), dev)
 			default:
-				d.log.Printf("%s: waiting for a teammate to grant this device the team key to read on from %s", ref, short(c.SHA))
+				why = fmt.Sprintf("waiting for a teammate to grant this device the team key to read on from %s", short(c.SHA))
+				d.keyWaits[ref] = keyWait{} // advanceMesh says where
+			}
+			if !d.waitWarned[ref] {
+				d.log.Printf("%s: %s", ref, why)
 			}
 			d.waitWarned[ref] = true
 			return i
@@ -1046,6 +1070,7 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 		}
 	}
 	delete(d.waitWarned, ref)
+	delete(d.keyWaits, ref)
 	return len(commits)
 }
 
@@ -2207,9 +2232,16 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 		cwds[id] = s.cwd
 	}
 	d.mu.Unlock()
-	branches := map[string]string{}
+	// One git or two for each folder, not for each session: on Windows a git takes 110 to 240 ms
+	// to start, and sessions in one worktree each asked again, on every heartbeat (#1367).
+	branches, byCwd := map[string]string{}, map[string]string{}
 	for id, cwd := range cwds {
-		branches[id] = branchOf(ctx, cwd)
+		b, ok := byCwd[cwd]
+		if !ok {
+			b = branchOf(ctx, cwd)
+			byCwd[cwd] = b
+		}
+		branches[id] = b
 	}
 
 	wake := d.wakeSnapshot() // setMu is taken alone, before mu
