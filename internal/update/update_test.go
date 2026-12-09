@@ -943,6 +943,34 @@ func TestNewerFromRecordedLatest(t *testing.T) {
 	}
 }
 
+// A stopped updater's note sticks to the recorded release without moving when it was checked, and
+// a working updater's next record takes it off (#1406).
+func TestStoppedIsNotedOnTheLatest(t *testing.T) {
+	gitDir := t.TempDir()
+	markStopped(gitDir)
+	if Stopped(gitDir) {
+		t.Fatal("stopped with no release recorded")
+	}
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	recordRelease(gitDir, &release{Tag: "v0.3.0", checked: at})
+	if Stopped(gitDir) {
+		t.Fatal("stopped before it was noted")
+	}
+	markStopped(gitDir)
+	if !Stopped(gitDir) || Newer(gitDir, "0.2.0") != "0.3.0" || !Checked(gitDir).Equal(at) {
+		t.Fatalf("after markStopped: stopped %v, newer %q, checked %v (want %v)", Stopped(gitDir), Newer(gitDir, "0.2.0"), Checked(gitDir), at)
+	}
+	noteStopped(gitDir, false) // a new updater starting
+	if Stopped(gitDir) || Newer(gitDir, "0.2.0") != "0.3.0" || !Checked(gitDir).Equal(at) {
+		t.Errorf("after a new updater's start: stopped %v, newer %q, checked %v", Stopped(gitDir), Newer(gitDir, "0.2.0"), Checked(gitDir))
+	}
+	markStopped(gitDir)
+	recordLatest(gitDir, "v0.3.0")
+	if Stopped(gitDir) {
+		t.Error("a working updater's record kept the stop")
+	}
+}
+
 // Checked is when the clone last heard of the latest release, and zero before it has.
 func TestCheckedIsWhenTheLatestWasRecorded(t *testing.T) {
 	gitDir := t.TempDir()
@@ -1116,5 +1144,40 @@ func TestBackupsAreClearedAtEveryCheck(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the binary itself: %v", err)
+	}
+}
+
+// A daemon that starts clears the last one's stop, even when its first lookup fails: its updater
+// hasn't stopped, so mur version mustn't say no update comes (#1406, Sol's review).
+func TestANewUpdaterClearsTheLastOnesStop(t *testing.T) {
+	srv, _, fail := releasesServer(t, "v1.2.4")
+	fail.Store(true)
+	gitDir := repo(t)
+	recordLatest(gitDir, "v1.2.4")
+	markStopped(gitDir)
+	path := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(path, []byte("running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	reports := make(chan Status, 8)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, Options{Version: "1.2.3", GitDir: gitDir, Executable: path, URL: srv.URL, Client: srv.Client(),
+			Every: time.Hour, Watch: time.Hour, Getenv: noEnv, Report: func(s Status) { reports <- s }}, func() { t.Error("restarted") })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case s := <-reports:
+		if !s.Failed || s.Stopped {
+			t.Errorf("first check reported %+v, want a failed check, not stopped", s)
+		}
+	case <-ctx.Done():
+		t.Fatal("no report")
+	}
+	if Stopped(gitDir) {
+		t.Error("the last daemon's stop outlived the restart")
 	}
 }

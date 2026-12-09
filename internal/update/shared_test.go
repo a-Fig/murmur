@@ -359,6 +359,9 @@ func TestAStoppedUpdatersRequests(t *testing.T) {
 				if s := lookStopped(ctx, o); s.Latest != c.latest || !s.Failed || !s.Stopped || s.Off {
 					t.Errorf("daemon %d reported %+v, want %s, failed and stopped", daemon, s, c.latest)
 				}
+				if !Stopped(gitDir) {
+					t.Errorf("daemon %d's lookup didn't note the stop for mur version (#1406)", daemon)
+				}
 				if got := asks.Load(); got != c.asks {
 					t.Errorf("%d requests after %d daemons looked, want %d", got, daemon, c.asks)
 				}

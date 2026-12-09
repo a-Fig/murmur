@@ -475,10 +475,19 @@ func noteNewer(ctx context.Context, w io.Writer) {
 		return
 	}
 	if latest := update.Newer(gitDir, version); latest != "" {
-		fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\n", brand.Product, latest)
 		// The installer's line only where the installer would replace this binary, as the page
 		// gives it (#1217): elsewhere it would add a second copy beside this one.
-		_, fromInstaller := installerBinary()
+		exe, fromInstaller := installerBinary()
+		if update.Stopped(gitDir) {
+			// The daemon's updater can't replace the binary, so the release won't come on its own
+			// (#1406).
+			if exe == "" {
+				exe = "this binary"
+			}
+			fmt.Fprintf(w, "%s %s is out. %s's daemon can't replace %s, so it won't update on its own.\n", brand.Product, latest, brand.Product, exe)
+		} else {
+			fmt.Fprintf(w, "%s %s is out. Murmur updates automatically while its daemon runs, unless disabled.\n", brand.Product, latest)
+		}
 		if line := installLine(latest); line != "" && fromInstaller && !update.EnvOff(os.Getenv) {
 			fmt.Fprintf(w, "To update by hand, run the install again:\n  %s\n", line)
 		}
