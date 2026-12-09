@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/a-Fig/murmur/internal/brand"
+	"github.com/a-Fig/murmur/internal/clones"
+	"github.com/a-Fig/murmur/internal/jsonedit"
 )
 
 // museHooks is what Muse's settings.json says runs on each event, as "matcher command" lines.
@@ -49,6 +51,7 @@ func TestMuseHook(t *testing.T) {
 	write(t, path, `{
   "schema_version": 1,
   "hooks": {
+    "PreLLMCall": [{"hooks": [{"type": "command", "command": "observe-model"}]}],
     "PostToolUse": [{"matcher": "write_file", "hooks": [{"type": "command", "command": "lint"}]}]
   }
 }
@@ -62,8 +65,18 @@ func TestMuseHook(t *testing.T) {
 	got := read(t, path)
 	want := map[string][]string{
 		"UserPromptSubmit": {" command " + command},
+		"PreLLMCall":       {" command observe-model"},
 		"PostToolUse":      {"write_file command lint", "* command " + command},
 		"Stop":             {" command " + command},
+	}
+	if runtime.GOOS == "linux" {
+		want["PreLLMCall"] = append(want["PreLLMCall"], " command "+command)
+		want["Interrupt"] = []string{" command " + command}
+		want["StopFailure"] = []string{" command " + command}
+		async, ok, err := jsonedit.GetIn(got, []string{"hooks", "Interrupt"})
+		if err != nil || !ok || !strings.Contains(async, `"async": true`) {
+			t.Errorf("Interrupt handler must run asynchronously: %q, %v", async, err)
+		}
 	}
 	if hooks := museHooks(t, got); !equalHooks(hooks, want) {
 		t.Errorf("hooks: %q\n%s", hooks, got)
@@ -85,6 +98,11 @@ func TestMuseHook(t *testing.T) {
 	}
 	moved := agentHookCommand(sb.Exe, "muse")
 	want["UserPromptSubmit"] = []string{" command " + moved}
+	if runtime.GOOS == "linux" {
+		want["PreLLMCall"][1] = " command " + moved
+		want["Interrupt"][0] = " command " + moved
+		want["StopFailure"][0] = " command " + moved
+	}
 	want["PostToolUse"] = []string{"write_file command lint", "* command " + moved}
 	want["Stop"] = []string{" command " + moved}
 	if hooks := museHooks(t, read(t, path)); !equalHooks(hooks, want) {
@@ -96,11 +114,39 @@ func TestMuseHook(t *testing.T) {
 		t.Fatalf("uninstall: did=%q err=%v", did, err)
 	}
 	left := read(t, path)
-	if hooks := museHooks(t, left); !equalHooks(hooks, map[string][]string{"PostToolUse": {"write_file command lint"}}) {
+	if hooks := museHooks(t, left); !equalHooks(hooks, map[string][]string{
+		"PreLLMCall": {" command observe-model"}, "PostToolUse": {"write_file command lint"},
+	}) {
 		t.Errorf("after uninstall: %q\n%s", hooks, left)
 	}
 	if strings.Contains(left, brand.MCPServer) || strings.Contains(left, "UserPromptSubmit") || !strings.Contains(left, `"schema_version": 1`) {
 		t.Errorf("after uninstall:\n%s", left)
+	}
+}
+
+func TestLastLeaveKeepsSharedMuseHooks(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	sb, record := uninstallSandbox(t)
+	p, _ := clone(t)
+	if _, err := p.RecordConsent(); err != nil {
+		t.Fatal(err)
+	}
+	if err := clones.Add(record, clones.Clone{GitDir: p.GitDir}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(sb.MuseDir, "settings.json")
+	write(t, path, `{"hooks":{"Interrupt":[{"hooks":[{"type":"command","command":"observe-escape","async":true}]}]}}`)
+	if _, _, err := sb.registerMuseAt(sb.defaultHome(agents[agentIndex("muse")])); err != nil {
+		t.Fatal(err)
+	}
+	joined := read(t, path)
+	if _, err := Leave(context.Background(), sb.Env, p.Top); err != nil {
+		t.Fatal(err)
+	}
+	if p.Joined() || read(t, path) != joined {
+		t.Fatal("the last leave should revoke consent and keep Muse's settings")
 	}
 }
 

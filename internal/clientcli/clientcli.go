@@ -1,7 +1,6 @@
 // Package clientcli hands a message to a session through its client's own command line, for the
-// two clients that have one for it outside T3 Code (#135). Each puts the text in the session as a
-// message from the user: an idle session starts a turn, and a busy one takes it as its next turn,
-// interrupting nothing.
+// clients that have one for it outside T3 Code (#135, #1500). An idle session starts a turn,
+// and a busy one takes the message as its next turn, interrupting nothing.
 //
 //   - Codex: `codex queue --thread <thread> --message <text>` adds the message to the thread's
 //     queue, in the Codex home the thread is kept in. A thread that is open takes it at once: seen
@@ -17,7 +16,7 @@
 //     same body and starts a turn too, but the terminal UI doesn't show its text, so the user
 //     would see their agent answer something they can't read.
 //
-// Neither command reads the text from its standard input or a file (`opencode api -d -` and
+// Codex and OpenCode do not read the text from standard input or a file (`opencode api -d -` and
 // `-d @file` were tried), so it goes on the command line. That is why the program has to be the
 // client's real one (proc.Exe of the process that started the MCP server) and not the name on
 // PATH: npm's Windows shims are .cmd files, and cmd.exe has no quoting that carries a newline.
@@ -35,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +42,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/a-Fig/murmur/internal/proc"
+	"github.com/a-Fig/murmur/internal/proto"
 )
 
 // ErrNotStarted is what an error wraps when the command never started, so that nothing can have
@@ -52,6 +53,9 @@ var ErrNotStarted = errors.New("couldn't start the command")
 // ErrTooLong is what an error wraps when the text doesn't fit on a command line (Windows allows
 // 32,767 characters). Nothing was started.
 var ErrTooLong = errors.New("the message is too long for a command line")
+
+// ErrMuseUnavailable marks a refusal that applies to the route, regardless of the message.
+var ErrMuseUnavailable = errors.New("Muse session messaging is unavailable")
 
 // SendTimeout bounds one command. Each took about a second and a half here (2026-11-11).
 const SendTimeout = 30 * time.Second
@@ -116,6 +120,56 @@ func OpenCodePrompt(ctx context.Context, exe, state, session, text string) error
 	}
 	return run(ctx, "opencode api", exe,
 		[]string{"api", "session.prompt", "--param", "sessionID=" + session, "-d", strings.TrimSpace(body.String())}, env, text)
+}
+
+// MuseSend puts text on stdin and waits for Muse's admission receipt. A command that times out
+// may already have reached the session. Muse makes a new message ID on each call, so the caller
+// leaves any unconfirmed message in the inbox.
+func MuseSend(parent context.Context, exe, session, text string, env proto.MuseEnv) error {
+	if !filepath.IsAbs(exe) || !validID(session) {
+		return errors.New("no Muse command or session to send to")
+	}
+	if len(text) > 8192 {
+		return errors.New("the message exceeds Muse's 8,192-byte limit")
+	}
+	ctx, cancel := context.WithTimeout(parent, sendTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "session-message", "send", "--target", session, "--json")
+	// The daemon may have been started by a Muse session. This command is an external sender.
+	cmd.Env = append(os.Environ(), "HOME="+env.Home, "XDG_CONFIG_HOME="+env.ConfigHome,
+		"XDG_DATA_HOME="+env.DataHome, "XDG_RUNTIME_DIR="+env.RuntimeDir, "MUSE_SESSION_ID=", "MUSE_NO_AUTO_UPDATE=1")
+	cmd.Stdin = strings.NewReader(text)
+	out := &cappedBuffer{max: maxStderr}
+	cmd.Stdout, cmd.WaitDelay = out, WaitDelay
+	hideWindow(cmd)
+	if err := proc.StartWithin(cmd, startLimit, cancel); err != nil {
+		return errors.New("couldn't start Muse session messaging")
+	}
+	err := cmd.Wait()
+	if ctx.Err() != nil {
+		return fmt.Errorf("Muse session messaging: %w", ctx.Err())
+	}
+	var receipt struct {
+		Status    string `json:"status"`
+		ErrorCode string `json:"error_code"`
+	}
+	if out.truncated || json.Unmarshal([]byte(out.String()), &receipt) != nil {
+		return errors.New("Muse returned no recognized admission receipt")
+	}
+	if err == nil && receipt.Status == "accepted" && receipt.ErrorCode == "" {
+		return nil
+	}
+	for _, code := range []string{"session_messaging_unavailable", "sender_unverified"} {
+		if receipt.Status == code || receipt.ErrorCode == code {
+			return fmt.Errorf("%w: %s", ErrMuseUnavailable, code)
+		}
+	}
+	for _, code := range []string{"target_gone", "refused"} {
+		if receipt.Status == code || receipt.ErrorCode == code {
+			return fmt.Errorf("Muse session messaging: %s", code)
+		}
+	}
+	return errors.New("Muse returned no recognized admission status")
 }
 
 // run runs exe with args, in this process's environment with env's pairs (name, value) set over

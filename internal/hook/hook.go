@@ -67,6 +67,9 @@ type input struct {
 	Event          string `json:"hook_event_name"`
 	Cwd            string `json:"cwd"`
 	ToolName       string `json:"tool_name"`
+	MuseTurn       string `json:"turn_id"`
+	// Tools names the tools available to Muse's model on PreLLMCall.
+	Tools json.RawMessage `json:"tools"`
 	// ToolInput and ToolResponse are what a tool call was given and gave back, on PostToolUse. The
 	// hook reads them only for a call that may have filed or closed a GitHub issue (issues.go).
 	// ToolNameCamel and ToolInputCamel are Grok's spellings; it gives tool_response under Claude
@@ -135,6 +138,7 @@ const (
 	postTool    = "PostToolUse"
 	postFailure = "PostToolUseFailure"
 	stop        = "Stop"
+	preLLM      = "PreLLMCall"
 )
 
 // events are those the hook acts on. A failing tool call fires PostToolUseFailure, not
@@ -398,20 +402,28 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 		}
 		fillUserDirs()
 	}
-	if in.SessionID == "" || !events[in.Event] {
+	musePreLLM := agent == Muse && in.Event == preLLM
+	museInterrupted := agent == Muse && (in.Event == "Interrupt" || in.Event == "StopFailure")
+	if in.SessionID == "" || !events[in.Event] && !musePreLLM && !museInterrupted {
 		return
 	}
 	if !byExtension(agent) {
-		in.Interrupted = false // the extensions' own field: Claude Code fires no Stop then
+		in.Interrupted = museInterrupted // other agents set this only in Murmur's extensions
 	}
 	if agent != OpenCode {
 		in.Child, in.ParentNative = false, ""
 	}
 	who := identify(agent, in)
+	if musePreLLM || agent == Muse && in.Event == "UserPromptSubmit" || museInterrupted {
+		who.MuseTurn = in.MuseTurn
+	}
 	if agent == Cursor {
 		nameServer(in, who.Ancestors)
 	}
-	if in.Event == stop {
+	if in.Event == stop || museInterrupted {
+		if museInterrupted && who.MuseTurn == "" {
+			return // an asynchronous end must name the turn it ended
+		}
 		turnEnd(agent, in, who, stdout)
 		return
 	}
@@ -440,6 +452,13 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 	}
 	c, err := client.Connect(ctx, gitDir, false)
 	if err != nil {
+		return
+	}
+	if musePreLLM {
+		// A peer message starts without UserPromptSubmit. Record the turn without taking notices
+		// that Muse might not print from this event.
+		who.Op = proto.OpTurnStart
+		c.Do(ctx, who)
 		return
 	}
 	// A bracket names the repository the call ran in, which the daemon watches only if it is its

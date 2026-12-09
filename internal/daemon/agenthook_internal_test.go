@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,6 +84,40 @@ func TestAMuseHookFindsItsSessionByItsID(t *testing.T) {
 	got := d.touchHookLocked(proto.Request{Op: proto.OpNotices, Agent: "muse", ClaudeSession: "01a1e597-b944", Ancestors: []int{800, 700}})
 	if len(got) != 1 || got[0] != s || !s.hooked {
 		t.Fatalf("by its ID: %v, hooked %v", ids(got), s.hooked)
+	}
+}
+
+func TestMuseInterruptedTurnEndsOnlyTheNamedTurn(t *testing.T) {
+	d := agentHookDaemon(t)
+	s := d.newSessionLocked(&proto.Hello{ID: "mmmmmm"}, "muse", "", "mmmmmm")
+	s.route = proto.Route{MuseCLI: "/muse", Native: "muse-session"}
+	req := proto.Request{Agent: "muse", ClaudeSession: s.route.Native}
+	hook := func(op, turn string) proto.Response {
+		req.Op, req.MuseTurn = op, turn
+		return d.handle(context.Background(), req)
+	}
+	hook(proto.OpTurnStart, "first")
+	hook(proto.OpTurnStart, "second")
+	if !d.hookBusyLocked(s.id) || s.museTurn != "second" {
+		t.Fatalf("the second turn did not start: busy %v, turn %q", d.hookBusyLocked(s.id), s.museTurn)
+	}
+	hook(proto.OpTurnEnd, "first")
+	if !d.hookBusyLocked(s.id) {
+		t.Fatal("the old turn's late end cleared the current turn")
+	}
+	req.Subagent = true
+	hook(proto.OpTurnEnd, "second")
+	if !d.hookBusyLocked(s.id) {
+		t.Fatal("a subagent ended the main turn")
+	}
+	req.Subagent = false
+	if r := hook(proto.OpTurnEnd, "second"); !r.OK || len(r.Read) != 0 || d.hookBusyLocked(s.id) {
+		t.Fatalf("end: %+v, busy %v", r, d.hookBusyLocked(s.id))
+	}
+	ended := s.endedAt
+	hook(proto.OpTurnEnd, "second")
+	if s.endedAt != ended {
+		t.Fatal("the same end reset the idle time again")
 	}
 }
 
@@ -205,7 +240,7 @@ func TestHookOff(t *testing.T) {
 		dev, sess string
 		want      bool
 	}{{"here-0001", "cccccc", true}, {"here-0001", "zzzzzz", false}, {"peer-0002", "dddddd", true}, {"peer-0002", "eeeeee", false}, {"gone-0003", "dddddd", false}} {
-		if got, _ := d.peerHookOffLocked(c.dev, c.sess); got != c.want {
+		if got, _, _ := d.peerDeliveryLocked(c.dev, c.sess); got != c.want {
 			t.Errorf("%s/%s: %v, want %v", c.dev, c.sess, got, c.want)
 		}
 	}
@@ -261,6 +296,56 @@ func TestSendHookOffNoteUsesTurnRoute(t *testing.T) {
 	d.mu.Unlock()
 	check(bus.Addr(peerID, "aaaaaa"), false)
 	check(bus.Addr(peerID, "cccccc"), true)
+}
+
+func TestSendMuseNoteUsesSessionMessagingAndHonorsMissingHooks(t *testing.T) {
+	d, _, _ := rateRig(t, Options{}, false)
+	now := time.Now()
+	target := &session{id: "aaaaaa", agent: "muse", started: now, lastActive: now}
+	d.sessions[target.id] = target
+	const peerID = "peer-0001"
+	d.st.Pins[peerID] = &keyPin{Box: bus.BoxPublic(bus.NewBoxKey())}
+	peerSession := bus.SessionInfo{ID: target.id, Agent: "muse"}
+	d.peers[peerID] = &peer{pres: bus.Presence{Sessions: []bus.SessionInfo{peerSession}}}
+	museRoute := proto.Route{MuseCLI: "muse", Native: "muse-id"}
+	t3Route := proto.Route{T3CLI: "t3", T3Thread: "thread-1"}
+	for _, c := range []struct {
+		name    string
+		route   proto.Route
+		hookOff bool
+		want    string
+	}{
+		{"Muse session messaging", museRoute, false, "After Escape, the terminal may show the message and wait for the next prompt."},
+		{"Muse session messaging with missing hook", museRoute, true, "hook isn't running"},
+		{"T3 with a plain agent label", t3Route, false, ""},
+		{"T3 with a missing hook", t3Route, true, "hook isn't running"},
+		{"inbox only", proto.Route{}, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			target.route, target.toolCalled = c.route, time.Time{}
+			if c.hookOff {
+				target.toolCalled = now.Add(-2 * hookGrace)
+			}
+			peerSession.HookOff, peerSession.TurnRoute, peerSession.MuseRoute = c.hookOff, viaOf(c.route, true) != "", c.route == museRoute
+			d.peers[peerID].pres.Sessions[0] = peerSession
+			for _, dev := range []string{d.device, peerID} {
+				out := d.send(context.Background(), bus.Addr(d.device, "bbbbbb"), proto.Request{
+					To: bus.Addr(dev, target.id), Subject: "question",
+				})
+				if !out.OK || (c.want == "" && out.Note != "") || !strings.Contains(out.Note, c.want) {
+					t.Fatalf("send to %s: note %q, error %q, want %q", dev, out.Note, out.Error, c.want)
+				}
+				if c.route == museRoute {
+					if !strings.Contains(out.Note, "After Escape") || strings.Contains(out.Note, "its next turn") {
+						t.Fatalf("send to %s promised a turn: %q", dev, out.Note)
+					}
+					if dev == d.device {
+						t.Log(out.Note)
+					}
+				}
+			}
+		})
+	}
 }
 
 func ids(ss []*session) []string {

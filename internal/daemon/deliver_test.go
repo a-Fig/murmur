@@ -146,7 +146,7 @@ func fakeT3(dir string) int {
 	if s, err := os.ReadFile(filepath.Join(dir, fakeT3Sleep)); err == nil {
 		sleep, _ = time.ParseDuration(strings.TrimSpace(string(s)))
 	}
-	_, err := os.Stat(filepath.Join(dir, fakeT3Fail))
+	failure, err := os.ReadFile(filepath.Join(dir, fakeT3Fail))
 	fail := err == nil
 	in, _ := io.ReadAll(os.Stdin)
 	line, _ := json.Marshal(t3Call{Args: os.Args[1:], Stdin: string(in), Home: os.Getenv("T3CODE_HOME"), CodexHome: os.Getenv("CODEX_HOME"),
@@ -159,8 +159,22 @@ func fakeT3(dir string) int {
 	f.Close()
 	time.Sleep(sleep)
 	if fail {
+		if string(failure) == "sender_unverified" {
+			// Let the test replace the registration before this command answers.
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+				if _, err := os.Stat(filepath.Join(dir, fakeT3Fail)); os.IsNotExist(err) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			os.Stdout.WriteString(`{"status":"unavailable","error_code":"sender_unverified"}`)
+			return 1
+		}
 		os.Stdout.WriteString("no thread with that id\nsecond line\n")
 		return 1
+	}
+	if len(os.Args) > 1 && os.Args[1] == "session-message" {
+		os.Stdout.WriteString(`{"status":"accepted"}`)
 	}
 	return 0
 }
@@ -390,6 +404,79 @@ func throughOpenCode(t *testing.T, exe string, calls func() []t3Call) via {
 	}
 }
 
+func throughMuse(_ *testing.T, exe string, calls func() []t3Call) via {
+	return via{
+		route:   proto.Route{MuseCLI: exe, Native: "muse-bob"},
+		reached: func() int { return len(calls()) }, one: 1, runs: 1,
+		turn: func(t *testing.T) string {
+			c := calls()[0]
+			if strings.Join(c.Args, " ") != "session-message send --target muse-bob --json" {
+				t.Fatalf("Muse was run as %q", c.Args)
+			}
+			return c.Stdin
+		},
+	}
+}
+
+func TestMuseRefusalFromAnOldRegistrationLeavesTheNewRoute(t *testing.T) {
+	t.Parallel()
+	exe, calls := useFakeT3(t)
+	setFakeT3(t, exe, fakeT3Fail, "sender_unverified")
+	var log syncBuf
+	d := newDeviceWith(t, newRemote(t), func(d *device) { d.logTo = &log })
+	d.session("aaaaaa", "")
+	route := proto.Route{MuseCLI: exe, Native: "muse-bob"}
+	bob, old := d.agentSession("bbbbbb", "muse", 0, route)
+	d.send("aaaaaa", bob, "old attempt", "the first body")
+	eventually(t, "old handoff starts", func() bool { return len(calls()) == 1 })
+	old.Close()
+	d.awaitDrop("bbbbbb")
+	d.agentSession("bbbbbb", "muse", 0, route)
+	setFakeT3(t, exe, fakeT3Fail, "")
+	eventually(t, "the old refusal returns", func() bool { return strings.Contains(log.String(), "sender_unverified") })
+	d.send("aaaaaa", bob, "new attempt", "the second body")
+	eventually(t, "the new connection still has its route", func() bool {
+		return len(calls()) == 2 && logHas(d, `handed "new attempt"`)
+	})
+	if inbox, _ := d.unread("bbbbbb", ""); len(inbox) != 1 || inbox[0] != "old attempt" {
+		t.Fatalf("inbox after the two sends: %v", inbox)
+	}
+}
+
+func TestMuseTurnEndDuringReconnectGrace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		turnID    string
+		continues bool
+	}{
+		{name: "Stop", continues: true},
+		{name: "interrupted", turnID: "turn-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, calls := useFakeT3(t)
+			d := newDevice(t, newRemote(t))
+			d.session("aaaaaa", "")
+			route := proto.Route{MuseCLI: exe, Native: "muse-bob"}
+			bob, conn := d.agentSession("bbbbbb", "muse", 0, route)
+			d.do(proto.Request{Op: proto.OpTurnStart, Agent: "muse", ClaudeSession: route.Native, MuseTurn: "turn-a"})
+			d.send("aaaaaa", bob, "while busy", "the message body")
+			conn.Close()
+			d.awaitDrop("bbbbbb")
+			end := d.do(proto.Request{Op: proto.OpTurnEnd, Agent: "muse", ClaudeSession: route.Native,
+				MuseTurn: tc.turnID, Continues: tc.continues})
+			if !end.OK || len(end.Read) != 0 || len(calls()) != 0 {
+				t.Fatalf("turn end while disconnected: %+v, %d handoffs", end, len(calls()))
+			}
+			d.agentSession("bbbbbb", "muse", 0, route)
+			eventually(t, "handoff after reconnect", func() bool { return logHas(d, `handed "while busy"`) })
+			if got := calls(); len(got) != 1 || !strings.Contains(got[0].Stdin, "the message body") {
+				t.Fatalf("handoffs: %+v", got)
+			}
+		})
+	}
+}
+
 // handoffCounts checks that the health snapshot counts want on the route that counted points to,
 // and nothing tried on the others.
 func handoffCounts(t *testing.T, d *device, counted func(*web.DeliveryHealth) *web.HandoffHealth, want web.HandoffHealth) {
@@ -429,6 +516,7 @@ func TestMessageIsHandedOverAsATurnThroughItsRoute(t *testing.T) {
 			func(t *testing.T, _ string, _ func() []t3Call) via { return throughSocket(t) }},
 		{"Codex's queue", false, "", "through Codex's queue", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughCodex},
 		{"OpenCode's server", false, "", "through OpenCode's server", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughOpenCode},
+		{"Muse session messaging", false, "", "through Muse session messaging", func(h *web.DeliveryHealth) *web.HandoffHealth { return &h.CLI }, throughMuse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

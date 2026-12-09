@@ -508,8 +508,8 @@ func (e Env) cutShort(r Report, parent context.Context, step string, joined bool
 }
 
 // Leave undoes a join for the clone containing dir: the consent, the daemon, and the hook an older
-// join put in each working tree. The MCP server and the hooks stay with the agents, which is per
-// user, and do nothing in a repo that hasn't joined.
+// join put in each working tree. Shared MCP servers and hooks do nothing in a repo that hasn't
+// joined.
 func Leave(ctx context.Context, e Env, dir string) (Report, error) {
 	p, err := Locate(ctx, dir)
 	if err != nil {

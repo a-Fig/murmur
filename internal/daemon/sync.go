@@ -2228,10 +2228,11 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 			// and hold mutes under that name (#875).
 			name, was = "", s.name
 		}
+		via := viaOf(s.route, s.dropped.IsZero())
 		info := bus.SessionInfo{ID: s.id, Name: name, Was: was, Agent: s.agent, Branch: s.branch, Doing: s.shownDoing(),
 			Started: s.started.UTC(), Committed: d.committedLocked(s.id), Tags: d.tagsOfLocked(s), HookOff: d.hookOffLocked(s),
-			TurnRoute: viaOf(s.route, s.dropped.IsZero()) != "",
-			Muted:     d.mutesOfLocked(s.id), Dropped: d.mutedropsLocked(s.id), NoWake: d.noWakeLocked(s.id, wake)}
+			TurnRoute: via != "", MuseRoute: via == viaMuse,
+			Muted: d.mutesOfLocked(s.id), Dropped: d.mutedropsLocked(s.id), NoWake: d.noWakeLocked(s.id, wake)}
 		// The name it is shown by here (lastNameLocked), unless another session on this device
 		// took it, as after a resume or a handoff (#875): peers would show this session by a name
 		// that reaches the other.

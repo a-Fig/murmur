@@ -106,6 +106,50 @@ func TestMuseSideSessionsAreSkipped(t *testing.T) {
 	}
 }
 
+func TestMusePreLLMCallOnlyReportsMainTurn(t *testing.T) {
+	repo := newRepo(t)
+	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
+	t.Setenv("MUSE_SESSION_ID", "muse-test")
+	payload := map[string]any{"hook_event_name": "PreLLMCall", "session_id": "muse-test", "cwd": repo,
+		"tools": []map[string]string{{"name": "submit_reminder_decision"}}}
+	if out := museRun(t, payload); out != "" || len(requests()) != 0 {
+		t.Fatalf("the reminder model reported a turn: %q, %+v", out, requests())
+	}
+	payload["tools"] = []map[string]string{{"name": "read_file"}}
+	if out := museRun(t, payload); out != "" || len(ops(requests(), proto.OpTurnStart)) != 1 ||
+		len(ops(requests(), proto.OpNotices)) != 0 {
+		t.Fatalf("model call hook: %q, %+v", out, requests())
+	}
+}
+
+func TestMuseReportsInterruptedTurnsWithoutContinuing(t *testing.T) {
+	repo := newRepo(t)
+	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
+	t.Setenv("MUSE_SESSION_ID", "muse-test")
+	payload := map[string]any{"session_id": "muse-test", "turn_id": "turn-a", "cwd": repo}
+	for _, event := range []string{"UserPromptSubmit", "PreLLMCall", "Interrupt", "StopFailure"} {
+		payload["hook_event_name"] = event
+		if out := museRun(t, payload); out != "" {
+			t.Fatalf("%s printed %q", event, out)
+		}
+	}
+	want := []string{proto.OpNotices, proto.OpTurnStart, proto.OpTurnEnd, proto.OpTurnEnd}
+	var hooks []proto.Request
+	for _, r := range requests() {
+		if r.Agent == "muse" {
+			hooks = append(hooks, r)
+		}
+	}
+	if len(hooks) != len(want) {
+		t.Fatalf("hooks = %+v", hooks)
+	}
+	for i, r := range hooks {
+		if r.Op != want[i] || r.MuseTurn != "turn-a" || r.Continues {
+			t.Errorf("hook %d = %+v, want %s for turn-a without continuation", i, r, want[i])
+		}
+	}
+}
+
 // Muse gives a hook no APPDATA on Windows, by which the hook finds the records of the sessions' MCP
 // servers: it takes Windows' own folder for it, and leaves one that is set.
 func TestMuseHookFillsTheUsersFolders(t *testing.T) {

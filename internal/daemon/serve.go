@@ -364,7 +364,8 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		// notices. Everyone else was never told it was gone.
 		taken = true
 		from := s.name
-		if s.agent != agent || s.branch != branch || s.key != key {
+		if s.agent != agent || s.branch != branch || s.key != key ||
+			viaOf(s.route, true) != viaOf(route, true) {
 			d.kickPresence() // what presence shows changed; otherwise nothing is written
 		}
 		s.agent, s.cwd, s.claudeSession, s.branch, s.reconnect = agent, h.Cwd, claude, branch, h.Reconnect
@@ -405,6 +406,8 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		s.route = route
 		d.rememberRouteLocked(s)
 	}
+	d.registrations++
+	s.registration = d.registrations
 	if h.Command {
 		d.touchLocked(s, time.Now()) // at work: the hold mustn't end before the command's request
 	}
@@ -653,7 +656,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 	if r, ok := d.invisibleAnswer(req); ok {
 		return r
 	}
-	if !registered && req.Op != proto.OpNotices && req.Op != proto.OpTurnEnd && req.Op != proto.OpPing {
+	if !registered && req.Op != proto.OpNotices && req.Op != proto.OpTurnStart && req.Op != proto.OpTurnEnd && req.Op != proto.OpPing {
 		return fail(proto.NotRegistered)
 	}
 	from := bus.Addr(d.device, sess)
@@ -758,6 +761,14 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 
 	case proto.OpNotices:
 		return d.notices(req)
+
+	case proto.OpTurnStart:
+		if hookReq(req) {
+			d.mu.Lock()
+			d.touchHookLocked(req)
+			d.mu.Unlock()
+		}
+		return proto.Response{OK: true}
 
 	case proto.OpTurnEnd:
 		return d.turnEnd(req)
@@ -1096,6 +1107,8 @@ func (d *Daemon) sendWith(ctx context.Context, from string, req proto.Request, u
 	return d.sendFrom(ctx, from, req, fileSender{}, uploads)
 }
 
+const museWakeNote = "Muse usually starts a turn. After Escape, the terminal may show the message and wait for the next prompt. If Muse can't accept it, it stays in the inbox."
+
 func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, sender fileSender, uploads []sendFile) proto.Response {
 	to := strings.TrimSpace(req.To)
 	// A device's group is the device (#463): the message goes on the bus to the device, as one sent
@@ -1242,7 +1255,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		offline := d.offlineLocked(dev, sess)
 		// Do not disturb doesn't hold a message from this device's person to its own sessions (#777).
 		dnd := d.peerDNDLocked(dev, sess) && !(dev == d.device && from == d.personAddr())
-		hookOff, turnRoute := d.peerHookOffLocked(dev, sess)
+		hookOff, turnRoute, museRoute := d.peerDeliveryLocked(dev, sess)
 		noWake := d.peerNoWakeLocked(dev, sess, wake)
 		// A T3 thread T3 stopped while it was idle has no session, but its route is kept and a message
 		// wakes it as one does an idle session, if the wake setting lets it (#669).
@@ -1272,11 +1285,15 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		case known && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, hookOff)
 		case known && hookOff:
-			if turnRoute {
+			if museRoute {
+				note = nameOr(toName, at) + "'s hook isn't running, so it won't be told while it works. If the terminal is idle, " + museWakeNote
+			} else if turnRoute {
 				note = nameOr(toName, at) + "'s hook isn't running, so it won't be told while it works: it gets this as its next turn."
 			} else {
 				note = nameOr(toName, at) + "'s hook isn't running, so it sees this when it next reads its inbox."
 			}
+		case known && museRoute:
+			note = "If " + nameOr(toName, at) + " is idle, " + museWakeNote
 		case known:
 		case sleeping && noWake != "":
 			note = noWakeNote(nameOr(toName, at), noWake, false)

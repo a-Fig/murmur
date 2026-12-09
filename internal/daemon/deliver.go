@@ -78,6 +78,7 @@ const (
 	viaSocket   = "the messaging socket"
 	viaCodex    = "Codex's queue"
 	viaOpenCode = "OpenCode's server"
+	viaMuse     = "Muse session messaging"
 )
 
 // kickPush wakes pushLoop, which finds messages to hand over. Any lock may be held.
@@ -183,10 +184,12 @@ type pushJob struct {
 	conv, explainKey string
 	// msgs are the messages the turn carries, in the order they arrived: one, or, for a session in
 	// T3 with no hook, all it has waiting (see batchLocked).
-	msgs  []*inMsg
-	via   string
-	route proto.Route
-	text  string
+	msgs             []*inMsg
+	via              string
+	route            proto.Route
+	text             string
+	museStarted      time.Time
+	museRegistration uint64
 }
 
 // wakeSnapshot copies the page's settings, the wake setting among them. setMu is taken alone,
@@ -348,6 +351,8 @@ func viaOf(r proto.Route, live bool) string {
 		return viaCodex
 	case r.OpenCodeCLI != "" && r.Native != "":
 		return viaOpenCode
+	case r.MuseCLI != "" && r.Native != "" && r.T3Thread == "":
+		return viaMuse
 	}
 	return ""
 }
@@ -515,6 +520,9 @@ func (d *Daemon) hookBusyLocked(id string) bool {
 	}
 	st, inT3 := d.threadStateLocked(id)
 	r := d.routeOfLocked(id)
+	if r.MuseCLI != "" && s.handedAt.After(s.endedAt) && time.Since(s.handedAt) < museStartHold {
+		return true
+	}
 	read := d.threadRead[threadKey{r.T3Home, r.T3Thread}]
 	if !s.hooked {
 		if r.T3Thread == "" {
@@ -528,7 +536,7 @@ func (d *Daemon) hookBusyLocked(id string) bool {
 	case s.busyAt.IsZero():
 		return r.T3Thread != "" && runUnseen(s, st, inT3, read)
 	case !inT3:
-		return (s.stopSeen || endsEveryTurn(s.agent)) && !d.continuationLapsedLocked(s)
+		return (s.stopSeen || endsEveryTurn(s.agent) || r.MuseCLI != "") && !d.continuationLapsedLocked(s)
 	}
 	return runGoing(st) || !read.After(s.busyAt)
 }
@@ -539,6 +547,10 @@ func (d *Daemon) hookBusyLocked(id string) bool {
 // session registered, or after this daemon restarted, is then a notice after a tool's result, not a
 // turn queued behind the one going.
 func endsEveryTurn(agent string) bool { return isAgent(agent, "hermes") }
+
+// museStartHold covers the gap between admission and the first hook of the new turn.
+// A session still using an older hook may never report that turn.
+const museStartHold = 5 * time.Second
 
 // runUnseen says T3 has a run of session s's thread going that the hook hasn't seen start, where
 // the hook has no turn of s's going: st is what T3's database last said, inT3 that it has said
@@ -751,7 +763,7 @@ func (d *Daemon) endTurnLocked(s *session, wake pageSettings) {
 			m.Held, held = true, true
 		}
 	}
-	s.busyAt, s.turnStart, s.endedAt = time.Time{}, time.Time{}, time.Now()
+	s.busyAt, s.turnStart, s.continuedAt, s.endedAt = time.Time{}, time.Time{}, time.Time{}, time.Now()
 	if held {
 		d.saveLocked()
 	}
@@ -836,7 +848,11 @@ func (d *Daemon) nextLapseLocked() time.Time {
 		if !s.continuedAt.IsZero() {
 			soonest(s.continuedAt.Add(d.opt.ContinueHold))
 		}
-		if at := s.handedAt.Add(handedHold); !s.handedAt.IsZero() && time.Now().Before(at) {
+		hold := handedHold
+		if s.route.MuseCLI != "" {
+			hold = museStartHold
+		}
+		if at := s.handedAt.Add(hold); !s.handedAt.IsZero() && time.Now().Before(at) {
 			soonest(at)
 		}
 		if at := s.unseenAt.Add(unseenHold); s.busyAt.IsZero() && s.unseenAt.After(s.endedAt) && time.Now().Before(at) {
@@ -868,9 +884,9 @@ func noWay(r proto.Route, live bool) string {
 	switch {
 	case r.T3CLI != "":
 		return "inside T3, but its thread isn't known"
-	case (r.CodexCLI != "" || r.OpenCodeCLI != "") && r.Native == "":
+	case (r.CodexCLI != "" || r.OpenCodeCLI != "" || r.MuseCLI != "") && r.Native == "":
 		return "its client hasn't named its conversation yet"
-	case r.CodexCLI != "" || r.OpenCodeCLI != "":
+	case r.CodexCLI != "" || r.OpenCodeCLI != "" || r.MuseCLI != "":
 		return "its MCP server has gone"
 	case r.MsgSocket == "" || r.MsgToken == "":
 		return "not inside T3, and no messaging socket or client command line"
@@ -926,7 +942,10 @@ func (d *Daemon) nextPushLocked(id string, wake pageSettings) *pushJob {
 	// Remembered before the handoff, not after: the turn can start, and its prompt reach the daemon,
 	// while the client's command is still returning (#611). A handoff that fails forgets it. The
 	// messages of one turn are read together, by the one prompt that turn is (see awaitingRead.Batch).
-	if len(msgs) == 1 {
+	if via == viaMuse {
+		// Peer messages fire no UserPromptSubmit. Admission proves delivery, but the hook
+		// can't match the body to a model call to issue a read receipt.
+	} else if len(msgs) == 1 {
 		d.awaitReadLocked(id, msgs[0].Event, text, "")
 	} else {
 		turn := text
@@ -936,8 +955,12 @@ func (d *Daemon) nextPushLocked(id string, wake pageSettings) *pushJob {
 			}
 		}
 	}
-	return &pushJob{id: id, addr: bus.Addr(d.device, id), key: key, conv: d.conversationLocked(id), explainKey: d.explainKeyLocked(id), msgs: msgs, via: via,
+	job := &pushJob{id: id, addr: bus.Addr(d.device, id), key: key, conv: d.conversationLocked(id), explainKey: d.explainKeyLocked(id), msgs: msgs, via: via,
 		route: route, text: text}
+	if via == viaMuse {
+		job.museRegistration = d.sessions[id].registration
+	}
+	return job
 }
 
 // maxBatch is how much text one turn of several messages may carry (batchLocked): a message past
@@ -1047,6 +1070,10 @@ func (d *Daemon) sendTurn(ctx context.Context, j *pushJob) error {
 	allAsk := !slices.ContainsFunc(j.msgs, func(m *inMsg) bool { return !personAsks(m) })
 	held := slices.ContainsFunc(j.msgs, func(m *inMsg) bool { return d.heldLocked(j.id, m) })
 	ok := !held && (d.mayWakeLocked(j.id, wake) || allAsk && d.personWakesLocked(j.id, wake)) && !d.hookBusyLocked(j.id)
+	if j.via == viaMuse {
+		s := d.sessions[j.id]
+		ok = ok && j.sameMuseRegistration(s)
+	}
 	d.mu.Unlock()
 	if !ok {
 		return errNotNow
@@ -1076,6 +1103,11 @@ func (d *Daemon) sendTurn(ctx context.Context, j *pushJob) error {
 	case viaOpenCode:
 		return d.attempt(j.msgs, func() error {
 			return openCodePrompt(ctx, j.route.OpenCodeCLI, j.route.OpenCodeState, j.route.Native, j.text)
+		})
+	case viaMuse:
+		return d.attempt(j.msgs, func() error {
+			j.museStarted = time.Now()
+			return clientcli.MuseSend(ctx, j.route.MuseCLI, j.route.Native, j.text, j.route.MuseEnv)
 		})
 	}
 	return fmt.Errorf("no way to hand a message over by %s", j.via)
@@ -1227,6 +1259,12 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 	d.kickPush() // what waited behind this message, in an inbox that took it over, may go now
 	d.health.handedOff(j.via, err)
 	if err != nil {
+		if s := d.sessions[j.id]; j.via == viaMuse && j.sameMuseRegistration(s) &&
+			errors.Is(err, clientcli.ErrMuseUnavailable) {
+			// Subsequent messages use the inbox and hooks until this session registers again.
+			s.route.MuseCLI, s.route.MuseEnv = "", proto.MuseEnv{}
+			d.kickPresence()
+		}
 		for _, m := range j.msgs {
 			m.PushFailed = true
 		}
@@ -1238,7 +1276,9 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 		return
 	}
 	how := "as a turn, through " + j.via
-	if len(j.msgs) > 1 {
+	if j.via == viaMuse {
+		how = "through " + j.via
+	} else if len(j.msgs) > 1 {
 		how = fmt.Sprintf("as one turn with %d messages, through %s", len(j.msgs), j.via)
 	}
 	for _, m := range j.msgs {
@@ -1268,8 +1308,16 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 	if s := d.sessions[j.id]; s != nil && j.via == viaT3 && !seen {
 		s.handedAt = time.Now()
 	}
+	if s := d.sessions[j.id]; j.via == viaMuse && j.sameMuseRegistration(s) &&
+		s.busyAt.IsZero() && !s.endedAt.After(j.museStarted) {
+		s.handedAt = time.Now()
+	}
 	d.saveLocked()
 	delete(d.pushWarned, j.id)
+}
+
+func (j *pushJob) sameMuseRegistration(s *session) bool {
+	return s != nil && s.dropped.IsZero() && s.registration == j.museRegistration && s.route == j.route
 }
 
 // maxWholeReply is how much of one reply to the hook its messages may take, whole or as notices. A
@@ -1400,9 +1448,6 @@ func (d *Daemon) outOfInboxLocked(id string, m *inMsg, verb, how string) {
 	d.noteConversationLocked() // the client has the message for the agent; its answer may soon follow
 	e, addr := m.Event, bus.Addr(d.device, id)
 	d.noteLocked(time.Now(), fmt.Sprintf("%s %q from %s to %s %s", verb, e.Subject, e.From, addr, how))
-	if verb == "handed" {
-		how += "; it is read when that turn starts"
-	}
 	d.log.Printf("%s message %s to session %s %s", verb, e.ID, addr, how)
 }
 
