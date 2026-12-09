@@ -61,7 +61,7 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 			t.Errorf("default settings: who lists subagent %s", kid.addr)
 		}
 		who := b.do(proto.Request{Op: proto.OpWho, Session: kid.id})
-		if !who.OK || who.Self != "" || !strings.Contains(who.Note, "Let this device's subagents use Murmur") {
+		if !who.OK || who.Self != "" || !strings.Contains(who.Note, "subagents are off on Murmur for this device") {
 			t.Errorf("kept-off subagent %s who: ok=%v self=%q note=%q", kid.id, who.OK, who.Self, who.Note)
 		}
 		for _, dev := range who.Devices {
@@ -76,18 +76,18 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 			t.Errorf("kept-off subagent %s inbox: ok=%v msgs=%d note=%q", kid.id, inbox.OK, len(inbox.Messages), inbox.Note)
 		}
 		send := b.trySend(kid.id, aliceName, "hi from kid")
-		if send.OK || !strings.Contains(send.Error, "Let this device's subagents use Murmur") || !strings.Contains(send.Error, "Do not keep trying") {
+		if send.OK || !strings.Contains(send.Error, "subagents are off on Murmur for this device") || !strings.Contains(send.Error, "Do not keep trying") {
 			t.Errorf("kept-off subagent %s send: ok=%v err=%q", kid.id, send.OK, send.Error)
 		}
 		look := b.do(proto.Request{Op: proto.OpLookup, Session: kid.id, Name: aliceName})
-		if look.OK || !strings.Contains(look.Error, "Let this device's subagents use Murmur") {
+		if look.OK || !strings.Contains(look.Error, "subagents are off on Murmur for this device") {
 			t.Errorf("kept-off subagent %s lookup: ok=%v err=%q", kid.id, look.OK, look.Error)
 		}
 	}
 	if resp := b.trySend("cccccc", aliceName, "hi"); resp.OK || !strings.Contains(resp.Error, bossName) {
 		t.Errorf("T3 delegate refusal didn't name parent %s: %q", bossName, resp.Error)
 	}
-	if check := b.do(proto.Request{Op: proto.OpSubagents, Subagent: true}); !check.OK || check.SubagentsAllowed || !strings.Contains(check.Note, "Let this device's subagents use Murmur") {
+	if check := b.do(proto.Request{Op: proto.OpSubagents, Subagent: true}); !check.OK || check.SubagentsAllowed || !strings.Contains(check.Note, "Subagents are off on Murmur for this device") {
 		t.Errorf("OpSubagents default: %+v", check)
 	}
 
@@ -233,10 +233,10 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 	eventually(t, "b syncs repo policy off and takes subagents off the mesh", func() bool {
 		return pb.state().RepoSubagentsOff && !b.listsSession(t3Kid) && !a.listsSession(t3Kid)
 	})
-	if send := b.trySend("cccccc", aliceName, "blocked by repo"); send.OK || !strings.Contains(send.Error, "mesh owner has turned off subagents") {
+	if send := b.trySend("cccccc", aliceName, "blocked by repo"); send.OK || !strings.Contains(send.Error, "mesh owner turned off subagents") {
 		t.Errorf("repo-off refusal: ok=%v err=%q", send.OK, send.Error)
 	}
-	if check := b.do(proto.Request{Op: proto.OpSubagents, Subagent: true}); !check.OK || check.SubagentsAllowed || !strings.Contains(check.Note, "mesh owner has turned off subagents") {
+	if check := b.do(proto.Request{Op: proto.OpSubagents, Subagent: true}); !check.OK || check.SubagentsAllowed || !strings.Contains(check.Note, "mesh owner turned off subagents") {
 		t.Errorf("OpSubagents when repo off: %+v", check)
 	}
 	// Parent session keeps working as usual.

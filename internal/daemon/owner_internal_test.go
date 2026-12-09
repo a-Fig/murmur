@@ -292,10 +292,22 @@ func TestTeamReadPausesWritesThroughAnInterruptedModeChange(t *testing.T) {
 	}
 }
 
-// Upgrading from a cached teamPolicyVersion before #1499 replays team history and restores
-// SubagentsOff so the repo policy takes effect without waiting for another policy commit.
+// Upgrading from a cached state before #1499 — or rolling back to v0.5.7 (which preserves
+// teamPolicyCacheV >= 2 while dropping unknown fields) and re-upgrading — replays team history and
+// restores SubagentsOff. An older v0.5.7 owner writing another policy setting (SubagentsOff == nil)
+// also preserves the last explicit SubagentsOff until a newer owner explicitly sets subagentsOff=false.
+// And on a fresh clone before first sync, the daemon's own subagentsAllowed gate fails closed (#1499).
 func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
 	d, _ := keyRig(t)
+	// Fresh clone with deviceSubagents on before any sync: subagentPolicyKnown is false, so
+	// subagentsAllowed fails closed without falsely marking repoSubagentsOff.
+	d.deviceSubagents.Store(true)
+	d.refreshRepoSubagentsLocked()
+	if d.subagentsAllowed() || d.subagentPolicyKnown.Load() || !d.repoAllowsSubagents() {
+		t.Fatalf("fresh clone before sync: allowed=%v known=%v repoAllows=%v",
+			d.subagentsAllowed(), d.subagentPolicyKnown.Load(), d.repoAllowsSubagents())
+	}
+
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q", dir)
 	d.repo = &bus.Repo{
@@ -324,30 +336,49 @@ func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
 	epoch.AdminSeq = 1
 	epoch.Policy = &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}
 	root := add("", epoch)
-	tip := add(root, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 2,
-		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, SubagentsOff: true}})
+	off := true
+	disabledTip := add(root, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 2,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true, SubagentsOff: &off}})
+	// Simulate an older v0.5.7 owner changing AllowFiles without knowing SubagentsOff (nil).
+	tip := add(disabledTip, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 3,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false}})
 
-	// Simulate state saved by an older release that cached TeamTip at cache version 2 without SubagentsOff.
+	// Simulate state saved by v0.5.7 after a rollback: v0.5.7 keeps teamPolicyCacheV == 3 and
+	// TeamTip, drops SubagentsOff from Policy, and drops SubagentPolicyCached from state.json.
 	d.st.TeamTip = tip
-	d.st.TeamPolicyV = 2
-	d.st.TeamOwner = &meshOwner{Device: "owner-0001", Key: bus.SignPublic(sign), Seq: 2,
-		Policy: bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: true}}
+	d.st.TeamPolicyV = teamPolicyVersion
+	d.st.SubagentPolicyCached = false
+	d.st.TeamOwner = &meshOwner{Device: "owner-0001", Key: bus.SignPublic(sign), Seq: 3,
+		Policy: bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false}}
 	d.st.TeamOwnerChecked = true
 	d.saveLocked()
 
 	restarted, _ := keyRig(t)
 	restarted.dir, restarted.repo, restarted.maxRecord = d.dir, d.repo, d.maxRecord
+	restarted.deviceSubagents.Store(true)
 	if err := restarted.loadState(); err != nil {
 		t.Fatal(err)
 	}
-	// While team history verification is pending, repo subagents policy fails closed (#1499).
+	// While team history verification is pending, subagentsAllowed fails closed (#1499).
 	restarted.refreshRepoSubagentsLocked()
-	if restarted.repoAllowsSubagents() {
-		t.Fatal("expected repo subagent policy to fail closed while team history is unverified")
+	if restarted.subagentsAllowed() || restarted.subagentPolicyKnown.Load() {
+		t.Fatal("expected subagentsAllowed to fail closed while team history is unverified")
 	}
 	restarted.processTeam(t.Context(), tip)
-	if restarted.st.TeamPolicyV != teamPolicyVersion || !restarted.st.TeamOwner.Policy.SubagentsOff || restarted.repoAllowsSubagents() {
-		t.Fatalf("after replay: cacheV=%d subagentsOff=%v repoAllows=%v",
-			restarted.st.TeamPolicyV, restarted.st.TeamOwner.Policy.SubagentsOff, restarted.repoAllowsSubagents())
+	if restarted.st.TeamPolicyV != teamPolicyVersion || !restarted.st.SubagentPolicyCached ||
+		!restarted.st.TeamOwner.Policy.SubagentsDisabled() || restarted.repoAllowsSubagents() || restarted.subagentsAllowed() {
+		t.Fatalf("after replay past v0.5.7 allowFiles update: cacheV=%d cached=%v subagentsOff=%v repoAllows=%v allowed=%v",
+			restarted.st.TeamPolicyV, restarted.st.SubagentPolicyCached, restarted.st.TeamOwner.Policy.SubagentsOff,
+			restarted.repoAllowsSubagents(), restarted.subagentsAllowed())
+	}
+
+	// An explicit subagentsOff=false from an updated owner turns subagents back on.
+	on := false
+	reEnabledTip := add(tip, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, At: now, AdminSeq: 4,
+		Policy: &bus.RepoPolicy{EncryptionMode: bus.EncryptionTeam, AllowFiles: false, SubagentsOff: &on}})
+	restarted.processTeam(t.Context(), reEnabledTip)
+	if restarted.st.TeamOwner.Policy.SubagentsDisabled() || !restarted.repoAllowsSubagents() || !restarted.subagentsAllowed() {
+		t.Fatalf("after explicit subagentsOff=false: subagentsOff=%v repoAllows=%v allowed=%v",
+			restarted.st.TeamOwner.Policy.SubagentsOff, restarted.repoAllowsSubagents(), restarted.subagentsAllowed())
 	}
 }

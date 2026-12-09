@@ -40,10 +40,11 @@ import (
 // opens it (#1184), which `mur tool` and `mur hook` give the daemon in the session's route, as
 // Claude Code's messaging socket is given.
 const (
-	hermesSessionEnv = "MURMUR_HERMES_SESSION"
-	hermesParentEnv  = "MURMUR_HERMES_PARENT"
-	hermesSocketEnv  = "MURMUR_HERMES_SOCKET"
-	hermesTokenEnv   = "MURMUR_HERMES_TOKEN"
+	hermesSessionEnv       = "MURMUR_HERMES_SESSION"
+	hermesParentEnv        = "MURMUR_HERMES_PARENT"
+	hermesPluginVersionEnv = "MURMUR_HERMES_PLUGIN_V"
+	hermesSocketEnv        = "MURMUR_HERMES_SOCKET"
+	hermesTokenEnv         = "MURMUR_HERMES_TOKEN"
 	// hermesNewSocketEnv says the plugin opened the socket for this hook, so the hook registers the
 	// session with it, whatever its event.
 	hermesNewSocketEnv = "MURMUR_HERMES_NEW_SOCKET"
@@ -177,6 +178,13 @@ func hermesSession(ctx context.Context) (func() (func(proto.Request) (proto.Resp
 	if err := hermesSessionOK(id); err != nil {
 		return nil, err
 	}
+	if os.Getenv(hermesPluginVersionEnv) == "" {
+		// An already-running Hermes gateway loaded the pre-#1499 plugin, which substitutes the
+		// parent's session ID for subagent calls so mur tool cannot tell subagents apart. Refresh
+		// the plugin on disk and refuse the call until the gateway restarts and loads it.
+		_, _ = join.RefreshHermes()
+		return nil, fmt.Errorf("%s's Hermes plugin was updated and this running Hermes gateway is still using the older plugin, which can't tell subagents from their parent session. Restart Hermes so the updated plugin loads.", brand.Product)
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -228,6 +236,9 @@ func HermesHook(event string, stdin io.Reader, stdout io.Writer) (registered boo
 	}
 	if json.Unmarshal(b, &p) != nil || hermesSessionOK(p.SessionID) != nil || p.Cwd == "" {
 		return
+	}
+	if os.Getenv(hermesPluginVersionEnv) == "" {
+		_, _ = join.RefreshHermes()
 	}
 	// Registered as each turn starts and ends, by each `mur tool`, and when the plugin opens a new
 	// socket: a daemon that restarted mid-turn knows the session again by the turn's end, and a socket

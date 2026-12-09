@@ -15,8 +15,11 @@ started unless both the repo and this device allow subagents (#1499).
     receives a refusal naming which switch is off and its parent so it stops trying. New commits
     are credited to its parent when its parent is known (past commits made while allowed stay on
     the subagent); turning a switch off clears queued child inboxes and drops in-flight/pending
-    subagent sends. While team history is still being verified (such as on an upgrade replay),
-    repo subagent policy fails closed.
+    subagent sends. Until this clone has verified the repo's policy (such as on a fresh clone
+    before first sync or during an upgrade/rollback replay), both the daemon's child gate and the
+    Claude hook gate fail closed with a retryable message. `RepoPolicy.SubagentsOff` is `*bool`
+    so an older owner omitting the field preserves the last explicit setting, and `state.json`
+    records `subagentPolicyCached` so a v0.5.7 rollback forces replay on re-upgrade.
   - With both on, independent subagent sessions (T3 delegates, Codex, OpenCode, Pi and Hermes)
     join the mesh as their own sessions, automatically carry the reserved `subagent` tag
     (`internal/tags.Subagent`, which no session or human can add, remove or crowd out of the tag
@@ -71,10 +74,14 @@ started unless both the repo and this device allow subagents (#1499).
   name and its commits are not redirected when kept off. Not covered: `@gotgenes/pi-subagents` (16.6.0) makes its subagents inside the
   parent's process, where nothing tells them apart; nobody has run one to see whether it registers.
 - **Hermes** (#1499): Murmur's plugin learns `parent_session_id` from `subagent_start` and passes
-  `MURMUR_HERMES_PARENT` to `mur tool`, which marks the session as a child (`Route.Child`,
-  `Route.ParentNative`), so the daemon keeps it off when subagents are off and lists it with the
-  `subagent` tag when allowed. Child sessions skip the plugin's delivery socket and hooks, so an
-  enabled Hermes child registers when it calls a Murmur tool and polls `inbox` manually.
+  `MURMUR_HERMES_PARENT` and `MURMUR_HERMES_PLUGIN_V=2` to `mur tool`, which marks the session as
+  a child (`Route.Child`, `Route.ParentNative`), so the daemon keeps it off when subagents are off
+  and lists it with the `subagent` tag when allowed. An already-running Hermes gateway using the
+  older pre-#1499 plugin (which rewrote child calls to the parent's session ID and omits
+  `MURMUR_HERMES_PLUGIN_V`) is refused after refreshing the plugin on disk, telling the user to
+  restart Hermes; the subagent switches apply to Hermes once the gateway reloads the updated
+  plugin. Child sessions skip the plugin's delivery socket and hooks, so an enabled Hermes child
+  registers when it calls a Murmur tool and polls `inbox` manually.
 - **Muse Code** (2026-11-15, #458): a subagent shares its parent's `MUSE_SESSION_ID` and `mur mcp`,
   so it stays off the mesh and speaks as its parent (seen with Muse 1.4.14 in T3).
 - **The subagents Codex spawns are delegates too** (Tyler, 2026-11-12, #454), outside T3 Code, where

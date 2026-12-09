@@ -475,11 +475,14 @@ func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
 	hook.Run(bytes.NewReader(payload), &out)
 	var closed struct {
 		HookSpecificOutput struct {
-			PermissionDecision string `json:"permissionDecision"`
+			PermissionDecision       string `json:"permissionDecision"`
+			PermissionDecisionReason string `json:"permissionDecisionReason"`
 		} `json:"hookSpecificOutput"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &closed); err != nil || closed.HookSpecificOutput.PermissionDecision != "deny" {
-		t.Errorf("fail-closed without daemon: got %q (%v), want deny", out.String(), err)
+	if err := json.Unmarshal(out.Bytes(), &closed); err != nil || closed.HookSpecificOutput.PermissionDecision != "deny" ||
+		!strings.Contains(closed.HookSpecificOutput.PermissionDecisionReason, "Try again in a moment") ||
+		strings.Contains(strings.ToLower(closed.HookSpecificOutput.PermissionDecisionReason), "do not keep trying") {
+		t.Errorf("fail-closed without daemon: got %q (%v), want retryable deny", out.String(), err)
 	}
 }
 

@@ -166,7 +166,15 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 		if changed || o.Policy.AutoRotate != r.Policy.AutoRotate {
 			d.autoRotateChangedLocked()
 		}
+		prevSubagents := o.Policy.SubagentsOff
 		o.Policy = *r.Policy
+		if o.Policy.SubagentsOff == nil && prevSubagents != nil {
+			// An older owner (such as v0.5.7) does not know subagentsOff and omits it when signing
+			// another setting (like allowFiles). Preserve the last explicit subagent setting; a
+			// newer owner turning subagents back on writes an explicit subagentsOff=false (#1499).
+			v := *prevSubagents
+			o.Policy.SubagentsOff = &v
+		}
 		if changed {
 			d.repoModeStamp.Add(1)
 			d.signalTeamLocked()

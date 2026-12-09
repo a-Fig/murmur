@@ -335,6 +335,7 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	teamReady := teamRead && d.checkOwnerHistoryLocked() == nil
 	if teamReady {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
+		d.refreshRepoSubagentsLocked()
 	}
 	d.expireBacklogLocked(listed, failed, teamReady, began)
 	d.mu.Unlock()

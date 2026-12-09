@@ -306,6 +306,7 @@ def _can_inject(ctx):
 def _env(ctx, sid, cwd, parent=""):
     env = dict(os.environ)
     env["{{sessionEnv}}"] = sid
+    env["{{pluginVersionEnv}}"] = "2"
     if parent:
         env["{{parentEnv}}"] = parent
     else:

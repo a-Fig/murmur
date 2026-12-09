@@ -858,15 +858,11 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		// printing the combined status (#1499).
 		d.awaitFirstSync(ctx)
 		d.mu.Lock()
+		d.refreshRepoSubagentsLocked()
 		allowed := d.subagentsAllowed()
 		var note string
 		if req.Subagent {
-			policyKnown := d.checkOwnerHistoryLocked() == nil && (d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != ""))
-			if !policyKnown {
-				allowed = false
-				note = fmt.Sprintf("Subagents are off on %s until this clone syncs the repo's policy. Report back to your parent session instead; do not keep trying to use %s.",
-					brand.Product, brand.Product)
-			} else if !allowed {
+			if !allowed {
 				note = d.subagentHookRefusal()
 			}
 		} else {
@@ -876,8 +872,12 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 				}
 				return "off"
 			}
+			repoState := onOff(d.repoAllowsSubagents())
+			if !d.subagentPolicyKnown.Load() {
+				repoState = "syncing"
+			}
 			note = fmt.Sprintf("This device: %s\nThis repo: %s\nSubagents can use %s here: %s",
-				onOff(d.deviceSubagents.Load()), onOff(d.repoAllowsSubagents()), brand.Product, onOff(allowed))
+				onOff(d.deviceSubagents.Load()), repoState, brand.Product, onOff(allowed))
 		}
 		d.mu.Unlock()
 		return proto.Response{OK: true, Self: from, SubagentsAllowed: allowed, Note: note}

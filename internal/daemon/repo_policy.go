@@ -111,7 +111,8 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 		policy.AutoRotate = *change.autoRotate
 	}
 	if change.allowSubagents != nil {
-		policy.SubagentsOff = !*change.allowSubagents
+		off := !*change.allowSubagents
+		policy.SubagentsOff = &off
 	}
 	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
 		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()

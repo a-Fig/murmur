@@ -480,22 +480,30 @@ func (d *Daemon) threadStateLocked(id string) (t3db.State, bool) {
 	return st, ok
 }
 
+// subagentPolicyKnownLocked says this clone has verified the repo's subagent policy (either via a
+// completed remote sync or a verified cached TeamTip with no pending replay, #1499). Caller holds mu.
+func (d *Daemon) subagentPolicyKnownLocked() bool {
+	return d.checkOwnerHistoryLocked() == nil && (d.teamReadSeq > 0 || (d.st.TeamOwnerChecked && d.st.TeamTip != ""))
+}
+
 // repoAllowsSubagents says the repo's verified policy allows subagents on Murmur (on by default, #1499).
 func (d *Daemon) repoAllowsSubagents() bool { return !d.repoSubagentsOff.Load() }
 
-// subagentsAllowed says subagents on this device may join Murmur: both the repo policy and this
-// device's setting must be on (#1499).
+// subagentsAllowed says subagents on this device may join Murmur: this device's setting must be on,
+// the repo policy must have been verified, and the repo policy must allow subagents (#1499).
 func (d *Daemon) subagentsAllowed() bool {
-	return d.deviceSubagents.Load() && d.repoAllowsSubagents()
+	return d.deviceSubagents.Load() && d.subagentPolicyKnown.Load() && d.repoAllowsSubagents()
 }
 
 // refreshRepoSubagentsLocked applies the verified repo policy for subagents without changing this
-// device's own setting. While team history is still being verified (for example during an upgrade
-// replay), subagents stay off so a repo policy that turned them off is never bypassed (#1499).
-// Caller holds mu.
+// device's own setting. Until team history is verified (for example on a fresh clone before first
+// sync or during an upgrade replay), subagentPolicyKnown stays false so subagents stay off without
+// misreporting the repo policy as turned off (#1499). Caller holds mu.
 func (d *Daemon) refreshRepoSubagentsLocked() {
 	was := d.subagentsAllowed()
-	off := d.checkOwnerHistoryLocked() != nil || (d.st.TeamOwner != nil && d.st.TeamOwner.Policy.SubagentsOff)
+	known := d.subagentPolicyKnownLocked()
+	d.subagentPolicyKnown.Store(known)
+	off := known && d.st.TeamOwner != nil && d.st.TeamOwner.Policy.SubagentsDisabled()
 	d.repoSubagentsOff.Store(off)
 	d.applySubagentsLocked(was)
 }
@@ -700,25 +708,34 @@ func (d *Daemon) childRefusalLocked(id string) string {
 	if !child {
 		return ""
 	}
-	if !d.repoAllowsSubagents() {
-		return fmt.Sprintf("you are a delegate that another thread started, and the mesh owner has turned off subagents on %s for this repo: "+
-			"tell it what you would send or what you are doing, and it decides what goes out. Do not keep trying. It is %s.",
-			brand.Product, d.parentNameLocked(parent))
+	who := d.parentNameLocked(parent)
+	if !d.deviceSubagents.Load() {
+		return fmt.Sprintf("you are a delegate, and subagents are off on %s for this device: "+
+			"report back to %s instead, and let it decide what goes out. Do not keep trying.",
+			brand.Product, who)
 	}
-	return fmt.Sprintf("you are a delegate that another thread started, and subagents are off on %s for this device: "+
-		"tell it what you would send or what you are doing, and it decides what goes out (your user can turn on \"Let this device's subagents use %s\" in Settings). Do not keep trying. It is %s.",
-		brand.Product, brand.Product, d.parentNameLocked(parent))
+	if !d.subagentPolicyKnown.Load() {
+		return fmt.Sprintf("%s is still syncing this repo's policy to check whether subagents are allowed. Try again in a moment, or report back to %s.",
+			brand.Product, who)
+	}
+	return fmt.Sprintf("you are a delegate, and the mesh owner turned off subagents on %s for this repo: "+
+		"report back to %s instead, and let it decide what goes out. Do not keep trying.",
+		brand.Product, who)
 }
 
 // subagentHookRefusal is what Claude Code's PreToolUse hook shows a subagent whose Murmur tool
 // call was denied because subagents are off (#1499).
 func (d *Daemon) subagentHookRefusal() string {
-	if !d.repoAllowsSubagents() {
-		return fmt.Sprintf("The mesh owner has turned off subagents on %s for this repo. Report back to your parent session instead; do not keep trying to use %s.",
+	if !d.deviceSubagents.Load() {
+		return fmt.Sprintf("Subagents are off on %s for this device. Report back to your parent session instead; do not keep trying to use %s.",
 			brand.Product, brand.Product)
 	}
-	return fmt.Sprintf("Subagents are off on %s for this device (your user can turn on \"Let this device's subagents use %s\" in Settings). Report back to your parent session instead; do not keep trying to use %s.",
-		brand.Product, brand.Product, brand.Product)
+	if !d.subagentPolicyKnown.Load() {
+		return fmt.Sprintf("%s is still syncing this repo's policy to check whether subagents are allowed. Try again in a moment, or report back to your parent session.",
+			brand.Product)
+	}
+	return fmt.Sprintf("The mesh owner turned off subagents on %s for this repo. Report back to your parent session instead; do not keep trying to use %s.",
+		brand.Product, brand.Product)
 }
 
 // offlineLocked says the session at dev/sess is off the mesh: here by T3's database (settled, or a

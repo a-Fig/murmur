@@ -22,6 +22,7 @@ func toolRepo(t *testing.T, f *fakeDaemon) {
 	}
 	t.Chdir(p.Top)
 	t.Setenv(hermesSessionEnv, "local-0123abcd")
+	t.Setenv(hermesPluginVersionEnv, "2")
 }
 
 // --list lists the seven tools as the MCP server does, each with its schema.
@@ -115,6 +116,7 @@ func TestAToolCallThatCantRunStops(t *testing.T) {
 	}{
 		{"no session", "hermes", "{}", hermesSessionEnv + " isn't set", func(t *testing.T) { t.Setenv(hermesSessionEnv, "") }},
 		{"bad session", "hermes", "{}", "isn't a Hermes session ID", func(t *testing.T) { t.Setenv(hermesSessionEnv, "a b") }},
+		{"old plugin", "hermes", "{}", "Restart Hermes", func(t *testing.T) { t.Setenv(hermesPluginVersionEnv, "") }},
 		{"other agent", "pi", "{}", "not \"pi\"", nil},
 		{"not an object", "hermes", "[1]", "JSON object", nil},
 		{"not joined", "hermes", "{}", errPassive.Error(), func(t *testing.T) { t.Chdir(repo(t, false, nil).Top) }},

@@ -3,6 +3,7 @@ package bus
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,17 +124,19 @@ func TestAPolicyWithoutAutoRotateReadsOff(t *testing.T) {
 }
 
 // A policy written before subagent settings existed reads as allowing subagents (on by default),
-// and turning them off persists subagentsOff (#1499).
+// turning them off persists subagentsOff=true, and turning them back on persists an explicit
+// subagentsOff=false so readers can distinguish it from an older owner omitting the field (#1499).
 func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
 	var p RepoPolicy
 	if err := json.Unmarshal([]byte(`{"encryptionMode":"team","allowFiles":true}`), &p); err != nil {
 		t.Fatal(err)
 	}
-	if !p.AllowsSubagents() || p.SubagentsOff {
-		t.Fatalf("policy without subagentsOff: %+v, want AllowsSubagents true", p)
+	if !p.AllowsSubagents() || p.SubagentsOff != nil {
+		t.Fatalf("policy without subagentsOff: %+v, want AllowsSubagents true and nil pointer", p)
 	}
 	off := p
-	off.SubagentsOff = true
+	disabled := true
+	off.SubagentsOff = &disabled
 	if off.AllowsSubagents() || p.Same(off) {
 		t.Fatalf("SubagentsOff=true: allows=%v same=%v", off.AllowsSubagents(), p.Same(off))
 	}
@@ -147,5 +150,22 @@ func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
 	}
 	if !decoded.Same(off) || decoded.AllowsSubagents() {
 		t.Fatalf("round-trip %s -> %+v", b, decoded)
+	}
+	explicitOn := p
+	enabled := false
+	explicitOn.SubagentsOff = &enabled
+	bOn, err := json.Marshal(explicitOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(bOn), `"subagentsOff":false`) {
+		t.Fatalf("explicit on marshaled as %s, want subagentsOff:false", bOn)
+	}
+	var decodedOn RepoPolicy
+	if err := json.Unmarshal(bOn, &decodedOn); err != nil {
+		t.Fatal(err)
+	}
+	if !decodedOn.AllowsSubagents() || decodedOn.SubagentsOff == nil || p.Same(decodedOn) {
+		t.Fatalf("explicit on decoded as %+v", decodedOn)
 	}
 }

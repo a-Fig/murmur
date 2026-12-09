@@ -560,7 +560,7 @@ func checkSubagentTool(in input, who proto.Request, stdout io.Writer) {
 		out.HookSpecificOutput.PermissionDecisionReason = reason
 		json.NewEncoder(stdout).Encode(out)
 	}
-	fallback := "Subagents are off on " + brand.Product + " until both the repo policy and this device allow them (the " + brand.Product + " daemon could not verify the setting right now). Report back to your parent session instead; do not keep trying to use " + brand.Product + "."
+	fallback := brand.Product + " could not verify whether subagents are allowed right now (the daemon may be starting or syncing). Try again in a moment, or report back to your parent session."
 	ctx, cancel := context.WithTimeout(context.Background(), NoticeTimeout)
 	defer cancel()
 	gitDir, _ := sessionClone(ctx, "", in, who)

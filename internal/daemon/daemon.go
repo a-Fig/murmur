@@ -739,11 +739,13 @@ type Daemon struct {
 	// for the page's state: they stand while the main switch is off too (Sol's review of #769).
 	agentsSendOff, agentsReceiveOff atomic.Bool
 	// deviceSubagents is this device's "Let this device's subagents use Murmur" switch (off by
-	// default), and repoSubagentsOff is the mesh owner's "Subagents can use Murmur" policy (on by
-	// default, #1499). Subagents may use Murmur only when both allow them. subagentsEpoch increments
-	// whenever subagents turn off so a queued subagent send cannot survive an off/on cycle.
-	deviceSubagents, repoSubagentsOff atomic.Bool
-	subagentsEpoch                    atomic.Uint64
+	// default), repoSubagentsOff is the mesh owner's verified "Subagents can use Murmur" policy (on
+	// by default, #1499), and subagentPolicyKnown says the clone has verified the repo's policy (via
+	// a sync or verified cached TeamTip). Subagents may use Murmur only when deviceSubagents &&
+	// subagentPolicyKnown && !repoSubagentsOff. subagentsEpoch increments whenever subagents turn
+	// off so a queued subagent send cannot survive an off/on cycle.
+	deviceSubagents, repoSubagentsOff, subagentPolicyKnown atomic.Bool
+	subagentsEpoch                                         atomic.Uint64
 	// presenceGone says this device's presence has been deleted since it went invisible.
 	presenceGone atomic.Bool
 	// lookNow says a sync begun from here on is wanted at once, whatever the poll's rate: the
@@ -1208,6 +1210,11 @@ type state struct {
 	// TeamPolicyV is the RepoPolicy schema TeamOwner was cached with. Older writers drop this
 	// marker when they save, so the next startup verifies the cached policy against team history.
 	TeamPolicyV int `json:"teamPolicyCacheV,omitempty"`
+	// SubagentPolicyCached records that TeamOwner.Policy was cached by a daemon that knows
+	// SubagentsOff (#1499). v0.5.7 keeps teamPolicyCacheV >= 2 intact when saving state.json while
+	// dropping unknown policy fields; it drops this unknown top-level field too, so re-upgrading
+	// forces a team history replay and restores SubagentsOff.
+	SubagentPolicyCached bool `json:"subagentPolicyCached,omitempty"`
 	// Explained is, for each of this device's sessions, by its name as Tags is, the people whose
 	// first message to it said in full that they see only what the session sends (#345); their
 	// later messages end with the line an agent's do (see explained.go).
@@ -1920,6 +1927,7 @@ func (d *Daemon) loadState() error {
 	b, err := os.ReadFile(d.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		d.st.TeamPolicyV = teamPolicyVersion
+		d.st.SubagentPolicyCached = true
 		d.loadPersonGroups(written)
 		return nil
 	}
@@ -1942,15 +1950,17 @@ func (d *Daemon) loadState() error {
 		}
 		d.st = state{}
 	}
-	if d.st.TeamPolicyV < teamPolicyVersion {
+	if d.st.TeamPolicyV < teamPolicyVersion || !d.st.SubagentPolicyCached {
 		// The policy was cached by a daemon that didn't know every field, and dropped what it didn't
-		// know: AutoRotate, say, after a downgrade and upgrade (Sol's review of #1289). The team
-		// history holds the signed policy, so it is read again from its root, as after an upgrade
-		// from before ownership, and writes wait for that read.
+		// know: AutoRotate, say, after a downgrade and upgrade (Sol's review of #1289), or
+		// SubagentsOff after rolling back to v0.5.7, which keeps teamPolicyCacheV >= 2 but drops
+		// subagentPolicyCached (#1499). The team history holds the signed policy, so it is read
+		// again from its root, and writes wait for that read.
 		if d.st.TeamOwner != nil {
 			d.st.TeamOwnerChecked = false
 		}
 		d.st.TeamPolicyV = teamPolicyVersion
+		d.st.SubagentPolicyCached = true
 	}
 	if d.st.TeamTip != "" && !d.st.TeamOwnerChecked && d.st.TeamReplayThrough == "" {
 		// The read from the root goes to the cached tip at least. With it named as the target, a
