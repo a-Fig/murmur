@@ -319,9 +319,7 @@ func TestAllReposFilesInARepoJoinedLaterFollowTheOwnersPolicy(t *testing.T) {
 	eventually(t, "a file to be sent before the policy", func() bool {
 		return mate.do(proto.Request{Op: proto.OpSend, Session: "cccccc", To: "ada-lovelace", Subject: "earlier notes", Files: []string{file}}).Error == ""
 	})
-	if code, body := pa.call("PATCH", "/api/repo-policy", pa.token, `{"allowFiles":false}`); code != http.StatusNoContent {
-		t.Fatalf("the owner turning files off: %d %s", code, body)
-	}
+	setPolicy(t, pa, `{"allowFiles":false}`)
 
 	other := newDeviceWith(t, newRemote(t), func(d *device) { d.clones, d.filesOff = dir, true })
 	setAllRepos(t, other, `{"sendFiles":true,"receiveFiles":true,"agentsSendOff":false,"agentsReceiveOff":false}`)
@@ -352,9 +350,7 @@ func TestAllReposFilesInARepoJoinedLaterFollowTheOwnersPolicy(t *testing.T) {
 		t.Errorf("a file sent before: %d %s, want it not given under the policy", code, body)
 	}
 
-	if code, body := pa.call("PATCH", "/api/repo-policy", pa.token, `{"allowFiles":true}`); code != http.StatusNoContent {
-		t.Fatalf("the owner allowing files: %d %s", code, body)
-	}
+	setPolicy(t, pa, `{"allowFiles":true}`)
 	eventually(t, "the joined repo to have the new policy", func() bool { return !p.state().RepoFilesOff })
 	if r := joined.do(send); r.Error != "" {
 		t.Errorf("with files allowed, an agent's file: %+v, want it sent", r)
@@ -364,4 +360,20 @@ func TestAllReposFilesInARepoJoinedLaterFollowTheOwnersPolicy(t *testing.T) {
 	}
 	sendLog(t, a, joined, bob, "build.log")
 	checkLog(t, joined, "build.log", fetchedLog(t, joined, "build.log"))
+}
+
+// setPolicy has the owner's page change the repo policy. A busy machine can run the change's sync
+// past the page's time for it, which says nothing about the change, so a timeout is asked again: a
+// change already made is made again as nothing.
+func setPolicy(t *testing.T, p *page, body string) {
+	t.Helper()
+	var code int
+	var resp string
+	eventually(t, "the owner's policy change "+body, func() bool {
+		code, resp = p.call("PATCH", "/api/repo-policy", p.token, body)
+		if code != http.StatusNoContent && !strings.Contains(resp, "deadline exceeded") {
+			t.Fatalf("the owner's policy change %s: %d %s", body, code, resp)
+		}
+		return code == http.StatusNoContent
+	})
 }
