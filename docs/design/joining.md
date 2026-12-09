@@ -65,7 +65,8 @@ file is also the proof the repo was set up.
 The `ls-remote` runs with no controlling terminal (`gitx.Git.NoTerminal`, a new session on Unix),
 because `GIT_TERMINAL_PROMPT=0` doesn't stop ssh asking for a passphrase on `/dev/tty`. Unlike
 forcing `BatchMode`, this leaves the user's `core.sshCommand` and `GIT_SSH_COMMAND` alone. The
-public-repo report (`internal/publicrepo`) runs its git the same way.
+public-repo report (`internal/publicrepo`) runs its git the same way. `SSH_ASKPASS_REQUIRE=never`
+keeps ssh from asking in a window.
 
 Everything join writes is outside the repo's tracked files:
 
@@ -78,13 +79,13 @@ Everything join writes is outside the repo's tracked files:
 | The MCP server, for OpenCode, Muse Code, Pi, Grok, Antigravity, Cursor and Kiro (beta) | see [other agents](clients.md) | user |
 | The plugin, for Hermes (beta) | `plugins/murmur/` in Hermes' home and each profile, enabled, with `plugins.entries.murmur.allow_gateway_injection: true`, in each `config.yaml` ([Hermes](clients.md#hermes-beta)) | user |
 | The skills, `murmur`, `murmur-pro` and `murmur-manager` (`internal/skills`) | `skills/<name>/SKILL.md` in each home of every agent above except Muse Code and Grok (none documented), and `config/skills/` in Antigravity's | user |
-| The hook for Claude Code | `settings.json` in each Claude Code home ([per user](clients.md#claude-codes-hook-is-per-user)) | user |
-| The hook for Codex, approved | `hooks.json` in each Codex home, its trust in `config.toml` there ([Codex's and Grok's hook](clients.md#codexs-and-groks-hook)) | user |
-| The hook for Grok | `hooks/murmur.json` in Grok's home | user |
-| The hook for Muse Code | `hooks` in each Muse home's `settings.json` ([Muse's hook](clients.md#muses-hook)) | user |
-| The hook for Antigravity | a `murmur` entry in `config/hooks.json` in each Antigravity home ([other agents](clients.md#antigravity)) | user |
-| The hook for Cursor, and the allow rule `Mcp(murmur:*)` | `~/.cursor/hooks.json`, and `permissions.allow` in Cursor's `cli-config.json` ([Cursor](clients.md#cursor)) | user |
-| The hook for Kiro (beta) | `hooks/murmur.json` in Kiro's home | user |
+| The hook for Claude Code, on `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit` and `Stop` | `settings.json` in each Claude Code home ([per user](clients.md#claude-codes-hook-is-per-user)) | user |
+| The hook for Codex, on `UserPromptSubmit`, `PostToolUse` and `Stop`, approved | `hooks.json` in each Codex home, its trust in `config.toml` there ([Codex's and Grok's hook](clients.md#codexs-and-groks-hook)) | user |
+| The hook for Grok, on `PostToolUse` and `Stop` | `hooks/murmur.json` in Grok's home | user |
+| The hook for Muse Code, on `UserPromptSubmit`, `PostToolUse`, `Stop` and, on Linux, `PreLLMCall`, `Interrupt` and `StopFailure` | `hooks` in each Muse home's `settings.json` ([Muse's hook](clients.md#muses-hook)) | user |
+| The hook for Antigravity, on `PreInvocation`, `Stop`, and before and after `run_command` | a `murmur` entry in `config/hooks.json` in each Antigravity home ([other agents](clients.md#antigravity)) | user |
+| The hook for Cursor, on `sessionStart`, `beforeSubmitPrompt`, `postToolUse` and `stop`, and the allow rule `Mcp(murmur:*)` | `~/.cursor/hooks.json`, and `permissions.allow` in Cursor's `cli-config.json` ([Cursor](clients.md#cursor)) | user |
+| The hook for Kiro (beta), on `UserPromptSubmit` and `Stop` | `hooks/murmur.json` in Kiro's home | user |
 | The daemon | started, if none is running | clone |
 
 - **Cursor's and Kiro's entries** (#1199). Where the user already has a `murmur` server in
@@ -93,7 +94,8 @@ Everything join writes is outside the repo's tracked files:
   would be a server with no command, and says which of their fields went with it.
   - An allow rule sits among the user's own, so nothing in it says who added it. Join records each
     rule it adds in `.murmur-join.json` beside that permissions file, and uninstall removes only a
-    recorded one.
+    recorded one. A rule that was there before join, or that an older mur added without a record,
+    stays, with a note.
   - A remote `murmur` entry (a `url`, or a `type` other than `stdio`) is a collision (#1213): join
     refuses it before writing anything; uninstall leaves it.
   - Cursor writes no hook or allow rule when its server couldn't be registered.
@@ -127,7 +129,7 @@ Everything join writes is outside the repo's tracked files:
 - **Run again**, `join` changes nothing and says so; it fills in what is missing and repoints an
   entry whose binary moved.
 - **`mur join --leave`** removes the consent and the hook an older join put in each working tree,
-  and stops the daemon. It leaves the server registered, since its hooks are per user and do nothing
+  and stops the daemon. It leaves the server registered, with its hooks, since both are per user and do nothing
   where the user hasn't joined, and says how to remove them.
 - **What it prints**: what it did, what went wrong, and "Tell your user", chosen from which agent ran
   it (see [reloading MCP servers](#reloading-mcp-servers)).
@@ -175,8 +177,11 @@ this machine's clones (`internal/clones`), since each entry can serve every repo
   set, uninstall takes the lock, counts the clones again (one may have joined meanwhile), and deletes
   the files, the lock's last. Each count lists the folder twice, as one listing can miss a file
   renamed while it is made.
+  - A clone's file still being written counts if it is dated within a minute of now.
   - If the lock is busy for 2 seconds or a file can't be deleted, uninstall leaves the rest and says
     so, without failing; another run finishes. Links, folders and files it doesn't know stay.
+  - If `all-repos.json` is left, a clone joined after a reinstall takes its settings, file switches
+    included.
   - Known gap: joining takes neither lock, so a clone that joins after the last count joins without
     the settings.
 - **Uninstall looks for a clone's consent before it deletes the file of a clone it left** (#1347), in
@@ -184,21 +189,27 @@ this machine's clones (`internal/clones`), since each entry can serve every repo
   between. A consent it can't look for counts as there, and is a problem, as is a file it can't put
   back; either keeps what the clones share. After the second, run `mur join --leave` in that clone
   before another uninstall, which wouldn't find the clone. Known gaps: a crash between the two looks
-  loses the file, and a clone that leaves or rejoins mid-uninstall can make it delete what the clones
-  share or leave a joined clone off the record (#1350, #1357).
+  loses the file, and a clone that leaves at that moment can stay on the record. A clone that
+  leaves or rejoins mid-uninstall can make it delete what the clones share or leave a joined clone
+  off the record (#1350, #1357). In a case-sensitive folder on Windows, clones whose paths differ
+  only in case share an ID, so the look may be in the other's git directory. This covers only that
+  deletion. A joined clone can still lose its record elsewhere in an uninstall or a leave (#1350).
 - **A record that can't be trusted is a problem, and keeps what the clones share** (#1347, #1356,
   #1352):
   - A record whose folder is a link to one that isn't there is a problem, not a record that has gone.
     If Murmur's own folder is such a link, the record still counts as gone.
   - A clone's file on the record that is a link counts as a clone, wherever it points, since the clone
     may be on a drive that isn't mounted. Uninstall never follows or deletes one.
-  - While a clone may still be on the record, the report never says to delete what holds it, since
-    that could hide joined clones from every later uninstall.
+    Murmur doesn't make these links; a folder named like a clone's file doesn't count.
+  - While a clone may still be on the record, the report never says to delete what holds it, unless
+    the clones are gone for good, since that could hide joined clones from every later uninstall.
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it and lock it
   after, while another daemon locks the file made in its place, so a save of the settings could be
   lost. So the updater, a save of the settings and uninstall each check that the file they locked is
   the one at its path (`proc.Held.StillAt`). A daemon built between #1315 and #1347 doesn't. Windows
   can't delete an open file, so uninstall closes the lock's file first.
+- A daemon can still be running after uninstall. Its updater doesn't make the folder again, but a
+  save of the settings for all repos does, because a first save may have to.
 - It leaves each repo's committed section, each clone's `.git/murmur` and bus refs, and the binary,
   which Windows can't delete while it runs, so it prints the command that does. A clone that joined
   before the record existed and whose daemon hasn't started since isn't on the record.

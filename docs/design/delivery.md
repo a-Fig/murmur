@@ -23,7 +23,7 @@ something it hasn't seen, and may not see for hours if nothing wakes it (#25). I
   hidden page marks nothing).
 
 A message that arrives whole (a turn, the hook's whole message, the `Stop` hook's continuation) is
-read then and skips delivered. One a notice told of earlier is read later, and the turn that gives it
+read then, and skips delivered if no notice told of it first. One a notice told of earlier is read later, and the turn that gives it
 says a notice told of it, so the agent doesn't take it for a second message (#355).
 
 | Route | Delivered or read when | Can Murmur see it |
@@ -141,9 +141,10 @@ to it then, however long the turn took.
     would: the run was cancelled, failed, or was the one `Stop` ended.
   - A run no hook has shown going for 15 minutes no longer counts, and messages go to T3 as before. T3
     can leave a run queued for good, and no hook would ever tell the session.
-  - A run counts only while the thread's newest run is queued or running, or one T3 left queued behind
-    later runs would restart the 15 minutes at every turn's end. The same holds wherever T3's database
-    says a session is at work (#655). A cancelled run isn't the newest: it is a follow-up the user took
+  - A run counts only while the thread's newest run is queued or running. Otherwise one T3 left
+    queued behind later runs would restart the 15 minutes at every turn's end. The same holds
+    wherever T3's database says a session is at work: a session that reconnected after a restart, a
+    turn the hook saw start, and how long a session has been idle (#655). A cancelled run isn't the newest: it is a follow-up the user took
     out of T3's queue, mostly while the run before it was still going, and that run is still a turn
     (#672).
 - **Subject or whole message** (#204), the page's busy setting, per device or session (Tyler,
@@ -167,7 +168,7 @@ to it then, however long the turn took.
   - When a read finds the run over, everything waiting goes in as one turn, each message as its own
     turn would read, up to 256 KB. What came during the run goes in whatever its age, since nothing
     tells such a session mid-turn. What waited from before the run goes only while young enough.
-  - A thread whose database has never been read holds nothing, and its messages go to T3 as before.
+  - A thread whose database has never been read holds nothing, and its messages go to T3.
   - There is no 15-minute cap, unlike a run no hook has shown going: no hook will come either way, and
     a message T3 queued behind a run that never ends waits as long as one in the inbox, where `inbox`
     and the page still have it.

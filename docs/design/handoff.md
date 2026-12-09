@@ -44,8 +44,8 @@ over.
   server doesn't know it is in T3, and the session gets notices only. An older join's config gets
   the new names at the next `mur join`.
   - T3's headless server (`t3 serve`) sets no `T3CODE_CLI_PATH` and gives `T3CODE_THREAD_ID` only
-    to commands Codex runs. So join also forwards `T3CODE_HOME`. With that set and no agent above,
-    the server takes Codex's parent only if it is `t3`. npm's `codex` runs the native one under
+    to commands Codex runs. So join also forwards `T3CODE_HOME`. With that set, no command line and no agent
+    above, the server takes Codex's parent only if it is `t3`. npm's `codex` runs the native one under
     `node`, so the guesses the Claude Code case makes would take a `codex` tmux started in a
     thread's shell for the thread (#802).
   - Notices only: a `t3` installed from npm (it runs Codex under `node`), and a `t3 serve` that is
@@ -114,7 +114,7 @@ user's role, never `sendUserMessage`, which Pi treats as the user's typing.
 - **Only where joined.** The extension is in every Pi session, but runs the hook and opens the
   socket only in a clone the user joined: elsewhere each tool call would wait about 0.1 s on a
   Murmur process. It looks for consent at session start, then each second and at each prompt and
-  tool call, since a user usually joins from inside a running session.
+  tool call until it is there, since a user usually joins from inside a running session.
 - **Updates.** An update doesn't re-run `mur join`, so Pi's MCP server rewrites an extension an
   older binary wrote. Pi reads extensions at session start, so the first session after an update
   still has the old one.
@@ -148,8 +148,8 @@ a clone the user joined (checked as Pi's extension does).
   - `pre_tool_call` and `transform_tool_result` bracket a `terminal` call, for commit credit.
   - The plugin fires Stop at every turn's end, so a session is at work from the first prompt the
     hook sees, before any Stop. A Claude Code session isn't (#1259).
-- **A turn's end keeps nothing going.** `on_session_end` is Stop, but `ctx.inject_message` could
-  refuse what is unread after the daemon has marked it read. So it stays in the inbox, and the
+- **A turn's end keeps nothing going.** `on_session_end` is Stop, but Hermes could refuse
+  what `ctx.inject_message` is given after the daemon has marked it read. So it stays in the inbox, and the
   daemon hands it over through the socket once the session is idle, as a turn just after.
 - **A turn when idle.** Once the plugin has the session's key, it opens a socket that takes Claude
   Code's messaging-socket lines (a named pipe on Windows) and puts each message in with
@@ -281,4 +281,5 @@ Seen with Muse 1.4.28 (2026-12-08):
   wasn't tried.
 - **Windows.** Muse returned `session_messaging_unavailable`, and an idle message stayed in the
   inbox.
-- **T3 Code.** Last checked 2026-11-21.
+
+Muse in T3 Code was last checked on 2026-11-21.
