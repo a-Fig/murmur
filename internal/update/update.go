@@ -217,7 +217,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				continue
 			}
 			// Not before it runs: an installer may still be writing it, and a daemon restarted onto
-			// a binary that doesn't start is no daemon. The hourly check doesn't wait for this.
+			// a binary that doesn't start is no daemon. The hourly check waits too (#1375).
 			v := binaryVersion(o.Executable)
 			if v == "" {
 				if !waiting {
