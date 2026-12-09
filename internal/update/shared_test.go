@@ -133,14 +133,18 @@ func TestAnotherDaemonsAnswerAsksForACheck(t *testing.T) {
 	}
 }
 
-// An answer the record would refuse isn't written to it, so two daemons don't wake each other to ask
-// GitHub every checkGap (#1372): each asks once, at its start.
+// An answer the record would refuse doesn't wake the other daemons, so two of them don't wake each
+// other to ask GitHub every checkGap (#1372): each asks once, at its start. It still takes the place
+// of an older answer in the record, and a person's check still wakes them, once (Sol's review).
 func TestARefusedAnswerDoesntWakeTheOthers(t *testing.T) {
 	was := checkGap
 	checkGap = 50 * time.Millisecond
 	t.Cleanup(func() { checkGap = was })
 	srv, asks, _ := releasesServer(t, "v1.2.3+build") // build metadata: recordedTag refuses it
 	shared := t.TempDir()
+	key := srv.URL + " stable"
+	// An older answer, past the daemons' hour, so each asks at its start.
+	writeAnswers(shared, answers{Answers: map[string]answer{key: {At: time.Now().UTC().Add(-2 * time.Hour), Release: &release{Tag: "v1.2.2"}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var reports atomic.Int32
@@ -156,15 +160,33 @@ func TestARefusedAnswerDoesntWakeTheOthers(t *testing.T) {
 		wg.Go(func() { Run(ctx, o, func() { t.Error("restarted") }) })
 	}
 	defer func() { cancel(); wg.Wait() }()
-	for reports.Load() < 2 {
-		if ctx.Err() != nil {
-			t.Fatal("waited too long for the first checks")
+	waitFor := func(n int32) {
+		t.Helper()
+		for reports.Load() < n {
+			if ctx.Err() != nil {
+				t.Fatalf("waited too long for %d reports", n)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
+	waitFor(2)
 	time.Sleep(20 * checkGap)
 	if n, seq := asks.Load(), sharedSeq(shared); n != 2 || seq != 0 {
-		t.Errorf("%d asks of GitHub and %d writes of the record, want 2 and 0", n, seq)
+		t.Fatalf("%d asks of GitHub and %d waking writes of the record, want 2 and 0", n, seq)
+	}
+	if a := readAnswers(shared).Answers[key]; a.Release == nil || a.Release.Tag != "v1.2.3+build" {
+		t.Errorf("the record still holds %+v, not the newer answer", a.Release)
+	}
+	// A person's check on a third clone wakes the two once each; each asks once, and that is all.
+	before, seen := asks.Load(), reports.Load()
+	person := Options{Version: "1.2.3", URL: srv.URL, Client: srv.Client(), Every: time.Hour, Shared: shared, fresh: true}
+	if _, err := pick(ctx, person, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(seen + 2)
+	time.Sleep(20 * checkGap)
+	if n, seq := asks.Load()-before, sharedSeq(shared); n != 3 || seq != 1 {
+		t.Errorf("after a person's check: %d asks and %d waking writes, want 3 and 1", n, seq)
 	}
 }
 
