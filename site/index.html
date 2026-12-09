@@ -1227,9 +1227,10 @@ void main() {
   /* Crew Ring. Five agents arrive as labelled cursors and type the sentence between them. Claude and
      Codex set their own tiles beside "coding agents"; the other three stand on words they typed. Then
      a ring ripples out of "git" (the ref the messages ride), everyone hops onto it, three more agents
-     drop in, and three of them trade four short messages along it about the site being done. Then the
-     ring slows to a still and the loop stops. Drag the ring to spin it; press a tile to replay the
-     messages. Without the script it is the sentence alone; with reduced motion, a still with one message. */
+     drop in. The ring turns slowly and steadily, and three agents at a time trade four short messages
+     along it, over and over; each round goes to the three whose messages will land at the front of the
+     ring as it turns. Drag the ring to spin it (it coasts back to its pace); press a tile to have it start
+     the talk. Without the script it is the sentence alone; with reduced motion, a still with one message. */
   #what.cr { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; background: radial-gradient(60% 52% at 50% 50%, #fff 0%, var(--cream) 100%); color: var(--ink); overflow: hidden; overflow: clip; }
   .cr-stage { position: relative; padding: clamp(96px, 14vh, 150px) 16px; }
   .cr-js .cr-stage { height: clamp(700px, 100svh, 940px); padding: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
@@ -1289,15 +1290,26 @@ void main() {
   .cr-ping { position: absolute; inset: -5px; border-radius: 30%; border: 3px solid var(--butter); box-shadow: 0 0 0 1.5px var(--ink); opacity: 0; pointer-events: none; }
   .cr-t.cr-pinged .cr-ping { animation: cr-ping .65s ease-out; }
   @keyframes cr-ping { 0% { opacity: 1; transform: scale(.94); } 100% { opacity: 0; transform: scale(1.45); } }
-  .cr-name { position: absolute; left: 50%; top: calc(100% + 10px); translate: -50% 0; font: 600 12px/1.25 var(--mono); color: var(--ink-mute); text-align: center; white-space: nowrap; pointer-events: none; opacity: var(--n, 0); text-shadow: 0 0 3px #fffdf3, 0 0 6px #fffdf3, 0 0 10px #fffdf3; }
-  .cr-name small { display: block; font: 500 11px/1.3 var(--mono); opacity: .75; }
-  .cr-t.cr-act .cr-name { color: var(--ink); }
+  .cr-name { position: absolute; z-index: 12; left: 0; top: 0; font: 600 12px/1 var(--mono); color: var(--ink-mute); white-space: nowrap; pointer-events: none; opacity: 0; text-shadow: 0 0 2px var(--cream), 0 0 6px var(--cream), 0 0 10px var(--cream); }
+  .cr-name.cr-hot { color: var(--ink); }
+  .cr-stage:not(.cr-drag) .cr-name { transition: opacity .25s ease; }
 
+  /* A message shows next to the agent it reached, pointing at it, as on the polished ring. */
   .cr-msg { position: absolute; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(320px, calc(100% - 32px)); padding: 10px 14px 11px; border-radius: 14px; background: var(--ink); color: var(--cream);
-    box-shadow: 0 2px 6px -2px rgba(14, 27, 69, .3), 0 24px 40px -20px rgba(14, 27, 69, .7); font: 500 13.5px/1.45 var(--mono); pointer-events: none; opacity: 0; translate: -50% 8px; transition: opacity .22s ease, translate .4s cubic-bezier(.2, 1.3, .4, 1); }
-  .cr-msg.cr-show { opacity: 1; translate: -50% 0; }
+    box-shadow: 0 2px 6px -2px rgba(14, 27, 69, .3), 0 18px 30px -16px rgba(14, 27, 69, .6); font: 500 13.5px/1.45 var(--mono); pointer-events: none; visibility: hidden; opacity: 0;
+    transition: opacity .22s ease, translate .4s cubic-bezier(.2, 1.3, .4, 1), visibility 0s .22s; }
   .cr-msg small { display: block; margin-bottom: 3px; font: 600 11.5px/1.3 var(--mono); color: var(--butter); }
-  .cr-msg i { font-style: normal; opacity: 0; }
+  .cr-msg::before { content: ""; position: absolute; left: var(--k, 50%); width: 12px; height: 12px; margin-left: -6px; border-radius: 2px; background: inherit; transform: rotate(45deg); }
+  .cr-msg.cr-above { translate: 0 8px; }
+  .cr-msg.cr-above::before { bottom: -5px; }
+  .cr-msg.cr-below { translate: 0 -8px; }
+  .cr-msg.cr-below::before { top: -5px; }
+  .cr-msg.cr-left { translate: 8px 0; }
+  .cr-msg.cr-right { translate: -8px 0; }
+  .cr-msg.cr-left::before, .cr-msg.cr-right::before { left: auto; top: var(--k, 50%); margin: -6px 0 0; }
+  .cr-msg.cr-left::before { right: -5px; }
+  .cr-msg.cr-right::before { left: -5px; }
+  .cr-msg.cr-show { visibility: visible; opacity: 1; translate: none; transition: opacity .22s ease, translate .4s cubic-bezier(.2, 1.3, .4, 1); }
 
   /* Narrower than 960px the sentence can't sit inside the ring, so the ring goes under it. */
   @media (max-width: 959px) {
@@ -1315,11 +1327,10 @@ void main() {
     .cr-tag b { font-size: 11.5px; }
     .cr-tag small { display: none; }
     .cr-cur > svg { width: 19px; height: 19px; }
-    .cr-name { font-size: 10.5px; top: calc(100% + 8px); }
-    .cr-name small { font-size: 9.5px; }
+    .cr-name { font-size: 10.5px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .cr-slot, .cr-js .cr-slot, .cr-js .cr-line, .cr-face, .cr-msg { transition: none !important; }
+    .cr-slot, .cr-js .cr-slot, .cr-js .cr-line, .cr-face, .cr-msg, .cr-msg.cr-show, .cr-name { transition: none !important; }
   }
   #supported { margin-top: 0; border-radius: 0; z-index: auto; padding-top: clamp(56px, 9vh, 96px); padding-bottom: clamp(56px, 9vh, 96px); }
 </style>
@@ -1330,6 +1341,8 @@ void main() {
     <p class="cr-sr">Murmur lets coding agents on different machines message each other through git.</p>
     <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span><i class="cr-slot"></i> <span data-c>coding agents</span><i class="cr-slot"></i> <span data-c>on different machines</span></span> <span class="cr-l"><span data-c>message each other</span> <em class="cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>through git.</span></em></span></p>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
+    <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
+    <p class="cr-sr" aria-live="polite"></p>
   </div>
 </section>
 
@@ -1342,7 +1355,7 @@ void main() {
   const line = root.querySelector('.cr-line');
   const git = root.querySelector('.cr-git');
   const slots = [...root.querySelectorAll('.cr-slot')];
-  const card = root.querySelector('.cr-msg');
+  const live = root.querySelector('.cr-sr[aria-live]');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, u) => a + (b - a) * u;
@@ -1357,25 +1370,30 @@ void main() {
   // base: where it lives on the ring, as an angle (a quarter turn is the front).
   const Q = Math.PI / 8;
   const AG = [
-    { logo: 'claude', name: 'quiet-otter', on: "Ada's Mac", k: '#C4603F', slot: 0, base: -5 * Q, dir: -1 },
+    { logo: 'claude', name: 'quiet-otter', on: "Ada's Mac", k: '#C4603F', slot: 0, base: 5 * Q, dir: -1 },
     { logo: 'codex', name: 'brave-heron', on: "Sam's PC", k: '#225BFF', slot: 1, base: 3 * Q, dir: 1 },
-    { logo: 'cursor', name: 'mellow-finch', on: "Priya's laptop", k: '#0E1B45', perch: [2, 5, 8], tilt: -5, base: -Q, dir: 1 },
-    { logo: 'opencode', name: 'tidy-wren', on: "Sam's PC", k: '#1C49C4', perch: [2, 3, 5], tilt: 4, base: 5 * Q, dir: -1 },
-    { logo: 'pi', name: 'plain-vole', on: "Ada's Mac", k: '#0E1B45', perch: [0, 4, 6], tilt: -3, base: -3 * Q, dir: 1 },
-    { logo: 't3', name: 'teal-syrup', on: "Priya's laptop", full: 1, base: Q },
+    { logo: 'cursor', name: 'likable-yarrow', on: "Priya's laptop", k: '#0E1B45', perch: [2, 5, 8], tilt: -5, base: -Q, dir: 1 },
+    { logo: 'opencode', name: 'quirky-moor', on: "Sam's PC", k: '#1C49C4', perch: [2, 3, 5], tilt: 4, base: -5 * Q, dir: -1 },
+    { logo: 'pi', name: 'resolute-quoll', on: "Lee's PC", k: '#0E1B45', perch: [0, 4, 6], tilt: -3, base: Q, dir: 1 },
+    { logo: 't3', name: 'teal-syrup', on: "Priya's laptop", full: 1, base: -3 * Q },
     { logo: 'grok', name: 'amber-finch', on: "Lee's PC", base: 7 * Q },
-    { logo: 'kiro', name: 'calm-wren', on: "Lee's PC", full: 1, base: -7 * Q },
+    { logo: 'kiro', name: 'calm-wren', on: "Ada's Mac", full: 1, base: -7 * Q },
   ];
   const TYPISTS = AG.slice(0, 5);
-  // The conversation, once through: [from, to, words]. Each reply answers the message before it.
-  const SCRIPT = [
-    [0, 1, "Site's built and pushed."],
-    [1, 4, 'Finished. Anyone checking it?'],
-    [4, 1, "Someone's reading it now."],
-    [1, 0, "Then we're done."],
+  // What they say, over and over: threads of [from, to, words], by part; each line answers the one
+  // before it. The site thread first, then the questions and answers from the polished ring.
+  const THREADS = [
+    [[0, 1, "Site's built and pushed."], [1, 2, 'Finished. Anyone checking it?'], [2, 1, "Someone's reading it now."], [1, 0, "Then we're done."]],
+    [[0, 1, 'does /login return userId or id?'], [1, 0, 'userId. the types are pushed.']],
+    [[0, 1, 'what shape does /orders return?'], [1, 0, '{ items, total }. total is in cents.']],
+    [[0, 1, 'are you editing auth.ts?'], [1, 0, 'yes, done in five. take billing.ts?']],
+    [[0, 1, 'I pushed the schema change.'], [1, 0, 'pulled it. migrations pass here.']],
+    [[0, 1, 'who has the failing e2e test?'], [1, 0, 'me. a race in the fixture, fixing.']],
+    [[0, 1, 'dates in seconds or ms?'], [1, 0, 'seconds, everywhere in the API.']],
   ];
-  // Seconds: an envelope's trip, and how long a card stays up before the reply leaves.
-  const FLY = .85, READ = 2.0;
+  // Seconds: from a landing to the reply; how long the last card stays; the pause before the next
+  // thread. The ring turns DRIFT a second.
+  const REPLY = 1.8, SHOW = 3.1, NEXT = 1.1, DRIFT = .085, FRONT_D = .45;
 
   // Every typed letter becomes its own element, inside words that can dip under a tile.
   const words = [];
@@ -1401,9 +1419,14 @@ void main() {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'cr-t';
-    el.setAttribute('aria-label', a.name + ', play the messages again');
-    el.innerHTML = `<span class="cr-face"><img src="/agents/${a.logo}.svg" alt="" draggable="false"${a.full ? ' class="cr-fill"' : ''}><i class="cr-ping"></i></span><span class="cr-name">${a.name}<small>${a.on}</small></span>`;
+    el.setAttribute('aria-label', a.name + ', on ' + a.on);
+    el.tabIndex = a === AG[0] ? 0 : -1;
+    el.innerHTML = `<span class="cr-face"><img src="/agents/${a.logo}.svg" alt="" draggable="false"${a.full ? ' class="cr-fill"' : ''}><i class="cr-ping"></i></span>`;
     stage.appendChild(el);
+    const nm = document.createElement('span');
+    nm.className = 'cr-name'; nm.setAttribute('aria-hidden', 'true'); nm.textContent = a.name;
+    stage.appendChild(nm);
+    a.nm = nm; a.nmOp = -1; a.nmTf = '';
     Object.assign(a, { el, mode: 'off', x: 0, y: 0, sc: 1, rz: 0, ry: 0, hy: 0, hv: 0, sq: 0, d: 0, op: 1, dir: a.dir || 1 });
   }
   for (const a of TYPISTS) {
@@ -1421,7 +1444,9 @@ void main() {
   }
 
   // ---- Geometry ---------------------------------------------------------------------------------
-  let W = 0, H = 0, cx = 0, cy = 0, A = 0, B = 0, size = 80, phone = false, fs = 40, tilt = 0;
+  let W = 0, H = 0, cx = 0, cy = 0, A = 0, B = 0, size = 80, S = 94, phone = false, fs = 40, tilt = 0;
+  // The ring and its tiles are measured as the polished ring measures them: the same tile size, the
+  // same ring for the width, tiles centred on the line.
   function measure() {
     W = stage.getBoundingClientRect().width; phone = W < 960;
     fs = parseFloat(getComputedStyle(line).fontSize);
@@ -1431,19 +1456,25 @@ void main() {
       // and make the stage just tall enough for the ring and the message card under it.
       const rows = new Set(TYPISTS.flatMap(a => a.chars.map(c => Math.round(rel(c).y / (fs * .7))))).size;
       const foot = line.offsetTop + rows * fs * 1.2;
-      size = W < 600 ? 56 : 64; A = Math.min(W / 2 - 42, 330); B = W < 600 ? 118 : 136; tilt = 0;
-      cy = foot + B + 100;
-      stage.style.height = Math.round(cy + B + 136) + 'px';
+      size = clamp(W * .135, 50, 64);
+      const half = size * .59;
+      A = Math.min(W / 2 - half - 10, 300); B = A * (W > 520 ? .58 : .68); tilt = 0;
+      cy = foot + 50 + B + size * .35;
+      stage.style.height = Math.round(cy + B + half + 32 + 100) + 'px';
     } else stage.style.height = '';
     H = stage.getBoundingClientRect().height;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!phone) {
-      size = Math.round(Math.min(86, Math.max(64, W * .058)));
-      A = Math.min(W / 2 - 84, 640); B = Math.min(H * .33, 280); tilt = -.05;
-      cy = H * .5 + size * .3;
+      const vh = clamp(innerHeight, 640, 940), half = (size = clamp(W * .058, 60, 86)) * .59, backHalf = size * .35;
+      A = Math.min(W / 2 - half - W * .03, 640);
+      A = Math.min(Math.max(A, line.offsetWidth / 2 + half + 18), W / 2 - half - 6);
+      cy = H * .5;
+      B = Math.min(A * clamp(.45 + (vh / W - .6) * .5, .45, .72), cy - 92 - backHalf, H - cy - half - 70);
+      tilt = -.07;
     }
-    for (const a of AG) a.el.style.setProperty('--s', size + 'px');
+    S = Math.round(size * 1.18);
+    for (const a of AG) { a.el.style.setProperty('--s', S + 'px'); a.nw = a.nm.offsetWidth; a.nmTf = ''; }
     for (const a of TYPISTS) { a.boxes = a.chars.map(rel); a.tagW = a.cur.querySelector('.cr-tag').offsetWidth; }
   }
   // A point on the ring: [x, y, depth], depth 1 at the front, -1 at the back.
@@ -1452,7 +1483,7 @@ void main() {
     return [x0 + x * Math.cos(tl) - y * Math.sin(tl), y0 + x * Math.sin(tl) + y * Math.cos(tl), Math.sin(th)];
   };
   const pos = th => ell(th, cx, cy, A, B, tilt);
-  const depthScale = d => phone ? .9 + .2 * d : .94 + .24 * d;
+  const depthScale = d => .94 + .24 * d;
 
   // Where a tile stands in the sentence: in its slot, or on the tops of the letters of its word.
   const ASC = /[A-Zbdfhklt]/, DOT = /[ij]/;
@@ -1548,7 +1579,8 @@ void main() {
 
   function drawRing(R) {
     const N = 120;
-    for (const [k, wide, a2] of [[1, 2.2, 1], [1.07, 1, .32]]) {
+    // One ring: the ref.
+    for (const [k, wide, a2] of [[1, 2.2, 1]]) {
       for (let i = 0; i < N; i++) {
         const t0 = i / N * Math.PI * 2, t1 = (i + 1.06) / N * Math.PI * 2;
         const p = ell(t0, R.x, R.y, R.rx * k, R.ry * k, R.tl), q = ell(t1, R.x, R.y, R.rx * k, R.ry * k, R.tl), f = (p[2] + 1) / 2;
@@ -1587,95 +1619,187 @@ void main() {
     g.restore();
   }
 
+  // The envelope rides the ref round from sender to receiver, a tapered streak of blue behind it.
   function drawFlight(p) {
-    const e = ease(p), at = u => flight.a0 + flight.delta * u + spin;
-    for (let i = 24; i >= 1; i--) {
-      const u = e - i * .013;
-      if (u < 0) continue;
-      const [x, y, d] = pos(at(u)), f = (d + 1) / 2, k = 1 - i / 25;
-      g.beginPath(); g.arc(x, y, (2 + 4.5 * k) * (.75 + .4 * f), 0, 7);
-      g.fillStyle = `rgba(34,91,255,${.7 * k * k})`; g.fill();
+    const f = flight, e = ease(p), head = f.a0 + f.delta * e, tail = f.a0 + f.delta * Math.max(0, e - .26), n = 22;
+    g.beginPath();
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i <= n; i++) {
+        const u = pass ? 1 - i / n : i / n, th = tail + (head - tail) * u + spin;
+        const [X, Y, D] = pos(th), [X2, Y2] = pos(th + .002);
+        let nx = Y - Y2, ny = X2 - X;
+        const m = Math.hypot(nx, ny) || 1, w = (pass ? -1 : 1) * 4.6 * u * (.7 + .3 * (D + 1) / 2);
+        const px = X + nx / m * w, py = Y + ny / m * w;
+        if (!pass && !i) g.moveTo(px, py); else g.lineTo(px, py);
+      }
     }
-    const [x, y, d] = pos(at(e)), q = pos(at(e) + .02 * Math.sign(flight.delta));
+    g.closePath(); g.fillStyle = 'rgba(34,91,255,.55)'; g.fill();
+    const [x, y, d] = pos(head + spin), q = pos(head + spin + .02 * Math.sign(f.delta));
     const s = (.85 + .3 * (d + 1) / 2) * (phone ? .85 : 1);
-    drawEnvelope(x, y - 9 * s, s, clamp(Math.atan2(q[1] - y, q[0] - x) * (flight.delta > 0 ? 1 : -1), -.35, .35) * .6);
+    const ang = Math.atan2(q[1] - y, q[0] - x);
+    drawEnvelope(x, y, s, clamp(f.delta > 0 ? ang : ang - Math.PI * Math.sign(ang || 1), -.45, .45) * .7);
   }
 
   // ---- Messages -------------------------------------------------------------------------------------
-  let flight = null, nextAt = 0, say = 0, done = false, doneAt = 0, shown = null, typedAt = 0, msgText = '', cardW = 0, cardH = 0;
-  function fillCard(from, to, text) {
-    card.querySelector('small').textContent = `${from} → ${to}`;
-    const span = card.querySelector('span');
-    span.innerHTML = ''; span.dataset.n = '';
-    const rest = document.createElement('i'); rest.textContent = text; span.append(rest);
-    msgText = text; typedAt = T;
-    cardW = card.offsetWidth; cardH = card.offsetHeight;
-  }
-  // The next line of the script leaves; the card for the last one goes as it does.
-  function send() {
-    const [i, j, text] = SCRIPT[say++], s = AG[i], to = AG[j];
-    let delta = Math.atan2(Math.sin(to.base - s.base), Math.cos(to.base - s.base));
-    // A trip of about half the ring goes the way round that passes the front, where it can be seen.
-    if (Math.abs(delta) > 2.4) {
-      const alt = delta - Math.sign(delta) * 2 * Math.PI;
-      if (Math.sin(s.base + spin + alt / 2) > Math.sin(s.base + spin + delta / 2)) delta = alt;
+  // Once the ring is built they talk as on the polished ring: a line flies to an agent, its card
+  // shows beside that agent, the reply flies back. Each thread is planned before it starts: who
+  // plays each part, and a short wait if need be, so that every line lands on an agent at the front
+  // of the ring as it turns. Every line rides the ring: mostly a short way between neighbours, and
+  // every third thread the question goes the long way round, through the back. The script's three (quiet-otter, brave-heron, resolute-quoll) play the site thread when
+  // they can be seen doing it.
+  let flight = null, nextAt = Infinity, thread = null, ti = 0, opener = null, recast = false, byUser = false, doneAt = Infinity;
+  const gap = (p, q) => Math.abs(Math.atan2(Math.sin(q.base - p.base), Math.cos(q.base - p.base)));
+  // The way round a line goes: the short way, or the long way.
+  const turn = (p, q, long) => { const d = Math.atan2(Math.sin(q.base - p.base), Math.cos(q.base - p.base)); return long ? d - Math.sign(d || 1) * Math.PI * 2 : d; };
+  const flyTime = d => .6 + .42 * Math.abs(d);
+  function plan(lines, n) {
+    const rate = focused ? 0 : DRIFT, star = [AG[0], AG[1], AG[4]], wide = ti % 3 === 2 && lines.length === 2;
+    const W0 = opener ? [0] : [0, .5, 1, 1.5, 2, 2.5, 3], WK = lines.length > 2 ? [0, .6] : [0, .4, .8];
+    const casts = [];
+    const pick = (cur) => { if (cur.length === n) { casts.push(cur); return; } for (const a of AG) if (!cur.includes(a) && (cur.length || !opener || a === opener)) pick([...cur, a]); };
+    pick([]);
+    let best = null, top = -Infinity;
+    for (const c of casts) for (const w0 of W0) for (const w1 of WK) {
+      const w = [w0, w1, w1, w1];
+      let t = w0, lo = 1, trip = 0;
+      for (let k = 0; k < lines.length; k++) {
+        const s = c[lines[k][0]], r = c[lines[k][1]];
+        t += flyTime(turn(s, r, wide && !k));
+        lo = Math.min(lo, Math.sin(r.base + spin + rate * t));
+        trip += gap(s, r);
+        t += REPLY + w[k + 1 < 4 ? k + 1 : 3];
+      }
+      let v = lo - (lo < FRONT_D ? 5 : 0) - .03 * (w0 + w1 * (lines.length - 1)) - .02 * trip;
+      if (lines.length > 2 && c[0] === star[0] && c[1] === star[1] && c[2] === star[2] && lo >= .55) v += .4;
+      if (v > top) { top = v; best = { cast: c, w, wide }; }
     }
-    if (shown) { shown.el.classList.remove('cr-act'); shown = null; card.classList.remove('cr-show'); }
+    return best;
+  }
+
+  // ---- Cards beside the agents (as on the polished ring) ----------------------------------------------
+  const cards = [...root.querySelectorAll('.cr-msg')].map(el => ({ el, head: el.querySelector('small'), text: el.querySelector('span'), tile: null, side: 'a', w: 0, h: 0, tf: '', k: '' }));
+  let ci = 0, box = { l: 0, r: 0, t: 0, b: 0 }, SL = 0, ST = 0, PX = 0, PY = 0, PK = 1;
+  const hits = (l, t, w, h, r) => l < r.r && l + w > r.l && t < r.b && t + h > r.t;
+  function spot(cd, side) {
+    const half = size * PK / 2;
+    if (phone) { ST = cy + B + size * .59 + 32; SL = PX - cd.w / 2; }
+    else if (side === 'a') { ST = PY - half - 18 - cd.h; SL = PX - cd.w / 2; }
+    else if (side === 'b') { ST = PY + half + 32; SL = PX - cd.w / 2; }
+    else { ST = PY - cd.h / 2; SL = side === 'l' ? PX - half - 16 - cd.w : PX + half + 16; }
+    SL = clamp(SL, 14, W - 14 - cd.w);
+  }
+  function costAt(cd, a, side, ds) {
+    const [x, y, d] = pos(a.base + spin + ds); PX = x; PY = y; PK = depthScale(d);
+    spot(cd, side);
+    if (phone) return 0;
+    let c = 0;
+    if (ST < 66 || ST + cd.h > H - 12) c += 100;
+    if (hits(SL, ST, cd.w, cd.h, box)) c += 100;
+    for (const o of AG) {
+      if (o === a || o.mode === 'off') continue;
+      const [ox, oy, od] = pos(o.base + spin + ds), h = size * depthScale(od) / 2 + 4;
+      if (hits(SL, ST, cd.w, cd.h, { l: ox - h, r: ox + h, t: oy - h, b: oy + h + (od > .1 ? 22 : 0) })) c += 10;
+    }
+    return c;
+  }
+  function sides(a) {
+    if (phone) return ['b'];
+    const sn = Math.sin(a.base + spin), inward = Math.cos(a.base + spin) > 0 ? 'l' : 'r';
+    return sn > .5 ? ['a', 'b', inward] : sn < -.5 ? ['b', 'a', inward] : [inward, sn > 0 ? 'b' : 'a', sn > 0 ? 'a' : 'b'];
+  }
+  const SIDE = { a: 'cr-above', b: 'cr-below', l: 'cr-left', r: 'cr-right' };
+  function showCard(a, head, text) {
+    hideCard(cards[ci]);
+    ci = 1 - ci;
+    const cd = cards[ci], r = rel(line), rate = focused || still ? 0 : DRIFT;
+    box = { l: r.x - 12, r: r.x + r.w + 12, t: r.y - 16, b: r.y + r.h + 16 };
+    cd.head.textContent = head; cd.text.textContent = text;
+    cd.w = cd.el.offsetWidth; cd.h = cd.el.offsetHeight;
+    let side = 'b', c = Infinity;
+    for (const sd of sides(a)) { const v = costAt(cd, a, sd, 0) + costAt(cd, a, sd, rate * SHOW / 2) + costAt(cd, a, sd, rate * SHOW); if (v < c - .5) { c = v; side = sd; } }
+    cd.side = side; cd.tile = a;
+    cd.el.classList.remove('cr-above', 'cr-below', 'cr-left', 'cr-right');
+    cd.el.classList.add(SIDE[side]);
+    cd.tf = ''; cd.k = '';
+    moveCard(cd);
+    void cd.el.offsetWidth;
+    cd.el.classList.add('cr-show');
+    a.el.classList.add('cr-act');
+  }
+  function hideCard(cd) {
+    if (!cd.tile) return;
+    cd.el.classList.remove('cr-show');
+    if (!flight || (flight.s !== cd.tile && flight.t !== cd.tile)) cd.tile.el.classList.remove('cr-act');
+    cd.tile = null;
+  }
+  function moveCard(cd) {
+    const a = cd.tile;
+    PX = a.x; PY = a.y + a.hy; PK = a.sc;
+    spot(cd, cd.side);
+    // If a drag carries it into the sentence, it goes.
+    if (!phone && hits(SL, ST, cd.w, cd.h, box)) { hideCard(cd); return; }
+    const l = Math.round(SL), t = Math.round(ST), tf = `translate(${l}px,${t}px)`;
+    if (tf !== cd.tf) cd.el.style.transform = cd.tf = tf;
+    const across = cd.side === 'l' || cd.side === 'r';
+    const k = (across ? clamp(PY - t, 16, cd.h - 16) : clamp(PX - l, 20, cd.w - 20)).toFixed(0) + 'px';
+    if (k !== cd.k) { cd.el.style.setProperty('--k', k); cd.k = k; }
+  }
+
+  function send() {
+    const [i, j, text] = thread.lines[thread.k], s = thread.cast[i], to = thread.cast[j];
     s.el.classList.add('cr-act');
     s.hv = Math.max(s.hv, 330);
     git.classList.add('cr-on');
-    flight = { s, t: to, a0: s.base, delta, t0: T, text };
+    const delta = turn(s, to, thread.wide && !thread.k);
+    flight = { s, t: to, a0: s.base, delta, t0: T, dur: flyTime(delta), text };
   }
   function land() {
     const { s, t, text } = flight;
-    s.el.classList.remove('cr-act');
-    t.el.classList.add('cr-act');
+    flight = null;
+    if (!cards.some(cd => cd.tile === s)) s.el.classList.remove('cr-act');
     t.hv = Math.max(t.hv, 430);
     t.el.classList.remove('cr-pinged'); void t.el.offsetWidth; t.el.classList.add('cr-pinged');
-    fillCard(s.name, t.name, text);
-    card.classList.add('cr-show');
+    showCard(t, `${s.name} → ${t.name}`, text);
     git.classList.remove('cr-on');
-    shown = t; nextAt = T + READ;
-    // The last reply stays up: the scene ends on it.
-    if (say >= SCRIPT.length) { done = true; doneAt = T; }
-    flight = null;
+    if (byUser) live.textContent = `${s.name} to ${t.name}: ${text}`;
+    thread.k++;
+    if (recast) nextAt = T + .6;
+    else if (thread.k < thread.lines.length) nextAt = T + REPLY + thread.w[thread.k];
+    else { doneAt = T + SHOW; nextAt = Infinity; }
   }
-  // Pressing a tile once it is quiet plays the conversation again.
-  function replay() {
-    if (!done || flight) return;
-    say = 0; done = false; nextAt = T + .1;
-    wake();
+  function talk() {
+    if (flight && T - flight.t0 >= flight.dur) land();
+    if (T >= doneAt) { cards.forEach(hideCard); doneAt = Infinity; thread = null; byUser = false; nextAt = T + (opener ? 0 : NEXT); }
+    if (flight || T < nextAt || vel || (drag && drag.on)) return;
+    if (!thread || recast) {
+      cards.forEach(hideCard); doneAt = Infinity;
+      // A pressed tile asks its next question; otherwise the next thread in turn.
+      let lines = THREADS[ti % THREADS.length];
+      if (opener) { if (lines.length > 2) ti++; lines = THREADS[ti % THREADS.length]; }
+      ti++;
+      const n = lines.reduce((m, l) => Math.max(m, l[0], l[1]), 0) + 1, pl = plan(lines, n);
+      thread = { lines, cast: pl.cast, w: pl.w, k: 0, wide: pl.wide };
+      byUser = !!opener; opener = null; recast = false;
+      if (pl.w[0] > 0) { nextAt = T + pl.w[0]; return; }
+    }
+    send();
   }
-  function placeCard() {
-    if (!shown) return;
-    const t = shown, [gx, gy] = pos(t.base + spin), th = size * depthScale(t.d);
-    const half = cardW / 2 + 12;
-    card.style.left = clamp(t.x, half, W - half) + 'px';
-    if (phone) card.style.top = (cy + B + 46) + 'px';
-    else {
-      const under = gy + 52;
-      card.style.top = (under + cardH < H - 8 ? under : gy - th - t.hy - cardH - 22) + 'px';
-    }
-    // The words arrive a few letters at a time.
-    const n = still ? msgText.length : Math.floor((T - typedAt) / .018);
-    const span = card.querySelector('span');
-    if (span.dataset.n != n && n <= msgText.length + 1) {
-      span.dataset.n = n;
-      span.innerHTML = '';
-      span.append(msgText.slice(0, n));
-      const rest = document.createElement('i'); rest.textContent = msgText.slice(n); span.append(rest);
-    }
+  // Pressing a tile has it ask: at once if nothing is in the air, else once it lands.
+  function press(a) {
+    if (still) { showStill(a); return; }
+    opener = a; recast = true;
+    if (!flight) { cards.forEach(hideCard); doneAt = Infinity; nextAt = T; }
   }
 
   // ---- The scene, frame by frame -----------------------------------------------------------------
-  let T = 0, started = false, ringT0 = -1, ready = false, gone = false, spin = 0, vel = 0, gitBox = null, drag = null, moved = 0;
+  let T = 0, started = false, ringT0 = -1, ready = false, gone = false, spin = 0, vel = 0, gitBox = null, drag = null, moved = 0, hold = 1, focused = null;
 
   function step(dt) {
     T += dt;
     for (const a of TYPISTS) typist(a, dt);
 
     // All five are in the sentence: the ring ripples out of "git".
-    if (ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + .4) {
+    if (ringT0 < 0 && TYPISTS.every(a => a.mode === 'stand') && T > Math.max(...TYPISTS.map(a => a.landT)) + .55) {
       ringT0 = T;
       const r = rel(git);
       gitBox = { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h };
@@ -1686,10 +1810,11 @@ void main() {
     if (ringT0 >= 0 && !ready && T > ringT0 + .9) git.classList.remove('cr-on');
     const R = ringShape();
 
-    if (!drag) { spin += vel * dt; vel *= Math.pow(.12, dt); }
-    // The ring drifts while they talk, and slows to a stop after the last reply.
-    const drift = done ? Math.pow(clamp(1 - (T - doneAt) / 1.6, 0, 1), 2) : 1;
-    if (ringT0 >= 0) spin += .085 * dt * clamp((T - ringT0 - .4) / 1.6, 0, 1) * drift;
+    // A steady slow turn; a drag adds its own spin, which coasts away back to that pace. It holds
+    // still only while a tile has the keyboard's focus.
+    if (!drag || !drag.on) { spin += vel * dt; vel *= Math.pow(.12, dt); if (Math.abs(vel) < .003) vel = 0; }
+    hold += ((focused ? 0 : 1) - hold) * Math.min(1, dt * 5);
+    if (ringT0 >= 0) spin += DRIFT * dt * clamp((T - ringT0 - .4) / 1.6, 0, 1) * hold;
 
     for (const a of AG) {
       if (a.mode === 'drop') {
@@ -1713,12 +1838,12 @@ void main() {
         }
       } else if (a.mode === 'hop') {
         const u = clamp((T - a.t0) / .82, 0, 1), e = smooth(u), [gx, gy, d] = pos(a.base + spin), ts = depthScale(d);
-        const ty = gy - size * ts / 2, arc = Math.sin(u * Math.PI);
+        const ty = gy, arc = Math.sin(u * Math.PI);
         a.x = lerp(a.from.x, gx, e);
         a.y = lerp(a.from.y, ty, e) - arc * (34 + Math.max(0, a.from.y - ty) * .25);
         a.sc = lerp(a.from.sc, ts, e) * (1 + arc * .18);
         a.rz = lerp(a.from.rz, 0, e) + arc * 12 * a.dir;
-        a.ry = lerp(0, -Math.cos(a.base + spin) * 26, e) + arc * 40 * a.dir;
+        a.ry = lerp(0, -Math.cos(a.base + spin) * 16, e) + arc * 40 * a.dir;
         a.d = d;
         if (u === 1) { a.mode = 'ring'; a.hy = 0; a.hv = 160; a.sq = .7; }
       } else if (a.mode === 'off' && !a.chars && ringT0 >= 0 && T > ringT0 + a.joinAt) {
@@ -1728,8 +1853,8 @@ void main() {
       if (a.mode === 'ring') {
         settle(a, dt);
         const [gx, gy, d] = pos(a.base + spin), sc = depthScale(d);
-        a.d = d; a.sc = sc; a.x = gx; a.y = gy - size * sc / 2 - a.hy;
-        a.rz *= Math.exp(-dt * 8); a.ry = -Math.cos(a.base + spin) * 26;
+        a.d = d; a.sc = sc; a.x = gx; a.y = gy - a.hy;
+        a.rz *= Math.exp(-dt * 8); a.ry = -Math.cos(a.base + spin) * 16;
         if (a.op < 1) a.op = clamp((T - a.t0) / .18, 0, 1);
       } else if (a.mode === 'stand' || a.mode === 'drop') a.sq *= Math.exp(-dt * 12);
     }
@@ -1744,61 +1869,95 @@ void main() {
       ready = true;
       root.classList.add('cr-ready');
       root.classList.remove('cr-ghost');
-      nextAt = T + .2;
+      nextAt = T + .3;
     }
     springs(dt);
 
-    if (ready && !flight && !done && T > nextAt) send();
+    // A line leaves once any coasting from a drag has died away, so it lands where it was meant to.
+    if (ready) talk();
     render(R);
   }
 
   function render(R) {
     g.clearRect(0, 0, W, H);
     if (ringT0 >= 0 || still) drawRing(R);
-    // Shadows on the ring under the tiles that stand on it.
-    for (const a of AG) {
-      if (a.mode === 'ring') { const [gx, gy] = pos(a.base + spin); drawShadow(gx, gy, a.sc, a.hy, a.op); }
-      else if (a.mode === 'hop') { const u = clamp((T - a.t0) / .82, 0, 1), [gx, gy, d] = pos(a.base + spin); drawShadow(gx, gy, depthScale(d), 200 * (1 - u), u * u * u); }
-    }
-    if (flight) {
-      const p = clamp((T - flight.t0) / FLY, 0, 1);
-      drawFlight(p);
-      if (p === 1 && !still) land();
-    }
+    if (flight) drawFlight(clamp((T - flight.t0) / flight.dur, 0, 1));
     for (const a of AG) {
       const st = a.el.style;
       if (a.mode === 'off') { st.visibility = 'hidden'; continue; }
       st.visibility = 'visible';
       st.opacity = a.op;
-      const sx = 1 + .09 * a.sq, sy = 1 - .11 * a.sq, ground = a.mode === 'ring' || a.mode === 'stand';
-      const y = a.y + (ground ? size * a.sc * (1 - sy) / 2 : 0);
-      st.transform = `translate(${a.x.toFixed(1)}px, ${y.toFixed(1)}px) perspective(500px) scale(${a.sc.toFixed(3)}) rotateY(${a.ry.toFixed(1)}deg) rotate(${a.rz.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+      const sx = 1 + .09 * a.sq, sy = 1 - .11 * a.sq, y = a.y + (a.mode === 'stand' ? size * a.sc * (1 - sy) / 2 : 0);
+      st.transform = `translate(${a.x.toFixed(1)}px, ${y.toFixed(1)}px) perspective(600px) scale(${(a.sc * size / S).toFixed(4)}) rotateY(${a.ry.toFixed(1)}deg) rotate(${a.rz.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
       const front = a.mode === 'ring' ? 3 + Math.round((a.d + 1) * 3) : 10;
       st.zIndex = front;
       st.filter = a.mode === 'ring' && a.d < -.35 && !still ? `blur(${((-a.d - .35) * 1.5).toFixed(2)}px)` : '';
-      const act = a === shown || (flight && a === flight.s);
-      // A phone names only the two agents talking; eight names would pile up on so small a ring.
-      st.setProperty('--n', (ready || still) && (act || !phone) ? clamp((a.d - (act ? -.1 : .2)) * 2.4, 0, act ? 1 : .9).toFixed(2) : 0);
+      // Names under the agents at the front, and under the two talking or one pointed at.
+      const hot = cards.some(cd => cd.tile === a) || (flight && (a === flight.s || a === flight.t)) || a.el === focused;
+      const no = a.mode === 'ring' && (ready || still) ? Math.max(clamp((a.d - (phone ? .55 : .1)) * 4, 0, 1), hot ? 1 : 0) * a.op : 0;
+      const nq = Math.round(no * 50) / 50;
+      if (nq !== a.nmOp) { a.nm.style.opacity = a.nmOp = nq; a.nm.classList.toggle('cr-hot', !!hot); }
+      if (nq > 0) {
+        const ntf = `translate(${Math.round(a.x - a.nw / 2)}px,${Math.round(a.y + size * a.sc / 2 + 9)}px)`;
+        if (ntf !== a.nmTf) a.nm.style.transform = a.nmTf = ntf;
+      }
     }
-    placeCard();
+    for (const cd of cards) if (cd.tile) moveCard(cd);
   }
 
-  // ---- Input: drag to spin, press a tile to replay -------------------------------------------------------
-  stage.addEventListener('pointerdown', e => { if (!ready) return; drag = { x: e.clientX, t: performance.now() }; moved = 0; vel = 0; wake(); });
-  addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, now = performance.now();
-    moved += Math.abs(dx);
-    if (moved > 6) stage.classList.add('cr-drag');
-    const turn = -dx / (A || 400);
-    spin += turn;
-    vel = clamp(turn / Math.max(.008, (now - drag.t) / 1000), -4, 4);
-    drag = { x: e.clientX, t: now };
+  // ---- Input: drag to spin, press a tile to send -------------------------------------------------------
+  // A sideways drag turns the ring; one that starts up or down is left to scroll the page.
+  stage.addEventListener('pointerdown', e => {
+    if (!ready || e.button > 0) return;
+    const r = stage.getBoundingClientRect();
+    // Grabbing the far side of the ring turns it the other way, as it would in the hand.
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), on: false, sign: e.clientY - r.top < cy - B * .35 ? -1 : 1 };
+    moved = 0;
   });
-  const up = () => { drag = null; stage.classList.remove('cr-drag'); };
-  addEventListener('pointerup', up);
-  addEventListener('pointercancel', up);
-  AG.forEach(a => a.el.addEventListener('click', () => { if (moved < 8) replay(); }));
+  stage.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, now = performance.now();
+    if (!drag.on) {
+      if (Math.abs(dx) < 6) return;
+      if (Math.abs(e.clientY - drag.y) > Math.abs(dx)) { drag = null; return; }
+      drag.on = true; moved = 99; vel = 0;
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+      stage.classList.add('cr-drag');
+      // The round's parts were chosen for where the ring would be; after a drag, choose again.
+      recast = true;
+    }
+    const turn = -dx / (A || 400) * drag.sign;
+    spin += turn;
+    vel = still ? 0 : clamp(turn / Math.max(.008, (now - drag.t) / 1000), -4, 4);
+    drag.x = e.clientX; drag.t = now;
+    if (still) render(ringShape());
+  });
+  const up = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (performance.now() - drag.t > 90) vel = 0;
+    drag = null; stage.classList.remove('cr-drag');
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('lostpointercapture', up);
+  AG.forEach(a => {
+    // A press starts the talk; the end of a drag doesn't. (A key press has no pointer, so detail is 0.)
+    a.el.addEventListener('click', e => { if (!ready && !still) return; if (!e.detail || moved < 8) press(a); });
+    a.el.addEventListener('focus', () => {
+      AG.forEach(o => { o.el.tabIndex = o === a ? 0 : -1; });
+      if (a.el.matches(':focus-visible')) { if (!focused) recast = true; focused = a.el; }
+    });
+    a.el.addEventListener('blur', () => { if (focused === a.el) { focused = null; recast = true; } });
+  });
+  // Arrow keys go round the ring, left and right as it is seen from the front.
+  stage.addEventListener('keydown', e => {
+    const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!k || !AG.some(a => a.el === document.activeElement)) return;
+    e.preventDefault();
+    const order = AG.filter(a => a.mode !== 'off').sort((p, q) => p.x - q.x || p.d - q.d);
+    const i = order.findIndex(a => a.el === document.activeElement);
+    order[(i + k + order.length) % order.length].el.focus();
+  });
 
   // ---- Still picture for reduced motion ----------------------------------------------------------------
   function pose() {
@@ -1808,32 +1967,35 @@ void main() {
     const ring = AG.slice(2);
     ring.forEach((a, i) => { a.base = i / ring.length * Math.PI * 2 + .55; a.mode = 'ring'; a.hy = 0; a.hv = 0; a.op = 1; a.ry = 0; a.rz = 0; });
     for (const a of AG.slice(0, 2)) { const p = perch(a); Object.assign(a, { mode: 'stand', x: p.x, y: p.y, sc: p.sc, rz: 6 * a.dir, ry: 0 }); }
-    for (const a of ring) { const [gx, gy, d] = pos(a.base + spin); a.d = d; a.sc = depthScale(d); a.x = gx; a.y = gy - size * a.sc / 2; a.ry = -Math.cos(a.base + spin) * 26; }
+    for (const a of ring) { const [gx, gy, d] = pos(a.base + spin); a.d = d; a.sc = depthScale(d); a.x = gx; a.y = gy; a.ry = -Math.cos(a.base + spin) * 16; }
     // One message on its way: from the receiver's neighbour on the ring, a little past halfway.
     const t = ring.reduce((m, x) => x.d > m.d ? x : m), s = ring[(ring.indexOf(t) + ring.length - 1) % ring.length];
     const delta = Math.atan2(Math.sin(t.base - s.base), Math.cos(t.base - s.base));
-    flight = { s, t, a0: s.base, delta, t0: T - .58 * FLY, text: SCRIPT[0][2] };
-    shown = t; t.el.classList.add('cr-act');
-    fillCard(s.name, t.name, SCRIPT[0][2]);
-    card.classList.add('cr-show');
+    flight = { s, t, a0: s.base, delta, t0: T - .58, dur: 1, text: THREADS[0][0][2] };
+    render(ringShape());
+    showCard(t, `${s.name} → ${t.name}`, THREADS[0][0][2]);
     render(ringShape());
     flight = null;
+    ready = true; root.classList.add('cr-ready');
+  }
+  // A press with reduced motion: the agent's first line, at once, to the agent nearest the front.
+  let stillSay = 0;
+  function showStill(a) {
+    const t = AG.filter(o => o !== a && o.mode === 'ring').reduce((m, x) => x.d > m.d ? x : m);
+    cards.forEach(hideCard);
+    stillSay = stillSay % (THREADS.length - 1) + 1;
+    const text = THREADS[stillSay][0][2];
+    showCard(t, `${a.name} → ${t.name}`, text);
+    live.textContent = `${a.name} to ${t.name}: ${text}`;
+    render(ringShape());
   }
 
   // ---- Start when seen; pause when not --------------------------------------------------------------------
-  // Once the last reply has settled and nobody is spinning the ring, the loop stops until a press.
-  let raf = 0, last = 0, seen = false, asleep = false;
+  let raf = 0, last = 0;
   function crLoop(now) {
     const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
     if (started) step(dt); else render(ringShape());
-    if (done && !drag && T > doneAt + 1.8 && Math.abs(vel) < 1e-3 && AG.every(a => !a.hv && !a.hy) && words.every(w => !w.dv)) {
-      asleep = true; raf = 0; return;
-    }
     raf = requestAnimationFrame(crLoop);
-  }
-  function wake() {
-    asleep = false;
-    if (seen && !raf) { last = 0; raf = requestAnimationFrame(crLoop); }
   }
   function begin() {
     measure();
@@ -1846,8 +2008,7 @@ void main() {
     [5, 6, 7].forEach((i, k) => { AG[i].joinAt = .8 + k * .2; });
     new IntersectionObserver(es => {
       for (const e of es) {
-        seen = e.isIntersecting;
-        if (e.isIntersecting && !raf && !asleep) { last = 0; raf = requestAnimationFrame(crLoop); }
+        if (e.isIntersecting && !raf) { last = 0; raf = requestAnimationFrame(crLoop); }
         else if (!e.isIntersecting && raf) { cancelAnimationFrame(raf); raf = 0; }
       }
     }).observe(stage);
@@ -1866,7 +2027,6 @@ void main() {
     lw = w;
     if (still) { pose(); return; }
     measure();
-    if (asleep) wake();
   }).observe(stage);
 })();
 </script>
