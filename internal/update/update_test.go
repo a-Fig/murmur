@@ -619,6 +619,33 @@ func TestAFailureForGoodIsReportedAsStopped(t *testing.T) {
 	}
 }
 
+// On a read-only file system the update lock can't be opened (EROFS): the updater stops, and
+// looks up the release out at once, so About doesn't say "Up to date" while one is (#1407).
+func TestAReadOnlyFileSystemStopsAndLooks(t *testing.T) {
+	was := updateLock
+	t.Cleanup(func() { updateLock = was })
+	updateLock = func(path string) (*proc.Held, error) {
+		return nil, &os.PathError{Op: "open", Path: path, Err: syscall.EROFS}
+	}
+	srv := releases(t, "v1.2.4", []rel{{"v1.2.4", false}})
+	path := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var got []Status
+	Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64",
+		Client: srv.Client(), Getenv: noEnv, Report: func(s Status) {
+			if got = append(got, s); len(got) == 2 {
+				cancel()
+			}
+		}}, func() { t.Error("restarted") })
+	if len(got) != 2 || !got[0].Stopped || got[0].Latest != "" || !got[1].Stopped || !got[1].Failed || got[1].Latest != "1.2.4" {
+		t.Errorf("reported %+v, want a stop, then the release it looked up, still stopped", got)
+	}
+}
+
 // An updater that has stopped looks for a newer release every hour, and only looks (#1344): it
 // finds one out since it stopped, never tries the install or the update lock again, stays failed
 // and stopped, asks once an hour though a lookup fails, and goes by updates off and
