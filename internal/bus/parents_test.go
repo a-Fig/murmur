@@ -34,7 +34,8 @@ func TestACommitsParentsAreTheOnesGitWalks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tree := "tree " + emptyTree(t, r) + "\n"
+		empty := emptyTree(t, r)
+		tree := "tree " + empty + "\n"
 		who := "author a <a@example.invalid> 1700000000 +0000\ncommitter c <c@example.invalid> 1700000001 +0000\n"
 		for _, c := range []struct {
 			what, raw string
@@ -44,6 +45,7 @@ func TestACommitsParentsAreTheOnesGitWalks(t *testing.T) {
 			{"a parent line after the committer, and none before", tree + who + "parent " + a + "\n", false},
 			{"another parent first, and this one later", tree + "parent " + b + "\n" + who + "parent " + a + "\n", false},
 			{"two parents, this one first", tree + "parent " + a + "\nparent " + b + "\n" + who, true},
+			{"its parent in upper case, which git reads too (#1498)", "tree " + strings.ToUpper(empty) + "\nparent " + strings.ToUpper(a) + "\n" + who, true},
 		} {
 			sha := writeRaw(t, r, c.raw+"\n"+msg)
 			out, err := exec.Command("git", "--git-dir="+r.Git.Dir, "rev-list", "--parents", "-1", sha).Output()
