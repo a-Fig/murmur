@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -98,6 +99,58 @@ func TestAnotherBinaryInPlaceRestartsTheDaemon(t *testing.T) {
 				t.Errorf("%d more checks of GitHub after the first, want none", n)
 			}
 		})
+	}
+}
+
+// The hourly check, like the watch, restarts onto another binary in place only once it says its
+// version: before #1375 it restarted onto one half written (Sonnet's review of main at 4c4aca1e).
+func TestTheHourlyCheckWaitsForAnotherBinaryToRun(t *testing.T) {
+	path := exeName(t.TempDir())
+	if err := os.WriteFile(path, []byte("running"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	holdRunning(t, path)
+	checks := make(chan struct{}, 64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checks <- struct{}{}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	restarted := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// The watch is an hour away, so only the "hourly" check, every 50 ms, can restart.
+		Run(ctx, Options{Version: "1.2.3", GitDir: repo(t), Executable: path, URL: srv.URL, Client: srv.Client(),
+			Every: 50 * time.Millisecond, Watch: time.Hour, Log: log.New(io.Discard, "", 0), Getenv: noEnv},
+			func() { close(restarted) })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-checks:
+	case <-ctx.Done():
+		t.Fatal("no first check")
+	}
+	if err := os.WriteFile(path+".new", []byte("another clone's install, half written"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameRetried(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond) // several hourly checks
+	select {
+	case <-restarted:
+		t.Fatal("the hourly check restarted onto a binary that doesn't say its version")
+	default:
+	}
+	t.Setenv(standInEnv, "1.2.4")
+	standIn(t, path)
+	select {
+	case <-restarted:
+	case <-ctx.Done():
+		t.Fatal("no restart once the binary in place ran")
 	}
 }
 

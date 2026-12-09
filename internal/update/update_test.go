@@ -890,22 +890,20 @@ func TestManualReinstallDuringDownload(t *testing.T) {
 }
 
 // A reinstall between the process starting and the updater starting (it waits for the daemon's first
-// sync) is not this process's binary to replace, even with a release newer than this process.
+// sync) is not this process's binary to replace, even with a release newer than this process. The
+// reinstall runs, as one the check restarts onto must (#1375).
 func TestReinstallBeforeTheUpdaterStarted(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mur")
+	path := exeName(t.TempDir())
 	if err := os.WriteFile(path, []byte("running"), 0755); err != nil {
 		t.Fatal(err)
 	}
+	holdRunning(t, path)
 	running, err := Identity(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manual := []byte("manual prerelease")
-	for _, err := range []error{os.WriteFile(path+".manual", manual, 0755), os.Rename(path, path+".old"), os.Rename(path+".manual", path)} {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	t.Setenv(standInEnv, "1.3.0-rc.1")
+	standIn(t, path) // the manual reinstall, a prerelease
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("asked for %s instead of restarting onto the reinstall", r.URL.Path)
 		http.NotFound(w, r)
@@ -919,8 +917,8 @@ func TestReinstallBeforeTheUpdaterStarted(t *testing.T) {
 	if !restarted {
 		t.Error("no restart onto the reinstall")
 	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, manual) {
-		t.Errorf("reinstall overwritten: %q (%v)", got, err)
+	if v := binaryVersion(path); v != "1.3.0-rc.1" {
+		t.Errorf("reinstall overwritten: it says %q", v)
 	}
 }
 
