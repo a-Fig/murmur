@@ -128,8 +128,9 @@ func Add(dir string, c Clone) error {
 	if err != nil {
 		return err
 	}
-	// Its temporary name doesn't end in .json, so List passes over it.
-	return atomicfile.Write(file(dir, c.GitDir), append(b, '\n'), 0o600)
+	// A leading dot keeps List from reading it half-written, and uninstall (join) counts a .clone-*
+	// file as a clone joining.
+	return atomicfile.WriteWith(file(dir, c.GitDir), append(b, '\n'), 0o600, atomicfile.Options{Temp: ".clone-*"})
 }
 
 // again runs f, tried again for a moment on Windows, where a file another process is reading can't

@@ -25,6 +25,9 @@ type Options struct {
 	// RenameFor is how long Windows may refuse the rename over path, as a file another process has
 	// open, before Write gives up; 0 is a second.
 	RenameFor time.Duration
+	// Temp is the temporary file's name pattern, as os.CreateTemp takes it; "" is path's name and
+	// .tmp*. A folder whose readers tell files being written by their name has its own.
+	Temp string
 }
 
 // Write writes data to path with mode perm: to a new temporary file beside it, flushed to the
@@ -49,7 +52,11 @@ func WriteWith(path string, data []byte, perm os.FileMode, o Options) error {
 	if sync == nil {
 		sync = (*os.File).Sync
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
+	pattern := o.Temp
+	if pattern == "" {
+		pattern = filepath.Base(path) + ".tmp*"
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), pattern)
 	if err != nil {
 		return err
 	}
