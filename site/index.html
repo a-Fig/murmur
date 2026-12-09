@@ -1802,9 +1802,10 @@ void main() {
     for (const t of AG) {
       if (t === s) continue;
       const at = after + flyTime(s, t), d = Math.sin(t.base + spin + rate() * at);
-      // The receiver should be in the bottom third or so of the ring when the message lands (d is
-      // 1 at the front, which is the bottom); that outweighs going across and new faces.
-      const low = d < .3 ? 60 + (.3 - d) * 40 : 0;
+      // The receiver should be low on the ring when the message lands (d is 1 at the front, which
+      // is the bottom): best in the middle quarter of the bottom half (within 22.5° of the very
+      // bottom, so about one agent), then anywhere in the bottom half. Both outweigh going across.
+      const low = d > .92 ? 0 : d > 0 ? 20 : 60 - d * 40;
       const c = best(probe, t, at)[1] * 10 - Math.abs(wrap(t.base - s.base)) * 3 + low;
       if (c < rc) { rc = c; r = t; }
     }
