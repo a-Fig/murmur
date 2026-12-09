@@ -43,6 +43,37 @@ func chain(t *testing.T, dated ...int) (*bus.Repo, []string) {
 	return &bus.Repo{Git: gitx.Git{Dir: filepath.Join(dir, ".git")}}, shas
 }
 
+func TestSigningTipCapPrioritizesKnownDevices(t *testing.T) {
+	t.Parallel()
+	const self, pinned, recent, invalid = "owner-0001", "pinned-0001", "recent-0001", "invalid-0001"
+	tip := strings.Repeat("a", 40)
+	d := &Daemon{
+		device: self,
+		ownTip: strings.Repeat("b", 40),
+		known: map[string]string{
+			brand.MeshPrefix + pinned:     tip,
+			brand.MeshPrefix + recent:     tip,
+			brand.MeshPrefix + invalid:    "not-an-object",
+			brand.MeshPrefix + brand.Name: tip,
+		},
+		peers: map[string]*peer{recent: {lastChange: time.Now()}},
+		st:    state{Pins: map[string]*keyPin{pinned: {}}},
+	}
+	for i := range maxSignedTips {
+		d.known[fmt.Sprintf("%sunseen-%04d", brand.MeshPrefix, i)] = tip
+	}
+	tips := d.signedTipsLocked()
+	if len(tips) != maxSignedTips {
+		t.Errorf("got %d signing tips, want %d", len(tips), maxSignedTips)
+	}
+	if tips[self] != d.ownTip || tips[pinned] != tip || tips[recent] != tip || tips["unseen-0000"] != tip {
+		t.Error("the cutoff should keep the owner's tip, known devices and room for unseen logs")
+	}
+	if tips[invalid] != "" || tips[brand.Name] != "" || tips["unseen-0999"] != "" {
+		t.Error("invalid tips and logs past the cap should be excluded")
+	}
+}
+
 // The page's history takes an unsealed commit of a log only if it is the tip the policy recorded or
 // one before it, by the log's first parents, not by commit times: a commit after it, dated before
 // it, is after it. A cursor before it reads as before it. A log the recorded tip isn't on has none

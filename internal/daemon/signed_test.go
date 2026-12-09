@@ -337,7 +337,7 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	rAddr, _ := r.session("rrrrrr", "")
 	eventually(t, "a sees r", func() bool { return a.seesSession(rAddr) })
 	w := newDevice(t, remote)
-	w.session("wwwwww", "")
+	wAddr, _ := w.session("wwwwww", "")
 	eventually(t, "r sees w", func() bool { return r.fresh(w.self()) })
 	w.stop() // away until the setting is on
 	in := &inbox{d: r, sess: "rrrrrr"}
@@ -346,6 +346,10 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	eventually(t, "r sees the older device", func() bool { return r.fresh(old) && a.fresh(old) })
 	before := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "before"))
 	eventually(t, "r takes it", func() bool { return in.has("before") })
+	// The owner never saw this device's presence. Only its log is on the remote when the owner
+	// enables signing, and w will first read it on returning.
+	const offline = "device-0b0b0b0b"
+	offlineBefore := onLog(t, remote, offline, unsealedFrom(t, offline, "s0", wAddr, "from offline device"))
 	if r.page().state().RequireSigned {
 		t.Fatal("an older owner's mesh requires signed messages")
 	}
@@ -358,19 +362,32 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	if tip := ps[len(ps)-1].SignedTips[old]; tip == "" || !slices.Contains(strings.Fields(gitOK(remote, "rev-list", "--first-parent", tip)), before) {
 		t.Fatalf("the policy records %+v, want the older device's log at or after %s", ps[len(ps)-1], before)
 	}
+	if got := ps[len(ps)-1].SignedTips[offline]; got != offlineBefore {
+		t.Fatalf("the policy records %q for the unpinned device, want %s", got, offlineBefore)
+	}
 	fake := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "fake"))
+	offlineAfter := onLog(t, remote, offline, unsealedFrom(t, offline, "s0", wAddr, "from offline device after cutoff"))
 	send(t, a, "aaaaaa", rAddr, "after")
 	eventually(t, "r reads what a sent after", func() bool { return in.has("after") })
 	eventually(t, "r refuses the fake", func() bool { return refusedOn(r, fake) })
 	w.start()
 	w.session("wwwwww", "")
 	eventually(t, "w, back, reads its backlog", func() bool { return pageShows(w, "after") && refusedOn(w, fake) })
+	wInbox := &inbox{d: w, sess: "wwwwww"}
+	eventually(t, "w receives the offline device's earlier message", func() bool { return wInbox.has("from offline device") })
+	eventually(t, "w refuses the offline device's later message", func() bool { return refusedOn(w, offlineAfter) })
 	if refusedOn(w, before) {
 		t.Fatal("w, back, refused what came before the setting went on")
 	}
 	late := newDevice(t, remote)
 	late.session("llllll", "")
 	eventually(t, "a later device's page shows what came before and after", func() bool { return pageShows(late, "before") && pageShows(late, "after") })
+	eventually(t, "a later device's history shows the offline device's earlier message", func() bool {
+		return pageShows(late, "from offline device")
+	})
+	if pageShows(late, "from offline device after cutoff") || wInbox.has("from offline device after cutoff") {
+		t.Fatal("an unsealed message from the offline device was read past its recorded tip")
+	}
 	if pageShows(late, "fake") || in.has("fake") || refusedOn(late, before) {
 		t.Fatal("the fake was taken, or what came before refused")
 	}

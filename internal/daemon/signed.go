@@ -282,15 +282,20 @@ func signNotice(e bus.Event) bool {
 // maxSignedTips caps the logs a policy records, so a policy stays far below the size a reader reads.
 const maxSignedTips = 1000
 
-// signedTipsLocked is the log tips the policy records when the owner turns the setting on: each
-// device's as this device last listed it, for this device and those whose keys it has pinned: if
-// there are more than maxSignedTips, those whose presence it saw change most recently. A device that
-// never published a key, as only versions from before encryption do, has no messages anyone here can
-// read. Caller holds mu.
+// signedTipsLocked records the listed log tips when signing goes on. A reader can locate an
+// unsigned commit in that history by first parents even if the owner never pinned the sender.
+// When the cap is reached, keep the owner's tip and prefer logs with recent presence or a pin.
+// Caller holds mu.
 func (d *Daemon) signedTipsLocked() map[string]string {
+	tips := map[string]string{}
+	if sha := d.known[brand.MeshPrefix+d.device]; gitx.IsObjectName(sha) {
+		tips[d.device] = sha
+	} else if gitx.IsObjectName(d.ownTip) {
+		tips[d.device] = d.ownTip
+	}
 	var devs []string
 	for ref, sha := range d.known {
-		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && d.st.Pins[dev] != nil && gitx.IsObjectName(sha) {
+		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && dev != d.device && bus.ValidDevice(dev) && gitx.IsObjectName(sha) {
 			devs = append(devs, dev)
 		}
 	}
@@ -300,13 +305,20 @@ func (d *Daemon) signedTipsLocked() map[string]string {
 		}
 		return time.Time{}
 	}
-	slices.SortFunc(devs, func(a, b string) int { return seen(b).Compare(seen(a)) })
-	tips := map[string]string{}
-	for _, dev := range devs[:min(len(devs), maxSignedTips)] {
+	slices.SortFunc(devs, func(a, b string) int {
+		if bySeen := seen(b).Compare(seen(a)); bySeen != 0 {
+			return bySeen
+		}
+		if d.st.Pins[a] != nil && d.st.Pins[b] == nil {
+			return -1
+		}
+		if d.st.Pins[a] == nil && d.st.Pins[b] != nil {
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	for _, dev := range devs[:min(len(devs), maxSignedTips-len(tips))] {
 		tips[dev] = d.known[brand.MeshPrefix+dev]
-	}
-	if _, ok := tips[d.device]; !ok && d.ownTip != "" {
-		tips[d.device] = d.ownTip
 	}
 	return tips
 }

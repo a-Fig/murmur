@@ -72,7 +72,9 @@ key replaced it.
     On or Off survives later policy records that omit the field. Auto-on also applies with older
     devices online. A new unsigned message they send after the cutoff is refused, and the sender
     gets the update notice described below.
-  - *What readers take.* Turning it on records the freshest 1,000 known log tips plus the owner's tip if needed (`signedTips`).
+  - *What readers take.* Turning it on records up to 1,000 known log tips (`signedTips`), even for
+    devices whose keys the owner has never pinned. The owner keeps its own tip and prefers logs
+    with the most recent presence changes, then pinned devices.
     An event must verify against the sender's pinned signing key, or be unsealed and at or before
     its device's recorded tip on the first-parent chain. Murmur also rejects merges while signing
     is required. Delivery waits for the team history to be read. A log waiting for its sender's
