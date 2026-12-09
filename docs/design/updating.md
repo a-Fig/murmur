@@ -52,9 +52,9 @@ information in the request; a network failure waits quietly for the next hour. A
   swap (#1197): updates turned off during the download install nothing (unless a person asked for
   that install, *Update now* below), and a prerelease isn't installed after a move to stable, nor
   one a return to stable has held back since the check picked it, Update now included (#1212). An
-  install the daemon can't write (a package manager's, owned by another user) is logged once and
-  left alone, and looked up hourly (*Another binary in place* below). One on a read-only file
-  system isn't: the lock gives `EROFS`, not a permission error, so the updater tries each hour.
+  install the daemon can't write (a package manager's, owned by another user, or on a read-only
+  file system such as a Nix store, whose `EROFS` counts the same since #1407) is logged once and
+  left alone, and looked up hourly (*Another binary in place* below).
 - **Restart.** After installing, the daemon waits until no handoff is in flight and no page counts
   as open, or until the page asks for the restart (#240), and until no key to its page that another
   clone's page handed out is still good (#348), since the next daemon's page wouldn't know it. It
@@ -88,9 +88,8 @@ information in the request; a network failure waits quietly for the next hour. A
     `MURMUR_NO_UPDATE` it asks nothing. A lookup records what it finds in the clone's
     `latest.json`, making `.git/murmur` if it isn't there, as lookups with updates off do: a daemon
     still running after `mur join --leave` or `mur uninstall` stops within about a second, when it finds
-    `joined.json` gone. It covers a binary's folder the daemon can't write (a permission error) and
-    a file system with no hard links; a read-only file system gives neither, and its updater
-    neither stops nor looks.
+    `joined.json` gone. It covers a binary's folder the daemon can't write (a permission error, or
+    `EROFS` on a read-only file system) and a file system with no hard links.
     The watch misses an update at another
     path, as where Homebrew or Nix points a link at a new one, and one written over the same file.
     After those, each clone's daemon is restarted by hand. A development build doesn't watch.
