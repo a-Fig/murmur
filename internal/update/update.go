@@ -283,6 +283,10 @@ func Run(ctx context.Context, o Options, restart func()) {
 					o.Log.Printf("self-update: another binary is in place, but it doesn't say its version yet; waiting for it")
 				}
 				waiting = true
+				if now {
+					// A person's Update now is answered, not left saying "Installing" (Sol's review).
+					report(Status{Failed: true, Asked: true, Error: "another binary was put in place, and it doesn't run yet"})
+				}
 				timer.Reset(nextCheck(answered, o.Every))
 				continue
 			}
