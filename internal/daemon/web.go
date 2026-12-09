@@ -551,7 +551,8 @@ type pageSettings struct {
 	AllSeq int64  `json:"allSeq,omitempty"`
 	// AllMissed are the writes of that record, by setting, whose value this release couldn't read
 	// (#1348), and AllOver the record seen unusable while AllSeq was allUnknown (#1349). allMark
-	// says what each is for.
+	// says what each is for. A release from before them (v0.5.7 and earlier) drops both when it
+	// saves, so a write missed before going back to one by hand stays missed after.
 	AllMissed map[string]int64 `json:"allMissed,omitempty"`
 	AllOver   string           `json:"allOver,omitempty"`
 }

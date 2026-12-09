@@ -145,7 +145,10 @@ func (r AllReposRecord) SinceMissed(s *Settings, id string, seq int64, missed ma
 }
 
 // ReadAllRepos reads the record at path; one that isn't there is empty, and one that isn't a record
-// this release can use has only Unusable. A setting in it that this release can't read counts as
+// this release can use has only Unusable. A release from before Replaced and Unusable (v0.5.7 and
+// earlier) reads an unusable file as no record, and drops Replaced when it saves: a daemon that saw
+// the unusable file then notes the record saved over it instead of taking it, and that write waits
+// until it is picked again (Sol's review). A setting in it that this release can't read counts as
 // having no value (readable), and the rest are read.
 func ReadAllRepos(path string) (AllReposRecord, error) {
 	var b []byte
@@ -170,8 +173,8 @@ func ReadAllRepos(path string) (AllReposRecord, error) {
 	}
 	r := file.AllReposRecord
 	r.Settings = readable(file.Settings)
-	if !r.whole() {
-		return unusable, nil
+	if !r.whole() || r.ID == "" {
+		return unusable, nil // a record that is there was saved with an ID: null or {} isn't one
 	}
 	return r, nil
 }

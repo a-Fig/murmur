@@ -60,6 +60,13 @@ func (d *Daemon) takeAllRepos() error {
 	if err != nil {
 		return err
 	}
+	return d.takeAllReposRecord(rec)
+}
+
+// takeAllReposRecord is takeAllRepos, given what reading the record gave. The loop and the page's
+// callback each read it before taking setMu, so the one that read it first can come here second,
+// with an older write than the clone has taken: that read is dropped.
+func (d *Daemon) takeAllReposRecord(rec web.AllReposRecord) error {
 	d.setMu.Lock()
 	defer d.setMu.Unlock()
 	cur := d.settings
@@ -80,7 +87,7 @@ func (d *Daemon) takeAllRepos() error {
 		}
 		mark = allMark{} // saved over the record this clone couldn't use: every write is since
 	}
-	if rec.ID == "" || rec.ID == mark.ID && rec.Seq <= mark.Seq && len(mark.Missed) == 0 {
+	if rec.ID == "" || rec.ID == mark.ID && (rec.Seq < mark.Seq || rec.Seq == mark.Seq && len(mark.Missed) == 0) {
 		return nil
 	}
 	set := cur.view()
@@ -91,6 +98,6 @@ func (d *Daemon) takeAllRepos() error {
 		}
 		set.FilesSet = nil // nothing new: only the write is noted
 	}
-	_, err = d.setSettingsLocked(set, allMark{ID: rec.ID, Seq: rec.Seq, Missed: missed})
+	_, err := d.setSettingsLocked(set, allMark{ID: rec.ID, Seq: rec.Seq, Missed: missed})
 	return err
 }

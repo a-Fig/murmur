@@ -270,6 +270,7 @@ func TestAllReposUnusableRecordWhileTheWriteTakenIsUnknown(t *testing.T) {
 	for _, unusable := range []string{
 		allReposRecord[:len(allReposRecord)-1], // cut off
 		`{"id":"x","seq":"3","settings":{"sendFiles":true},"set":{"sendFiles":2}}`,
+		`null`,
 	} {
 		for _, saved := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%.20s, saved over %v", unusable, saved), func(t *testing.T) {
@@ -356,5 +357,44 @@ func TestAllReposWriteThatCouldNotBeReadIsTakenLater(t *testing.T) {
 				t.Errorf("after the update: %+v, want the missed wake taken and nothing else", s)
 			}
 		})
+	}
+}
+
+// A read of the record that comes to take it after a later one did, as the loop's can after the
+// page's callback, is dropped, even while a write is missed: it would note the older write, and the
+// later one, taken again, would undo what the repo's page chose since (Sol's review).
+func TestAllReposOlderReadAfterALaterOneIsDropped(t *testing.T) {
+	t.Parallel()
+	d := tagsDaemon(t)
+	d.opt.Clones = t.TempDir()
+	if err := os.WriteFile(d.settingsPath(), []byte(`{"wake":{"when":"within"},"busy":"subject","allID":"x","allSeq":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.allReposPath(), []byte(`{"id":"x","seq":3,"settings":{"newer":"on"},"set":{"newer":3}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.loadSettings()
+	older, err := web.ReadAllRepos(d.allReposPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.allReposPath(), []byte(`{"id":"x","seq":4,"settings":{"newer":"on","sendFiles":true},"set":{"newer":3,"sendFiles":4}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.takeAllRepos(); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.settings; !s.SendFiles || s.AllSeq != 4 || !maps.Equal(s.AllMissed, map[string]int64{"newer": 3}) {
+		t.Fatalf("after the later write: %+v", s)
+	}
+	saveFiles(t, d, false, "sendFiles", false)
+	if err := d.takeAllReposRecord(older); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.takeAllRepos(); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.settings; s.SendFiles || s.AllSeq != 4 {
+		t.Errorf("after an older read and the next look: %+v, want sending off as the page left it", s)
 	}
 }

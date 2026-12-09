@@ -79,6 +79,7 @@ func TestAllReposRecord(t *testing.T) {
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":0}}`,
 		`{"id":"x","seq":1,"settings":{"receiveFiles":true}}`,
 		`{"seq":1,"settings":{"receiveFiles":true},"set":{"receiveFiles":1}}`,
+		`null`, `{}`, ``, // there, but never saved as a record (Sol's review)
 	} {
 		if err := os.WriteFile(path, []byte(rec), 0o600); err != nil {
 			t.Fatal(err)
