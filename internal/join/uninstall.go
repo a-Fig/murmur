@@ -795,7 +795,7 @@ func removeUserFolder(r *Report, rec recordRemoval, see string) (left []string) 
 // readConfig is a user config file's text for an edit, "" for one that isn't there: a regular file
 // or a link to one, read where writeAtomic writes, up to jsonedit's cap.
 func readConfig(path string) (string, error) {
-	b, err := jsonedit.ReadText(resolveLinks(path))
+	b, err := readForEdit(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

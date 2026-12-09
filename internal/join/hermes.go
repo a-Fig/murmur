@@ -160,7 +160,7 @@ func writeHermesPlugin(dir, exe string) (bool, error) {
 	names := []string{"plugin.yaml", "__init__.py"}
 	for _, n := range names {
 		path := filepath.Join(dir, n)
-		b, err := os.ReadFile(path)
+		b, err := readForEdit(path)
 		switch {
 		case err == nil && !bytes.HasPrefix(b, []byte(hermesMarker)):
 			return false, fmt.Errorf("%s is there and isn't the one join writes, so the plugin was left alone", path)
@@ -171,7 +171,7 @@ func writeHermesPlugin(dir, exe string) (bool, error) {
 	changed := false
 	for _, n := range names {
 		path := filepath.Join(dir, n)
-		if b, err := os.ReadFile(path); err == nil && strings.ReplaceAll(string(b), "\r\n", "\n") == files[n] {
+		if b, err := readForEdit(path); err == nil && strings.ReplaceAll(string(b), "\r\n", "\n") == files[n] {
 			continue
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
