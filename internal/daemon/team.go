@@ -306,6 +306,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 				if checkOwner {
 					d.repoModeStamp.Add(1)
 					d.st.TeamOwner = nil
+					clear(d.keyWaits)
 					d.autoRotateChangedLocked()
 				}
 			}

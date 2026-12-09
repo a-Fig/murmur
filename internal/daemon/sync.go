@@ -982,8 +982,8 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 // keyWait is where a log stopped for want of a team key: the cursor it stopped at, from, and the tip
 // it read up to. Until a key is added (addTeamKeysLocked) or the log moves, a read would decode the
 // same record and stop again, at the cost of three gits each poll, for as long as the grant takes
-// (#1367). It is read again after keyWaitRecheck all the same, in case what it waits for came
-// another way.
+// (#1367). Anything else that changes how a log is judged clears them too: a pin, and an owner's
+// record. A log is read again after keyWaitRecheck all the same, in case its wait ended another way.
 type keyWait struct {
 	from, tip string
 	at        time.Time

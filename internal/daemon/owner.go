@@ -117,6 +117,9 @@ func (d *Daemon) teamContinues(ctx context.Context, from, to string) (bool, erro
 // acceptTeamAdminLocked orders owner actions independently of grants written by teammates.
 // A replayed epoch or policy carries its original sequence inside its seal.
 func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Seal, root bool) bool {
+	if r.Type != bus.TeamGrant {
+		clear(d.keyWaits) // the owner or its policy may change how a log is judged (keyWait)
+	}
 	o := d.st.TeamOwner
 	if root && o == nil && r.Type == bus.TeamEpoch && r.AdminSeq == 1 && r.Policy != nil {
 		d.st.TeamOwner = &meshOwner{Device: seal.By, Key: seal.Key, Seq: 1, Tip: sha, Policy: *r.Policy}
@@ -193,6 +196,7 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 func (d *Daemon) pinOwnerLocked(device, key string) {
 	if pin := d.st.Pins[device]; pin == nil || pin.Sign != key {
 		d.st.Pins[device] = &keyPin{Sign: key}
+		clear(d.keyWaits) // a pin changes how a log is judged (keyWait)
 		delete(d.peers, device)
 		delete(d.refusedSHA, device)
 	}
