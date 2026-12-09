@@ -3,6 +3,7 @@ package daemon
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-Fig/murmur/internal/bus"
 )
@@ -21,5 +22,19 @@ func TestFilesTooLargeTogetherAreRefusedBeforeTheyAreChecked(t *testing.T) {
 	// Within the limits, the key is still found.
 	if err := checkSendFiles([]sendFile{{"key.txt", key}}); err == nil || !strings.Contains(err.Error(), "key.txt") {
 		t.Errorf("a file with a key, within the limits: %v, want it refused, naming the file", err)
+	}
+}
+
+// An upload saved while the clock was ahead counts as made now once the clock is put right, so it
+// leaves the day's count a day from now, not a day from the date it was saved with (#1382).
+func TestAnUploadFromAClockAheadAgesFromNow(t *testing.T) {
+	t.Parallel()
+	d := &Daemon{opt: Options{FilesPerDay: 10}}
+	d.st.Uploads = []fileUpload{{At: time.Now().Add(7 * 24 * time.Hour), Bytes: 10}}
+	if err := d.uploadRoomLocked(1, "r"); err == nil || !strings.Contains(err.Error(), "tomorrow") {
+		t.Errorf("a full day's count, one upload saved a week ahead: %v, want it refused until tomorrow", err)
+	}
+	if at := d.st.Uploads[0].At; at.After(time.Now()) {
+		t.Errorf("the upload is still dated %v, in the future", at)
 	}
 }

@@ -822,6 +822,16 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 	if s.git == nil {
 		return nil, errNoGit
 	}
+	// Every file is opened and its size looked at before any is read, so a send over the total
+	// limit reads nothing (#1382): eight files of 10 MB were read whole, 80 MB held at once,
+	// before checkSendFiles refused them.
+	opened := make([]*os.File, 0, len(paths))
+	defer func() {
+		for _, f := range opened {
+			f.Close()
+		}
+	}()
+	var total int64
 	for _, path := range paths {
 		f, err := s.openSend(path)
 		switch {
@@ -832,21 +842,24 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 		case err != nil:
 			return nil, fmt.Errorf("can't read %s: %v", path, err)
 		}
+		opened = append(opened, f)
 		info, err := f.Stat()
 		switch {
 		case err != nil:
-			f.Close()
 			return nil, fmt.Errorf("can't read %s: %v", path, err)
 		case info.Size() > bus.MaxFile:
-			f.Close()
 			return nil, fmt.Errorf("%s is %s, and a file can be at most %d MB", path, proto.Size(info.Size()), bus.MaxFile>>20)
 		}
-		b, err := io.ReadAll(io.LimitReader(f, bus.MaxFile+1)) // it may have grown since the look
-		f.Close()
-		if err != nil {
-			return nil, fmt.Errorf("can't read %s: %v", path, err)
+		if total += info.Size(); total > bus.MaxFilesTotal {
+			return nil, fmt.Errorf("a message's files can come to at most %d MB together", bus.MaxFilesTotal>>20)
 		}
-		files = append(files, sendFile{path, b})
+	}
+	for i, f := range opened {
+		b, err := io.ReadAll(io.LimitReader(f, bus.MaxFile+1)) // it may have grown since the look
+		if err != nil {
+			return nil, fmt.Errorf("can't read %s: %v", paths[i], err)
+		}
+		files = append(files, sendFile{paths[i], b})
 	}
 	return files, nil
 }
@@ -955,12 +968,24 @@ func (d *Daemon) filesUnsent(at string) {
 	d.dropFileRef(at, true)
 }
 
+// clampUploads takes each upload dated later than now as made now: one recorded while the clock was
+// a week ahead would otherwise stay in the day's count for eight days after it was put right, and
+// the device could send no files until then (#1382).
+func clampUploads(ups []fileUpload, now time.Time) {
+	for i := range ups {
+		if ups[i].At.After(now) {
+			ups[i].At = now.Round(0)
+		}
+	}
+}
+
 // uploadRoomLocked says whether this device may push size more bytes of files, by FilesPerDay over
 // the last 24 hours, and if it may, counts them as pushed; if not, it says why, with when it may.
 // The look and the count are one step, so two sends at once can't both take the last of the room.
 // ref is the files ref they go to. Caller holds mu.
 func (d *Daemon) uploadRoomLocked(size int64, ref string) error {
 	now := time.Now()
+	clampUploads(d.st.Uploads, now)
 	d.st.Uploads = slices.DeleteFunc(d.st.Uploads, func(u fileUpload) bool { return now.Sub(u.At) >= 24*time.Hour })
 	var used int64
 	for _, u := range d.st.Uploads {
@@ -1677,8 +1702,12 @@ func (d *Daemon) pruneFiles(ctx context.Context) {
 	}
 	d.mu.Lock()
 	var due []string
+	now := time.Now()
 	for at, sent := range d.st.FileRefs {
-		if time.Since(sent) > d.opt.FileKeep {
+		if sent.After(now) { // saved while the clock was ahead (#1382): it ages from now
+			d.st.FileRefs[at], sent = now.Round(0), now
+		}
+		if now.Sub(sent) > d.opt.FileKeep {
 			due = append(due, at)
 		}
 	}
