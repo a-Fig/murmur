@@ -217,7 +217,7 @@ func main() {
 	case "docs":
 		err = runDocs(args, os.Stdout)
 	case "version", "--version":
-		fmt.Println(brand.Command, version)
+		fmt.Println(versionLine(version))
 		noteNewer(ctx, os.Stderr)
 	case "help", "-h", "--help":
 		err = runHelp(args, os.Stdout)
@@ -466,6 +466,11 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 	}
 	return err
 }
+
+// versionLine is the first line `mur version` prints, "mur 0.9.1". Running daemons read it from a
+// new binary in place before they restart onto it (update.binaryVersion), older releases'
+// included, so its form stays: the command, one space, the version, nothing after.
+func versionLine(v string) string { return brand.Command + " " + v }
 
 // noteNewer says so when the clone in the current directory last heard of a newer release, from its
 // daemon's update check. It writes to stderr, so stdout stays the one line scripts read.
