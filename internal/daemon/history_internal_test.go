@@ -595,3 +595,32 @@ func TestAReusedMessageIDHidesNothing(t *testing.T) {
 		t.Errorf("unread, with two messages of one ID: %v", got)
 	}
 }
+
+// Replies kept from a group that has aged out of the person's groups don't use up the window a
+// restart reads: a tracked group's older replies are still taken, behind them in the log (#1458).
+func TestGroupLogWindowSkipsAgedOutGroups(t *testing.T) {
+	d := historyDaemon(t, 2)
+	d.st.Groups = []string{"group:tracked"}
+	tracked := sentAt("0000000000000001", 1)
+	tracked.To = "group:tracked"
+	// The same reply twice is one reply.
+	for range 2 {
+		if !d.appendMsgLog(d.groupLogPath(), tracked, "test") {
+			t.Fatal("failed writing the tracked reply")
+		}
+	}
+	for i := range maxGroupLog {
+		old := sentAt(fmt.Sprintf("%016x", 2+i), 2)
+		old.To = "group:aged-out"
+		if !d.appendMsgLog(d.groupLogPath(), old, "test") {
+			t.Fatal("failed writing an aged-out reply")
+		}
+	}
+	d.loadGroupLog()
+	if !d.msgKeys[msgKey(tracked)] || d.groupMsgs != 1 {
+		t.Errorf("after a restart the tracked group's reply is kept %v, %d group replies, want true and 1", d.msgKeys[msgKey(tracked)], d.groupMsgs)
+	}
+	if d.groupLogLines != maxGroupLog+2 {
+		t.Errorf("groupLogLines = %d, want every line, %d", d.groupLogLines, maxGroupLog+2)
+	}
+}
