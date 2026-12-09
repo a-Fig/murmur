@@ -84,6 +84,10 @@ func TestATurnThatEndsDuringReconnectGraceEndsForTheSession(t *testing.T) {
 				req.Op = op
 				return d.do(req)
 			}
+			// A first turn, whole: before its first Stop a session isn't held at work by its hook
+			// (hookBusyLocked), so a message would go in at once.
+			hook(proto.OpTurnStart)
+			hook(proto.OpTurnEnd)
 			hook(proto.OpTurnStart)
 			d.send("aaaaaa", bob, "while busy", "the message body")
 			holds(t, "nothing handed over while bob is at work", time.Second, func() bool { return len(calls()) == 0 })
@@ -131,7 +135,9 @@ func TestATurnEndDuringGraceMatchesOnlyItsOwnConversation(t *testing.T) {
 	for _, s := range []*agentSession{bob, carol} {
 		s.route = proto.Route{CodexCLI: exe, Native: s.thread, CodexHome: t.TempDir()}
 		drops = append(drops, hello(s))
-		d.do(proto.Request{Op: proto.OpTurnStart, Agent: "codex", ClaudeSession: s.thread})
+		for _, op := range []string{proto.OpTurnStart, proto.OpTurnEnd, proto.OpTurnStart} { // see above
+			d.do(proto.Request{Op: op, Agent: "codex", ClaudeSession: s.thread})
+		}
 		d.send("aaaaaa", s.addr, "for "+s.id, "the body")
 	}
 	for i, s := range []*agentSession{bob, carol} {
