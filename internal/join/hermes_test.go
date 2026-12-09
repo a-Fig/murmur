@@ -338,6 +338,38 @@ func TestRefreshHermes(t *testing.T) {
 	}
 }
 
+// The guard in mur tool goes by the calling profile's plugin: with its own the user's, a sibling
+// profile's plugin made current doesn't make it ready, though the sibling's is still refreshed
+// (#1518).
+func TestRefreshHermesStatusGoesByTheCallersProfile(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write(t, filepath.Join(root, "config.yaml"), "")
+	own, sibling := filepath.Join(root, "profiles", "work"), filepath.Join(root, "profiles", "play")
+	for _, p := range []string{own, sibling} {
+		write(t, filepath.Join(p, "config.yaml"), "")
+		if _, err := writeHermesPlugin(hermesPluginDir(p), exe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownInit, siblingInit := filepath.Join(hermesPluginDir(own), "__init__.py"), filepath.Join(hermesPluginDir(sibling), "__init__.py")
+	current := read(t, siblingInit)
+	write(t, siblingInit, strings.Replace(current, "def register(ctx):", "def register(ctx):  # older", 1))
+	write(t, ownInit, "# mine\n")
+	t.Setenv("HERMES_HOME", own)
+	ready, updated, err := RefreshHermesStatus()
+	if err != nil || ready || !updated || read(t, siblingInit) != current || read(t, ownInit) != "# mine\n" {
+		t.Errorf("own plugin the user's: ready=%v updated=%v err=%v", ready, updated, err)
+	}
+	t.Setenv("HERMES_HOME", sibling)
+	if ready, _, err := RefreshHermesStatus(); err != nil || !ready {
+		t.Errorf("own plugin current: ready=%v err=%v", ready, err)
+	}
+}
+
 // Run from a Hermes session, join says to restart the gateway and resume this session where it just
 // added the plugin, and names the tools where it was there already; another agent's join says the
 // restart for Hermes too.
