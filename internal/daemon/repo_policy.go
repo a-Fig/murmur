@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/a-Fig/murmur/internal/bus"
 )
@@ -23,9 +24,10 @@ func teamAdminKnown(p *peer) bool {
 	return p.pres.TeamAdmin >= teamAdminLevel
 }
 
-// teamPolicyVersion is the RepoPolicy fields this daemon caches (state.TeamPolicyV): 1 is AutoRotate,
-// 2 RequireSigned and SignedTips, 3 SubagentsOff.
-const teamPolicyVersion = 3
+// teamPolicyVersion is the cached policy format (state.TeamPolicyV): 1 added AutoRotate,
+// 2 RequireSigned and SignedTips, 3 SubagentsOff, and 4 preserves the last explicit signing policy
+// when a later record omits it.
+const teamPolicyVersion = 4
 
 var errRepoModeChanged = errors.New("the repo's encryption mode changed. Send the message again.")
 
@@ -58,35 +60,21 @@ func (d *Daemon) setRepoSubagentsAllowed(ctx context.Context, allow bool) error 
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{allowSubagents: &allow}})
 }
 
-// errSignedLater is what turning "require signed messages" on gets in a release (#1471).
-var errSignedLater = errors.New("Require signed messages can't be turned on in this version of Murmur. A later release brings it, once every device signs what it sends.")
-
-// setRepoSigned turns "require signed messages" on or off, from mur owner or the page. No release
-// turns it on (#1471): a device on v0.5.6 or older can't sign, so its messages would stop arriving
-// the moment the owner did. v0.5.7 only signs, and a later release brings the switch back, when
-// every updated device already signs (#1473). Off is always taken, for a mesh that a nightly or a
-// release candidate turned on, and changes nothing where the policy has no setting
-// (nextRepoPolicyLocked). Tests turn it on, with MeshSigning set.
+// setRepoSigned turns "require signed messages" on or off, from mur owner or the page.
 func (d *Daemon) setRepoSigned(ctx context.Context, on bool) error {
-	if on && d.opt.MeshSigning == "" {
-		return errSignedLater
-	}
 	return d.writeTeamAdmin(ctx, &teamAsk{policy: &repoPolicyChange{signed: &on}})
 }
 
 // modesLevel is the TeamAdmin of the first release that switches encryption modes (v0.5.6).
 const modesLevel = 4
 
-// defaultSigning says this daemon turns "require signed messages" on by itself, in a mesh it makes
-// and for a policy that has no setting. No release does (#1471): until rc.1 a stable one did, which
-// would have cut off every teammate who updated after the owner. Only a test's MeshSigning says so
-// now, and #1473 is where a release does again.
-func (d *Daemon) defaultSigning() bool {
-	return d.opt.MeshSigning == "on"
+// requireSigningLocked records the logs' tips as this device last listed them.
+func (d *Daemon) requireSigningLocked(policy *bus.RepoPolicy) {
+	on := true
+	policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
 }
 
-// nextRepoPolicyLocked applies the change. A policy with no signing setting keeps none, unless
-// defaultSigning. Turning it on records the logs' tips as this device last listed them.
+// nextRepoPolicyLocked applies a change requested by the owner.
 func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, error) {
 	if err := d.checkOwnerHistoryLocked(); err != nil {
 		return bus.RepoPolicy{}, err
@@ -114,11 +102,19 @@ func (d *Daemon) nextRepoPolicyLocked(change repoPolicyChange) (bus.RepoPolicy, 
 		off := !*change.allowSubagents
 		policy.SubagentsOff = &off
 	}
-	if on := change.signed == nil && policy.RequireSigned == nil && d.defaultSigning() || change.signed != nil && *change.signed; on && !policy.Signed() {
-		policy.RequireSigned, policy.SignedTips = &on, d.signedTipsLocked()
-	} else if change.signed != nil && !*change.signed && (policy.RequireSigned != nil || d.opt.MeshSigning != "") {
-		// In a release, Off is written only over a setting: a policy that has none keeps none, as an
-		// explicit Off there would keep a later release from turning it on (#1471, #1473).
+	if change.signed != nil && *change.signed && !policy.Signed() {
+		var older []string
+		for _, dev := range sortedKeys(d.peers) {
+			p := d.peers[dev]
+			if !d.staleLocked(p) && p.pres.TeamAdmin < signedLevel {
+				older = append(older, d.deviceCalledLocked(dev))
+			}
+		}
+		if len(older) != 0 {
+			return bus.RepoPolicy{}, fmt.Errorf("update Murmur on %s before requiring signed messages", strings.Join(older, ", "))
+		}
+		d.requireSigningLocked(&policy)
+	} else if change.signed != nil && !*change.signed {
 		policy.RequireSigned, policy.SignedTips = change.signed, nil
 	}
 	return policy, nil

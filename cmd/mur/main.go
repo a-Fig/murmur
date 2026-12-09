@@ -95,8 +95,8 @@ For humans:
                                 show or change repo encryption. To turn it off, put --allow-plaintext
                                 before mode.
   mur owner subagents [on|off]  show or change whether subagents can use Murmur in this repo (on by default)
-  mur owner signed off          stop requiring signed messages, in a repo that requires them. Turning it
-                                on comes in a later release
+  mur owner signed on|off       require signed messages. While on, devices older than v0.5.7
+                                need to update for their messages to be delivered
   mur rotate [--force]          make a new team key if a collaborator has left the repo (listed with gh),
                                 so what is written from now on can't be read by them; --force always does.
                                 First remove every other way they can push (deploy keys they added, team
@@ -444,9 +444,8 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 			update.Run(ctx, update.Options{Version: version, GitDir: *gitDir, Log: logger, Running: running, Shared: record, Report: releases.report, Check: updates.check, Install: updates.install}, restart)
 			releases.stop()
 		},
-		BinaryVersion: version,
-		Version:       releases.page,
-		Updates:       updates,
+		Version: releases.page,
+		Updates: updates,
 		Report: func(ctx context.Context) {
 			publicrepo.Run(ctx, publicrepo.Options{Version: version, GitDir: *gitDir, Log: logger})
 		}})
@@ -537,7 +536,7 @@ func runInit(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// Set up the bus before pushing the invitation, so join works even if the invitation goes to
 	// a branch for a pull request or the repo has no branches yet.
-	refs, err := setup.RefsOnly(ctx, *dir, version)
+	refs, err := setup.RefsOnly(ctx, *dir)
 	if err != nil {
 		return err
 	}
@@ -633,7 +632,7 @@ func reportPublic(ctx context.Context, dir string, out io.Writer) {
 // initRefsOnly is `init --refs-only` (#830): the repo is set up by the shared bus refs, made in their
 // own commits, and nothing on any branch mentions Murmur.
 func initRefsOnly(ctx context.Context, dir string, out io.Writer) error {
-	s, err := setup.RefsOnly(ctx, dir, version)
+	s, err := setup.RefsOnly(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -735,7 +734,7 @@ func runOwner(ctx context.Context, args []string, out io.Writer) error {
 			}
 		}
 	default:
-		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], mur owner subagents [on|off], or mur owner signed off")
+		return errors.New("use mur owner, mur owner transfer DEVICE, mur owner mode [team|private|off], mur owner subagents [on|off], or mur owner signed on|off")
 	}
 	gitDir, err := client.FindGitDir(ctx, *dir)
 	if err != nil {

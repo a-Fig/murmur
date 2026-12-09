@@ -16,72 +16,43 @@ import (
 
 const recordedSigningTip = "0123456789abcdef0123456789abcdef01234567"
 
-// No release turns "require signed messages" on, stable or not (#1471): not init, not a daemon that
-// makes a mesh, and not an owner that updates in a mesh from before the setting, which leaves the
-// policy with no setting, never an explicit Off, so that a later release can turn it on (#1473).
-// Until v0.5.7-rc.1 the stable versions here did all three.
-func TestNoVersionTurnsSigningOn(t *testing.T) {
-	for _, version := range []string{
-		"0.5.7", // the release build strips the tag's v
-		"v0.5.7",
-		"0.5.7-nightly.20261204",
-		"v0.5.7-rc.1",
-		"0.1.0-dev",
-		"",
-		"0.5.7+local",
-	} {
-		t.Run(version, func(t *testing.T) {
-			policyMatches := func(policy bus.RepoPolicy) bool {
-				return !policy.Signed() && policy.RequireSigned == nil && policy.SignedTips == nil
-			}
+func TestSigningDefaultsOnAndUpgradesAnUnsetPolicyOnce(t *testing.T) {
+	t.Parallel()
+	newMesh := newGiveUpRig(t)
+	msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initial bus.TeamRecord
+	if err := bus.Decode(msg, &initial); err != nil || initial.Policy == nil || !initial.Policy.Signed() {
+		t.Fatalf("init policy = %+v, decode error %v; want signing required", initial.Policy, err)
+	}
+	newMesh.sync()
+	if _, pushed, err := newMesh.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("seeding a new mesh: pushed = %v, error = %v", pushed, err)
+	}
+	if !newMesh.d.st.TeamOwner.Policy.Signed() {
+		t.Fatal("the daemon made a new mesh without requiring signed messages")
+	}
 
-			newMesh := newGiveUpRig(t)
-			msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir, version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var initial bus.TeamRecord
-			if err := bus.Decode(msg, &initial); err != nil || initial.Policy == nil || !policyMatches(*initial.Policy) {
-				t.Fatalf("init policy = %+v, decode error %v", initial.Policy, err)
-			}
-			newMesh.d.opt.BinaryVersion = version
-			newMesh.sync()
-			if _, pushed, err := newMesh.d.teamWork(t.Context(), nil); err != nil || !pushed {
-				t.Fatalf("seeding a new mesh: pushed = %v, error = %v", pushed, err)
-			}
-			if owner := newMesh.d.st.TeamOwner; owner == nil || !policyMatches(owner.Policy) {
-				t.Fatalf("daemon's new mesh owner = %+v", owner)
-			}
-			if err := newMesh.d.setRepoSigned(t.Context(), true); err != errSignedLater {
-				t.Fatalf("turning it on by hand: %v, want errSignedLater", err)
-			}
-
-			upgrade := newGiveUpRig(t)
-			upgrade.d.opt.MeshSigning = "older"
-			upgrade.sync()
-			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
-				t.Fatalf("seeding the older mesh: pushed = %v, error = %v", pushed, err)
-			}
-			if owner := upgrade.d.st.TeamOwner; owner == nil || owner.Policy.RequireSigned != nil {
-				t.Fatalf("older owner should leave the setting absent, got %+v", owner)
-			}
-			upgrade.d.opt.MeshSigning = ""
-			upgrade.d.opt.BinaryVersion = version
-			files := false
-			policy, err := upgrade.d.nextRepoPolicyLocked(repoPolicyChange{allowFiles: &files})
-			if err != nil || !policyMatches(policy) {
-				t.Fatalf("owner changing an unrelated setting: policy = %+v, error = %v", policy, err)
-			}
-			if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
-				t.Fatalf("an updated owner's next team work: pushed = %v, error = %v; want nothing written", pushed, err)
-			}
-			if !policyMatches(upgrade.d.st.TeamOwner.Policy) {
-				t.Fatalf("owner's policy after upgrade = %+v", upgrade.d.st.TeamOwner.Policy)
-			}
-			if err := upgrade.d.setRepoSigned(t.Context(), true); err != errSignedLater {
-				t.Fatalf("turning it on by hand: %v, want errSignedLater", err)
-			}
-		})
+	upgrade := newGiveUpRig(t)
+	upgrade.d.opt.MeshSigning = "older"
+	upgrade.sync()
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("seeding an older mesh: pushed = %v, error = %v", pushed, err)
+	}
+	if upgrade.d.st.TeamOwner.Policy.RequireSigned != nil {
+		t.Fatal("the older mesh should have no signing setting")
+	}
+	upgrade.d.opt.MeshSigning = ""
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("an updated owner's first team work: pushed = %v, error = %v; want it to turn signing on", pushed, err)
+	}
+	if !upgrade.d.st.TeamOwner.Policy.Signed() {
+		t.Fatal("the updated owner did not require signed messages")
+	}
+	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
+		t.Fatalf("an updated owner's next team work: pushed = %v, error = %v; want nothing written", pushed, err)
 	}
 }
 
@@ -174,6 +145,68 @@ func TestSigningPolicyReplaysAfterOlderStateSave(t *testing.T) {
 				t.Fatal("replay did not restore the recorded signing tip")
 			}
 		})
+	}
+}
+
+func TestSigningPolicySurvivesAnOwnerOmittingIt(t *testing.T) {
+	t.Parallel()
+	for _, on := range []bool{true, false} {
+		r := newGiveUpRig(t)
+		signingTip := ""
+		if on {
+			signingTip = recordedSigningTip
+		}
+		root, owner := r.signingPolicy(on, signingTip)
+		// A v0.5.7 owner that omits RequireSigned also omits SubagentsOff when changing files.
+		tip := r.pushPolicy(root, owner, bus.RepoPolicy{EncryptionMode: bus.EncryptionOff, AllowFiles: true})
+		r.sync()
+		check := func() {
+			t.Helper()
+			p := r.d.st.TeamOwner.Policy
+			if p.RequireSigned == nil || p.Signed() != on || p.SignedTips[giveUpPeer] != signingTip || !p.AllowFiles {
+				t.Fatalf("setting on=%v and cutoff %q were lost after the files change: %+v", on, signingTip, p)
+			}
+		}
+		check()
+
+		// The old daemon can keep the cache version while replacing the cached policy with the
+		// record that had no setting. The re-upgrade must replay before acting on the unset field.
+		r.d.st.SigningPolicyCached = false
+		r.d.st.TeamOwner.Policy.RequireSigned = nil
+		r.d.st.TeamOwner.Policy.SignedTips = nil
+		r.d.saveLocked()
+		r.open()
+		if r.d.st.TeamReplayThrough != tip {
+			t.Fatalf("cached policy should be replayed through %s", tip)
+		}
+		r.sync()
+		check()
+	}
+}
+
+func TestManualSigningRequiresOnlineDevicesToSupportSigning(t *testing.T) {
+	t.Parallel()
+	r := newGiveUpRig(t)
+	r.d.opt.MeshSigning = "older"
+	r.sync()
+	if _, pushed, err := r.d.teamWork(t.Context(), nil); err != nil || !pushed {
+		t.Fatalf("seeding an unset policy: pushed = %v, error = %v", pushed, err)
+	}
+	now := r.d.lastPollOK
+	r.d.peers["old-a"] = &peer{pres: bus.Presence{Owner: "Ada", TeamAdmin: 4}, lastChange: now}
+	r.d.peers["old-b"] = &peer{pres: bus.Presence{Owner: "Bo"}, lastChange: now}
+	r.d.peers["old-c"] = &peer{pres: bus.Presence{Owner: "Cy", TeamAdmin: 4}, lastChange: now.Add(-2 * r.d.opt.StaleAfter)}
+	r.d.peers["v057"] = &peer{pres: bus.Presence{Owner: "Dee", TeamAdmin: 5}, lastChange: now}
+	on := true
+	change := repoPolicyChange{signed: &on}
+	if _, err := r.d.nextRepoPolicyLocked(change); err == nil || err.Error() != "update Murmur on Ada, Bo before requiring signed messages" {
+		t.Fatalf("manual On should name both online older devices, got %v", err)
+	}
+	delete(r.d.peers, "old-a")
+	delete(r.d.peers, "old-b")
+	policy, err := r.d.nextRepoPolicyLocked(change)
+	if err != nil || !policy.Signed() {
+		t.Fatalf("manual On with v0.5.7 online: policy %+v, error %v", policy, err)
 	}
 }
 

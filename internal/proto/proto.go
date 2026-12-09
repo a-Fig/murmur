@@ -123,13 +123,12 @@ const (
 //	    or write an Off that outlasts the release.
 //	33: OpSubagents and OpRepoMode's AllowSubagents (#1499): per-device and per-repo switches for
 //	    letting subagents use Murmur, and automatic subagent tagging.
-const Protocol = 33
+//	34: OpRepoMode can turn RequireSigned on and writes an explicit Off over an unset policy (#1473).
+const Protocol = 34
 
-// SignedPolicyProtocol is the first protocol whose daemon is asked to change RequireSigned with
-// OpRepoMode. One of 30 or less would ignore it and say the mode; one of 31, a nightly or
-// v0.5.7-rc.1 still running after its binary was replaced, would turn the setting on, or write Off
-// where there was no setting, which no release may (#1471).
-const SignedPolicyProtocol = 32
+// SignedPolicyProtocol is the first protocol that changes RequireSigned with the device check
+// for On and an explicit Off when the policy has no setting.
+const SignedPolicyProtocol = 34
 
 // SubagentPolicyProtocol is the first protocol whose daemon handles OpSubagents and
 // OpRepoMode's AllowSubagents / ShowSubagents (#1499). An older daemon would ignore those fields on

@@ -167,7 +167,13 @@ func (d *Daemon) acceptTeamAdminLocked(sha string, r bus.TeamRecord, seal bus.Se
 			d.autoRotateChangedLocked()
 		}
 		prevSubagents := o.Policy.SubagentsOff
+		prevSigned, prevTips := o.Policy.RequireSigned, o.Policy.SignedTips
 		o.Policy = *r.Policy
+		if o.Policy.RequireSigned == nil {
+			// An older owner can omit the setting when re-signing the policy. Keep the last
+			// explicit choice along with its cutoff for unsigned history.
+			o.Policy.RequireSigned, o.Policy.SignedTips = prevSigned, prevTips
+		}
 		if o.Policy.SubagentsOff == nil && prevSubagents != nil {
 			// An older owner (such as v0.5.7) does not know subagentsOff and omits it when signing
 			// another setting (like allowFiles). Preserve the last explicit subagent setting; a

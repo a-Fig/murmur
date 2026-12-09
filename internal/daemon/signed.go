@@ -25,13 +25,12 @@ import (
 // refused, as Murmur never writes one. A seal that doesn't hold, or one with another key, is refused
 // whatever the policy says.
 //
-// Nothing turns the setting on in v0.5.7 (#1471, setRepoSigned): this release has every device
-// sign, and a later one requires it (#1473). A mesh that already has it on keeps it. A refused
-// message from a device on an older version gets its sender one notice saying which version it
-// needs (signNoticeLocked).
+// v0.5.7 signs every event so it can keep sending when a later release requires signing (#1473).
+// A refused message from an older device gets its sender a notice with the minimum version
+// (signNoticeLocked).
 
-// SignedVersion is the first release with "require signed messages": what a refused sender is
-// told to update to. The release sets it.
+// SignedVersion is the first release that seals every event, and the minimum version in the
+// notice sent to an older device.
 const SignedVersion = "v0.5.7"
 
 // signNoticeFrom is the session part of a refusal notice's sender (signNoticeLocked). Versions from
@@ -283,15 +282,20 @@ func signNotice(e bus.Event) bool {
 // maxSignedTips caps the logs a policy records, so a policy stays far below the size a reader reads.
 const maxSignedTips = 1000
 
-// signedTipsLocked is the log tips the policy records when the owner turns the setting on: each
-// device's as this device last listed it, for this device and those whose keys it has pinned: if
-// there are more than maxSignedTips, those whose presence it saw change most recently. A device that
-// never published a key, as only versions from before encryption do, has no messages anyone here can
-// read. Caller holds mu.
+// signedTipsLocked records the listed log tips when signing goes on. A reader can locate an
+// unsigned commit in that history by first parents even if the owner never pinned the sender.
+// When the cap is reached, keep the owner's tip and prefer logs with recent presence or a pin.
+// Caller holds mu.
 func (d *Daemon) signedTipsLocked() map[string]string {
+	tips := map[string]string{}
+	if sha := d.known[brand.MeshPrefix+d.device]; gitx.IsObjectName(sha) {
+		tips[d.device] = sha
+	} else if gitx.IsObjectName(d.ownTip) {
+		tips[d.device] = d.ownTip
+	}
 	var devs []string
 	for ref, sha := range d.known {
-		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && d.st.Pins[dev] != nil && gitx.IsObjectName(sha) {
+		if dev, ok := strings.CutPrefix(ref, brand.MeshPrefix); ok && dev != d.device && bus.ValidDevice(dev) && gitx.IsObjectName(sha) {
 			devs = append(devs, dev)
 		}
 	}
@@ -301,13 +305,20 @@ func (d *Daemon) signedTipsLocked() map[string]string {
 		}
 		return time.Time{}
 	}
-	slices.SortFunc(devs, func(a, b string) int { return seen(b).Compare(seen(a)) })
-	tips := map[string]string{}
-	for _, dev := range devs[:min(len(devs), maxSignedTips)] {
+	slices.SortFunc(devs, func(a, b string) int {
+		if bySeen := seen(b).Compare(seen(a)); bySeen != 0 {
+			return bySeen
+		}
+		if d.st.Pins[a] != nil && d.st.Pins[b] == nil {
+			return -1
+		}
+		if d.st.Pins[a] == nil && d.st.Pins[b] != nil {
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	for _, dev := range devs[:min(len(devs), maxSignedTips-len(tips))] {
 		tips[dev] = d.known[brand.MeshPrefix+dev]
-	}
-	if _, ok := tips[d.device]; !ok && d.ownTip != "" {
-		tips[d.device] = d.ownTip
 	}
 	return tips
 }

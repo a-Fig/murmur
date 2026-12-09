@@ -62,21 +62,20 @@ key replaced it.
   its log with its signing key, bound to the log and to the commit it is written on, whatever the
   policy says. What the seal signs opens with another context than a record's, so an event's seal
   never passes for a presence's. Versions from before this write no seal and ignore one.
-  - *The setting.* "Require signed messages" is the owner's, in the signed policy. Nothing turns
-    it on in v0.5.7 (#1471, Tyler, 2026-12-08): no daemon does by itself, in a new mesh or an
-    existing one, `mur owner signed on` is refused, and the page shows no row for it. A device on
-    v0.5.6 or older can't sign, and daemons update up to an hour apart, so an owner that turned it
-    on as it updated (as v0.5.7-rc.1 did, in a stable build) would have refused each teammate's
-    messages until that teammate updated. v0.5.7 has every device sign, and the stable release
-    after it brings the switch back and turns it on (#1473), when only a device stuck below v0.5.7
-    is refused. Until then a policy is left with no setting, never an explicit Off: an explicit
-    setting survives updates, so an Off would keep a later release from turning it on. A mesh that
-    a nightly or a release candidate turned on keeps it, enforced as below; its owner turns it off
-    with `mur owner signed off` or on the page, whose row shows only while it is on. Off in a
-    mesh with no setting writes nothing. The daemon
-    still reads, keeps and enforces the setting, so a v0.5.7 owner that signs a policy again
-    doesn't drop it.
-  - *What readers take.* Turning it on records the freshest 1,000 known log tips plus the owner's tip if needed (`signedTips`).
+  - *The setting.* The mesh owner can change **Require signed messages** in Repo settings or with
+    `mur owner signed on|off`. Turning it on by hand first requires any online devices named in
+    the error to update to v0.5.7 or go offline.
+  - *The default.* v0.5.7 signs every event and leaves the setting alone (#1471). All builds with
+    protocol 34 or later start new meshes with it on, including nightlies, release candidates, and
+    dev builds (#1473, #1521). An existing mesh's owner enables it during background team work
+    after a successful sync, once the daemon has verified the team history and listed the log tips.
+    It does this only if the policy has never set it. Explicit
+    On or Off survives later policy records that omit the field. Auto-on also applies with older
+    devices online. A new unsigned message they send after the cutoff is refused, and the sender
+    gets the update notice described below.
+  - *What readers take.* Turning it on records up to 1,000 known log tips (`signedTips`), even for
+    devices whose keys the owner has never pinned. The owner keeps its own tip and prefers logs
+    with the most recent presence changes, then pinned devices.
     An event must verify against the sender's pinned signing key, or be unsealed and at or before
     its device's recorded tip on the first-parent chain. Murmur also rejects merges while signing
     is required. Delivery waits for the team history to be read. A log waiting for its sender's
@@ -98,7 +97,7 @@ key replaced it.
     installer. A v0.5.6 daemon restarts onto a binary an installer puts in place by itself
     ([updating](updating.md)), but older ones keep running the old binary, and `mur stop`, which
     every version has, lets the next send start the new one.
-    vN is `daemon.SignedVersion`, which the release sets. Only a device whose presence is sealed
+    vN is `daemon.SignedVersion` (v0.5.7). Only a device whose presence is sealed
     with its pinned key, or whose log the policy recorded, is told. The online device on this
     version with a sealed presence whose ID sorts first among those that can read the message sends
     it: every device holding the team key in Team and Off, and only the devices it is encrypted for
@@ -111,8 +110,7 @@ key replaced it.
     turn. A device on this version takes no notice. `mur who` and the page mark an older device
     while the setting is on.
   - *Limits.* With signing off, mesh events do not have sender authentication. Older readers
-    without signing support also ignore the setting. An older owner can drop the setting when
-    it writes a new policy. Stable owners enable it again if it is absent. A rolled-back sender
+    without signing support also ignore the setting. A rolled-back sender
     cannot send new unsealed events while signing is required. Earlier unsealed history remains
     readable where the recorded tips cover it. Logs without a recorded tip and rewritten
     logs whose history no longer includes a recorded tip can lose that coverage. A reader needs
@@ -310,9 +308,12 @@ Off holds only on an owner whose Murmur knows the setting. `v0.5.6-nightly.20261
 and not this setting, so it checks whenever the owner is in Team mode, and any older owner that
 signs a policy drops `autoRotate`. So ownership goes only to a device whose presence says it follows
 the setting (`teamAdmin` 4), and an owner running that nightly has to update for Off to take
-effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older) or 4 (v0.5.6); 1 to 3 were in
-nightlies only, so since #1408 a mode switch asks for 4; since #1430 a transfer asks for 5, which also says the device knows "require signed messages", and an owner on 4 drops it when it signs a policy. A daemon that saves `state.json` without knowing a field drops it from its cached policy.
-The cache records its policy schema in `teamPolicyCacheV`. If the marker is missing or older, the
+effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older), 4 (v0.5.6), or 5 (v0.5.7).
+A mode switch asks for 4, requiring signed messages by hand asks for 5, and an ownership transfer
+asks for 6, which includes support for the repo's subagent policy. Older daemons can drop fields
+or their last explicit settings when they save `state.json`.
+The cache records its schema in `teamPolicyCacheV` along with markers older daemons drop on save.
+If a marker is missing or the schema version is older, the
 daemon reads the team history again from its root, where the signed values are. The read goes at least
 to the cached tip, from the clone's own objects, so it finishes even while the remote has no team
 ref; writes, presence included, wait for it. It reads every record, grants included, and saves
