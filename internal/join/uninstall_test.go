@@ -779,3 +779,27 @@ func TestUninstallRefusesWhereACloneOwnsItsMesh(t *testing.T) {
 		t.Errorf("the leave didn't warn:\n%s", s)
 	}
 }
+
+// Left for you doesn't say nothing reads a clone's .git/murmur: a clone uninstall couldn't reach
+// may still be joined, and its folder holds its consent and keys. It says to leave such a clone
+// first, and still tells a mesh's owner to keep the folder (#1359).
+func TestUninstallSaysWhichClonesFoldersCanGo(t *testing.T) {
+	sb, record := uninstallSandbox(t)
+	away := clones.Clone{GitDir: filepath.Join(sb.root, "unmounted", ".git")}
+	if err := clones.Add(record, away); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Uninstall(context.Background(), sb.Env, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, r)
+	}
+	s := r.String()
+	for _, want := range []string{"In each clone that has left", "`" + brand.Command + " join --leave` there first", "its keys are the ownership"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no %q in:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "nothing reads any more") {
+		t.Errorf("says nothing reads the clones' folders:\n%s", s)
+	}
+}

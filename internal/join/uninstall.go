@@ -263,7 +263,10 @@ func (e Env) leftovers() []string {
 			"Its folder ("+filepath.Dir(e.Exe)+") stays on PATH, as other programs may be installed there.")
 	}
 	return append(out,
-		"In each clone that joined, the daemon's folder (.git/"+brand.StateDir+") and the bus's local refs (refs/"+brand.Name+"/), which nothing reads any more. "+
+		// Not "which nothing reads": a clone uninstall didn't find, or one that joined again while it
+		// ran, is still joined, and its folder holds its consent and keys (#1359).
+		"In each clone that has left, the daemon's folder (.git/"+brand.StateDir+") and the bus's local refs (refs/"+brand.Name+"/). "+
+			"A clone that may still be joined, such as one on a drive that isn't mounted, needs `"+brand.Command+" join --leave` there first. "+
 			"Keep the folder in a clone that owns its mesh: its keys are the ownership. "+
 			"`git for-each-ref --format='delete %(refname)' refs/"+brand.Name+"/ | git update-ref --no-deref --stdin` removes the refs.",
 		"The "+brand.Product+" section in a repo's AGENTS.md and CLAUDE.md, which is the team's: it stays, and asks an agent there whether to join again.",
