@@ -364,6 +364,13 @@ func TestPollFollowsTheConversation(t *testing.T) {
 			}
 		}
 	}()
+	// The count says something only once the daemon reads the heartbeats: on a busy machine the
+	// first can take longer than the window to be seen.
+	within(t, "the daemon to see the peer's presence", time.Minute, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.peers["peer-0001"] != nil
+	})
 	before := d.polls.Load()
 	window := 2400 * time.Millisecond
 	for end := time.Now().Add(window); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
@@ -374,12 +381,6 @@ func TestPollFollowsTheConversation(t *testing.T) {
 	slow := float64(d.polls.Load()-before) / window.Seconds()
 	close(stop)
 	<-done
-	d.mu.Lock()
-	seen := d.peers["peer-0001"] != nil
-	d.mu.Unlock()
-	if !seen {
-		t.Fatalf("the daemon never saw the peer's presence, so the test says nothing about it")
-	}
 	if slow > 2.5 {
 		t.Errorf("polled %.1f times a second with nothing said, want about 1 (a wait of up to %v)", slow, testCap)
 	}
