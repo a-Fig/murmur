@@ -185,7 +185,7 @@ from it is in [a person on the page](people.md).
   beside This device. It holds the wake and busy defaults, the subagent switch and the file switches. Appearance and
   About, machine-wide too, end both tabs below a divider, with no label (Tyler, 2026-12-02, #1453:
   "The divider is enough"): the same settings in both places, and on This device whichever tabs
-  show. A change to the wake, busy or file choices on the tab is written to `all-repos.json` in the
+  show. A change to the wake, busy, subagent or file choices on the tab is written to `all-repos.json` in the
   clones directory (`internal/clones`), with a write count; every daemon looks every 5 s and copies what
   was set since the last write it took into its own `settings.json`, as its page would. A clone
   joined later takes everything there, the file switches included (Tyler, 2026-11-28), so files can

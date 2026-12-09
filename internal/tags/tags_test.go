@@ -154,6 +154,12 @@ func TestCleanRead(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("CleanRead = %v, want %v", got, want)
 	}
+	if _, err := Clean([]string{Subagent}); err == nil {
+		t.Fatal("Clean accepted reserved subagent tag")
+	}
+	if got := CleanRead([]Tag{{Name: Subagent, Src: SrcDerived}}); !slices.Equal(got, []Tag{{Name: Subagent, Src: SrcDerived}}) {
+		t.Fatalf("CleanRead dropped derived subagent tag: %v", got)
+	}
 }
 
 func TestAHumansModelStaysTheOnlyOne(t *testing.T) {

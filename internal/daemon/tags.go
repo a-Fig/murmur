@@ -104,6 +104,10 @@ func (d *Daemon) hasTagLocked(id, name string) bool {
 	if name == tags.DoNotDisturb && d.dnd.Load() {
 		return true
 	}
+	if name == tags.Subagent {
+		_, child := d.parentOfLocked(id)
+		return child
+	}
 	if s := d.sessions[id]; s != nil {
 		return tags.Has(d.tagsOfLocked(s), name)
 	}
@@ -152,17 +156,32 @@ func (d *Daemon) releaseLocked(key string) {
 }
 
 // derivedTagsLocked is the tags the daemon works out for session id: do-not-disturb while the
-// device is on it, subagent for a session another session started (#1499), and its model where T3
-// records the thread's. Caller holds mu.
+// device is on it, and its model where T3 records the thread's. Subagent is forced separately in
+// withForcedTagsLocked because tags.Subagent is reserved so no session or human can spoof or pin it
+// off (#1499). Caller holds mu.
 func (d *Daemon) derivedTagsLocked(id string) []string {
 	var out []string
 	if d.dnd.Load() {
 		out = append(out, tags.DoNotDisturb) // the device is on do not disturb (mode.go)
 	}
-	if _, child := d.parentOfLocked(id); child {
-		out = append(out, tags.Subagent)
-	}
 	return append(out, d.modelTagsLocked(id)...)
+}
+
+// withForcedTagsLocked ensures device do-not-disturb and subagent tags stay present within
+// MaxPerSession regardless of self-tags, human marks, or the tag limit. Caller holds mu.
+func (d *Daemon) withForcedTagsLocked(id string, ts []tags.Tag) []tags.Tag {
+	if _, child := d.parentOfLocked(id); child && !tags.Has(ts, tags.Subagent) {
+		ts = append([]tags.Tag{{Name: tags.Subagent, Src: tags.SrcDerived}}, ts...)
+		ts = ts[:min(len(ts), tags.MaxPerSession)]
+	}
+	if d.dnd.Load() && !tags.Has(ts, tags.DoNotDisturb) {
+		// A human's mark can't take the device's do not disturb off a session, nor can the tag limit
+		// (hasTagLocked), so who, lookup and the page show it as send goes by it. First, and within
+		// the limit, as a peer reads no more than that many.
+		ts = append([]tags.Tag{{Name: tags.DoNotDisturb, Src: tags.SrcDerived}}, ts...)
+		ts = ts[:min(len(ts), tags.MaxPerSession)]
+	}
+	return ts
 }
 
 // modelTagsLocked is session id's model tag, where T3 records the thread's model. Caller holds mu.
@@ -182,15 +201,7 @@ func (d *Daemon) tagsOfLocked(s *session) []tags.Tag {
 	if st := d.tagStateLocked(s); st != nil {
 		self, human = st.Self, st.Human
 	}
-	ts := tags.Effective(self, d.derivedTagsLocked(s.id), human)
-	if d.dnd.Load() && !tags.Has(ts, tags.DoNotDisturb) {
-		// A human's mark can't take the device's do not disturb off a session, nor can the tag limit
-		// (hasTagLocked), so who, lookup and the page show it as send goes by it. First, and within
-		// the limit, as a peer reads no more than that many.
-		ts = append([]tags.Tag{{Name: tags.DoNotDisturb, Src: tags.SrcDerived}}, ts...)
-		ts = ts[:min(len(ts), tags.MaxPerSession)]
-	}
-	return ts
+	return d.withForcedTagsLocked(s.id, tags.Effective(self, d.derivedTagsLocked(s.id), human))
 }
 
 // peerTagsLocked is the tags of session sess in device p's presence, nil if it isn't there.
@@ -210,6 +221,9 @@ func (d *Daemon) setOwnTags(id string, req proto.Request) proto.Response {
 	from := bus.Addr(d.device, id)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if why := d.childRefusalLocked(id); why != "" {
+		return fail(why)
+	}
 	s := d.sessions[id]
 	if s == nil {
 		return proto.Response{OK: true, Self: from, Note: "the CLI has no tags"}

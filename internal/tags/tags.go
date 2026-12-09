@@ -233,7 +233,9 @@ func (st *State) dropReserved() {
 }
 
 // reserved says t is a tag only Murmur gives, which a session or a person can't hold.
-func reserved(t string) bool { return t == Human || strings.HasPrefix(t, DevicePrefix) }
+func reserved(t string) bool {
+	return t == Human || t == Subagent || strings.HasPrefix(t, DevicePrefix)
+}
 
 // dropReservedKeys is m without reserved tags, copied if it changes.
 func dropReservedKeys[V any](m map[string]V) map[string]V {
@@ -350,6 +352,9 @@ func Clean(in []string) (names []string, err error) {
 		}
 		if t == Human {
 			return nil, fmt.Errorf("%s is %s's to give: it marks a person's account, and nobody sets or removes it", Human, brand.Product)
+		}
+		if t == Subagent {
+			return nil, fmt.Errorf("%s is %s's to give: it marks a subagent session, and nobody sets or removes it", Subagent, brand.Product)
 		}
 		if !slices.Contains(names, t) {
 			names = append(names, t)

@@ -129,6 +129,11 @@ const Protocol = 33
 // where there was no setting, which no release may (#1471).
 const SignedPolicyProtocol = 32
 
+// SubagentPolicyProtocol is the first protocol whose daemon handles OpSubagents and
+// OpRepoMode's AllowSubagents / ShowSubagents (#1499). An older daemon would ignore those fields on
+// OpRepoMode and report the encryption mode instead of changing or showing the subagent policy.
+const SubagentPolicyProtocol = 33
+
 // MaxPrompt is how much of a prompt a hook sends as Request.Prompt: a turn Murmur hands over
 // begins with its sender and subject, well within it.
 const MaxPrompt = 4096

@@ -17,7 +17,7 @@ import {
 } from "./tags.js";
 import { conversationOf } from "./messages.js";
 import { composers, composing, deviceMode, namesOf } from "./composer.js";
-import { fetched, attached, trimFetched, followFileSwitches, FILE_SWITCHES } from "./files.js";
+import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } from "./files.js";
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
 import { loadUpdates } from "./updates.js";
@@ -110,7 +110,7 @@ function saveSettings(next, modeChange = false, filesChange = "", set = []) {
   // state unless this save changes them, so a page whose settings were loaded before they changed
   // elsewhere can't undo it.
   if (!modeChange && ui.state) next = { ...next, mode: deviceMode() };
-  if (ui.state) for (const k of FILE_SWITCHES) if (k !== filesChange) next = { ...next, [k]: !!ui.state[k] };
+  if (ui.state) for (const k of DEVICE_SWITCHES) if (k !== filesChange) next = { ...next, [k]: !!ui.state[k] };
   // The daemon takes only the switch this save changes, and keeps the others as it has them.
   next = { ...next, filesSet: filesChange ? [filesChange] : [] };
   // And it takes the wake and busy choices only when named, so one taken from All repos since this

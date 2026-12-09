@@ -73,10 +73,14 @@ type pendingSend struct {
 	sha       string
 	settle    settleFunc
 	modeStamp uint64
-	// still says the send may still go out: false once the Send files switch its files need went
-	// off (#765). It is nil for a send with no files.
-	still func() bool
+	// still says why the send may no longer go out (nil if it still may): errSendOff once the Send
+	// files switch its files need went off (#765), or errSubagentsOff once subagents went off (#1499).
+	still func() error
 }
+
+// errSubagentsOff is why a subagent's in-flight or queued send was dropped: subagents were turned
+// off while it waited to publish (#1499).
+var errSubagentsOff = errors.New("subagents were turned off")
 
 // pendingError is what a send's write ends with when its push ended unsure and it was left pending.
 type pendingError struct{ error }
@@ -87,7 +91,7 @@ func (e pendingError) Unwrap() error { return e.error }
 // writes after it build on it, and pendingLoop pushes it again. It says false, and leaves nothing
 // pending, if the daemon is stopping and no pendingLoop runs to push it or give it up: the send then
 // fails unsure, as before #781 (Sol's review of #818). Caller holds writeMu.
-func (d *Daemon) pendLocked(sha string, settle settleFunc, still func() bool, modeStamp uint64, err error) bool {
+func (d *Daemon) pendLocked(sha string, settle settleFunc, still func() error, modeStamp uint64, err error) bool {
 	if !d.pendRun && (d.bgCtx == nil || d.bgCtx.Err() != nil) {
 		return false
 	}
@@ -381,6 +385,8 @@ func givenUpWhy(err error) (why, next string) {
 		return err.Error(), next
 	case errors.Is(err, errSendOff):
 		return "sending files was turned off", next
+	case errors.Is(err, errSubagentsOff):
+		return "subagents were turned off", next
 	case errors.Is(err, errRepoModeChanged):
 		return "the repo's encryption mode changed", next
 	case errors.Is(err, errTeamHistoryPending):
@@ -408,8 +414,10 @@ func (d *Daemon) pendingBlocked(p pendingSend) error {
 	if d.repoModeStamp.Load() != p.modeStamp {
 		return errRepoModeChanged
 	}
-	if p.still != nil && !p.still() {
-		return errSendOff
+	if p.still != nil {
+		if err := p.still(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

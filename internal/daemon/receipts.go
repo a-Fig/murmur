@@ -216,7 +216,12 @@ func (d *Daemon) writeMarks(ctx context.Context) error {
 	}
 	e := bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Receipt, From: bus.Addr(d.device, bus.ReceiptFrom),
 		At: time.Now().UTC(), To: to, Marks: marks}
-	if err := d.appendEventIf(ctx, e, func() bool { return d.repoModeStamp.Load() == modeStamp }, nil); err != nil {
+	if err := d.appendEventIf(ctx, e, func() error {
+		if d.repoModeStamp.Load() != modeStamp {
+			return errRepoModeChanged
+		}
+		return nil
+	}, nil); err != nil {
 		if d.repoModeStamp.Load() != modeStamp {
 			d.kickMarks()
 			return nil // build from the same queued marks under the new mode

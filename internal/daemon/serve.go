@@ -447,13 +447,23 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	}
 	name, live := s.name, s.claudeSession
 	unread := d.threadUnreadLocked(h.Route)
+	addr := bus.Addr(d.device, h.ID)
+	// Set s.unlogged (or enqueue SessionStarted) while still holding mu so an enable/disable toggle
+	// in applySubagentsLocked cannot race with registration and lose SessionStarted (#1499).
+	if !taken {
+		if kid {
+			s.unlogged = true
+		} else {
+			d.appendSoonLocked(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.SessionStarted, From: addr,
+				At: time.Now().UTC(), Agent: agent, Branch: branch})
+		}
+	}
 	d.mu.Unlock()
 	if name == "" && !kid {
 		d.kickNames()
 	}
 	d.kickPush() // a session back may have messages waiting that its route can now hand over
 
-	addr := bus.Addr(d.device, h.ID)
 	reply := proto.Response{OK: true, Self: addr, Name: name, NamePending: name == "" && !kid, ClaudeSession: live, ThreadUnread: unread}
 	if taken {
 		d.log.Printf("session %s reconnected", addr)
@@ -462,14 +472,6 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		d.log.Printf("session %s started (%s, %s)", addr, agent, branch)
 		writeResp(conn, reply)
 		d.kickPresence()
-		if kid { // a child registers off the mesh, and its start and stop are nobody's news (#487)
-			d.mu.Lock()
-			s.unlogged = true
-			d.mu.Unlock()
-		} else {
-			d.appendSoon(bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.SessionStarted, From: addr,
-				At: time.Now().UTC(), Agent: agent, Branch: branch})
-		}
 	}
 
 	var takeover chan struct{}
@@ -665,7 +667,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 		return fail(proto.NotRegistered)
 	}
 	from := bus.Addr(d.device, sess)
-	if req.Op == proto.OpStatus || req.Op == proto.OpSend || req.Op == proto.OpTags || req.Op == proto.OpMute {
+	if req.Op == proto.OpStatus || req.Op == proto.OpSend || req.Op == proto.OpTags || req.Op == proto.OpMute || req.Op == proto.OpLookup {
 		if why := d.childRefusal(sess); why != "" {
 			return fail(why)
 		}
@@ -699,6 +701,10 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			return fail(err.Error())
 		}
 		d.mu.Lock()
+		if why := d.childRefusalLocked(sess); why != "" {
+			d.mu.Unlock()
+			return fail(why)
+		}
 		s := d.sessions[sess]
 		if s != nil {
 			s.doing = doing
@@ -847,9 +853,10 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			if err != nil {
 				return fail(err.Error())
 			}
-		} else if !req.Subagent {
-			d.awaitFirstSync(ctx)
 		}
+		// Wait for the first sync so the repo policy is known before answering a subagent check or
+		// printing the combined status (#1499).
+		d.awaitFirstSync(ctx)
 		allowed := d.subagentsAllowed()
 		var note string
 		if req.Subagent {
@@ -1409,9 +1416,18 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		d.saveLocked()
 		d.mu.Unlock()
 	}
-	var still func() bool
-	if len(e.Files) > 0 {
-		still = sends
+	_, fromSess := bus.SplitAddr(from)
+	var still func() error
+	if len(e.Files) > 0 || !bus.IsPerson(from) {
+		still = func() error {
+			if len(e.Files) > 0 && !sends() {
+				return errSendOff
+			}
+			if !bus.IsPerson(from) && d.childRefusal(fromSess) != "" {
+				return errSubagentsOff
+			}
+			return nil
+		}
 	}
 	// unsent lets go of what was made for a message that wasn't sent, unless its push may land yet
 	// (unsure): the message would then name files that are gone, and its receipts would have
@@ -1457,6 +1473,11 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 	pending := errors.As(err, new(pendingError))
 	if err != nil && !pending {
 		unsent(errors.As(err, new(unsureError)), false)
+		if errors.Is(err, errSubagentsOff) {
+			if why := d.childRefusal(fromSess); why != "" {
+				return fail(why)
+			}
+		}
 		// No key for the recipient's device is that recipient's alone. Anything else here, a team
 		// key not yet made or a push that failed, would refuse every recipient the same.
 		about := proto.RefusedSend

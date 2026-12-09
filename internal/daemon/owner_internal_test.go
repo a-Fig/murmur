@@ -340,6 +340,11 @@ func TestTeamPolicyVersionRestoresSubagentsOff(t *testing.T) {
 	if err := restarted.loadState(); err != nil {
 		t.Fatal(err)
 	}
+	// While team history verification is pending, repo subagents policy fails closed (#1499).
+	restarted.refreshRepoSubagentsLocked()
+	if restarted.repoAllowsSubagents() {
+		t.Fatal("expected repo subagent policy to fail closed while team history is unverified")
+	}
 	restarted.processTeam(t.Context(), tip)
 	if restarted.st.TeamPolicyV != teamPolicyVersion || !restarted.st.TeamOwner.Policy.SubagentsOff || restarted.repoAllowsSubagents() {
 		t.Fatalf("after replay: cacheV=%d subagentsOff=%v repoAllows=%v",

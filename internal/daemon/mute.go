@@ -441,6 +441,9 @@ func (d *Daemon) mute(id string, req proto.Request) proto.Response {
 	from := bus.Addr(d.device, id)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if why := d.childRefusalLocked(id); why != "" {
+		return fail(why)
+	}
 	s := d.sessions[id]
 	if s == nil {
 		return fail("the CLI mutes nobody: a mute is a session's")

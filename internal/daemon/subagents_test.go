@@ -43,7 +43,9 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 	codexKidRoute := codexIn("th-codex-kid")
 	codexKidRoute.Child, codexKidRoute.ParentNative = true, "th-codex-main"
 	codexKid, _ := b.agentSession("dddddd", "codex", 102, codexKidRoute)
-	piKid, _ := b.agentSession("eeeeee", "pi", 103, proto.Route{Native: "/s/pi-kid.jsonl", Child: true})
+	// Include T3CLI on piKid (simulating an inherited T3CODE_CLI_PATH without a T3 thread) to ensure
+	// Pi children still respect the repo switch and carry the subagent tag.
+	piKid, _ := b.agentSession("eeeeee", "pi", 103, proto.Route{T3CLI: exe, Native: "/s/pi-kid.jsonl", Child: true})
 	hermesKid, _ := b.agentSession("ffffff", "hermes", 104, proto.Route{Native: "hermes:kid-1", Child: true, ParentNative: "hermes:main-1"})
 
 	eventually(t, "parent and alice see each other", func() bool {
@@ -76,6 +78,10 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 		send := b.trySend(kid.id, aliceName, "hi from kid")
 		if send.OK || !strings.Contains(send.Error, "Let this device's subagents use Murmur") || !strings.Contains(send.Error, "Do not keep trying") {
 			t.Errorf("kept-off subagent %s send: ok=%v err=%q", kid.id, send.OK, send.Error)
+		}
+		look := b.do(proto.Request{Op: proto.OpLookup, Session: kid.id, Name: aliceName})
+		if look.OK || !strings.Contains(look.Error, "Let this device's subagents use Murmur") {
+			t.Errorf("kept-off subagent %s lookup: ok=%v err=%q", kid.id, look.OK, look.Error)
 		}
 	}
 	if resp := b.trySend("cccccc", aliceName, "hi"); resp.OK || !strings.Contains(resp.Error, bossName) {
@@ -147,9 +153,20 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 	if countAddr(noSub, t3Kid) || !countAddr(noSub, boss) {
 		t.Errorf("who -subagent: t3Kid=%v boss=%v", countAddr(noSub, t3Kid), countAddr(noSub, boss))
 	}
-	// Subagent cannot remove its own derived subagent tag.
-	if resp := b.do(proto.Request{Op: proto.OpTags, Session: "cccccc", Remove: []string{tags.Subagent}}); !resp.OK || !tags.Has(resp.Tags, tags.Subagent) {
-		t.Errorf("subagent removed its own subagent tag: %+v", resp)
+	// Subagent cannot remove its own reserved subagent tag, a regular session cannot add it, and
+	// filling up to MaxPerSession self-tags does not crowd out the subagent tag.
+	if resp := b.do(proto.Request{Op: proto.OpTags, Session: "cccccc", Remove: []string{tags.Subagent}}); resp.OK {
+		t.Errorf("subagent removing reserved subagent tag unexpectedly succeeded: %+v", resp)
+	}
+	if resp := b.do(proto.Request{Op: proto.OpTags, Session: "bbbbbb", Add: []string{tags.Subagent}}); resp.OK {
+		t.Errorf("regular session adding reserved subagent tag unexpectedly succeeded: %+v", resp)
+	}
+	many := make([]string, tags.MaxPerSession)
+	for i := range many {
+		many[i] = "tag-" + string(rune('a'+i))
+	}
+	if resp := b.do(proto.Request{Op: proto.OpTags, Session: "cccccc", Add: many}); !resp.OK || !tags.Has(resp.Tags, tags.Subagent) {
+		t.Errorf("subagent tag crowded out by %d self-tags: %+v", len(many), resp)
 	}
 
 	// Subagent can now send to Alice, and Alice receives it and can reply!

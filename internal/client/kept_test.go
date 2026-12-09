@@ -37,6 +37,35 @@ func TestSigningPolicyChangeRequiresDaemonSupport(t *testing.T) {
 	}
 }
 
+func TestSubagentPolicyChangeRequiresDaemonSupport(t *testing.T) {
+	for _, protocol := range []int{32, 33} {
+		gitDir := stateOnly(t)
+		d := startStandIn(t, gitDir, protocol)
+		c, err := Connect(t.Context(), gitDir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		off := false
+		for _, req := range []proto.Request{
+			{Op: proto.OpRepoMode, AllowSubagents: &off},
+			{Op: proto.OpRepoMode, ShowSubagents: true},
+			{Op: proto.OpSubagents, AllowSubagents: &off},
+		} {
+			resp, err := c.Do(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if protocol < proto.SubagentPolicyProtocol {
+				if d.got(req.Op) || !strings.Contains(resp.Error, "Update Murmur and restart the daemon") {
+					t.Errorf("protocol %d op %s: expected update error before sending, got %+v", protocol, req.Op, resp)
+				}
+			} else if !d.got(req.Op) {
+				t.Errorf("protocol %d op %s: did not reach the daemon", protocol, req.Op)
+			}
+		}
+	}
+}
+
 // An MCP server that outlived a return to stable runs a newer binary than the one installed, whose
 // daemon speaks an older protocol. Replacing that daemon would start the installed binary, the same
 // older version, so it is kept: not stopped, worked with, and the reason is there to report (#1197).

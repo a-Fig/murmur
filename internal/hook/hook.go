@@ -548,29 +548,41 @@ func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 }
 
 // checkSubagentTool asks the daemon whether subagents may use Murmur here, and denies a Claude
-// Code Agent subagent's Murmur tool call when either the repo policy or this device's setting is
-// off (#1499).
+// Code Agent subagent's Murmur tool call unless the daemon explicitly confirms both switches are
+// on (#1499). It fails closed when clone resolution, daemon connection, or the RPC fails so the
+// parent's MCP server cannot auto-start the daemon or run the call under the parent's identity
+// while subagents are off (or before the repo policy has synced).
 func checkSubagentTool(in input, who proto.Request, stdout io.Writer) {
+	deny := func(reason string) {
+		var out denyOutput
+		out.HookSpecificOutput.HookEventName = preTool
+		out.HookSpecificOutput.PermissionDecision = "deny"
+		out.HookSpecificOutput.PermissionDecisionReason = reason
+		json.NewEncoder(stdout).Encode(out)
+	}
+	fallback := "Subagents are off on " + brand.Product + " until both the repo policy and this device allow them (the " + brand.Product + " daemon could not verify the setting right now). Report back to your parent session instead; do not keep trying to use " + brand.Product + "."
 	ctx, cancel := context.WithTimeout(context.Background(), NoticeTimeout)
 	defer cancel()
 	gitDir, _ := sessionClone(ctx, "", in, who)
 	if gitDir == "" {
+		deny(fallback)
 		return
 	}
 	c, err := client.Connect(ctx, gitDir, false)
 	if err != nil {
+		deny(fallback)
 		return
 	}
 	resp, err := c.Do(ctx, proto.Request{Op: proto.OpSubagents, Subagent: true})
-	if err != nil || !resp.OK || resp.SubagentsAllowed {
+	if err != nil || !resp.OK {
+		deny(fallback)
 		return
 	}
-	var out denyOutput
-	out.HookSpecificOutput.HookEventName = preTool
-	out.HookSpecificOutput.PermissionDecision = "deny"
-	out.HookSpecificOutput.PermissionDecisionReason = cmp.Or(resp.Note,
-		"Subagents are off on "+brand.Product+". Report back to your parent session instead; do not keep trying to use "+brand.Product+".")
-	json.NewEncoder(stdout).Encode(out)
+	if resp.SubagentsAllowed {
+		return
+	}
+	deny(cmp.Or(resp.Note,
+		"Subagents are off on "+brand.Product+". Report back to your parent session instead; do not keep trying to use "+brand.Product+"."))
 }
 
 // turnEnd tells the daemon the turn ended, and keeps it going with the messages the daemon gives

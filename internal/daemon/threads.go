@@ -490,13 +490,12 @@ func (d *Daemon) subagentsAllowed() bool {
 }
 
 // refreshRepoSubagentsLocked applies the verified repo policy for subagents without changing this
-// device's own setting. Caller holds mu.
+// device's own setting. While team history is still being verified (for example during an upgrade
+// replay), subagents stay off so a repo policy that turned them off is never bypassed (#1499).
+// Caller holds mu.
 func (d *Daemon) refreshRepoSubagentsLocked() {
-	if d.checkOwnerHistoryLocked() != nil {
-		return
-	}
 	was := d.subagentsAllowed()
-	off := d.st.TeamOwner != nil && d.st.TeamOwner.Policy.SubagentsOff
+	off := d.checkOwnerHistoryLocked() != nil || (d.st.TeamOwner != nil && d.st.TeamOwner.Policy.SubagentsOff)
 	d.repoSubagentsOff.Store(off)
 	d.applySubagentsLocked(was)
 }
@@ -527,7 +526,6 @@ func (d *Daemon) applySubagentsLocked(was bool) {
 		for _, id := range sortedKeys(d.st.Inbox) {
 			d.clearChildInboxLocked(id)
 		}
-		d.moveChildCommitsLocked()
 	}
 	d.kickPresence()
 	d.kickPush()

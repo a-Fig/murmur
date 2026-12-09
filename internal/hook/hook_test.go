@@ -465,6 +465,22 @@ func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
 	if out := call("agent-1", "mcp__murmur__send"); out != "" {
 		t.Errorf("allowed subagent PreToolUse printed %q, want empty", out)
 	}
+	// Fail-closed when no daemon is reachable: subagent Murmur tool call is still denied (#1499).
+	noDaemonRepo := newRepo(t)
+	payload, _ := json.Marshal(map[string]string{
+		"session_id": "claude-x", "hook_event_name": "PreToolUse",
+		"cwd": noDaemonRepo, "tool_name": "mcp__murmur__who", "tool_use_id": "toolu_m2", "agent_id": "agent-2",
+	})
+	var out bytes.Buffer
+	hook.Run(bytes.NewReader(payload), &out)
+	var closed struct {
+		HookSpecificOutput struct {
+			PermissionDecision string `json:"permissionDecision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &closed); err != nil || closed.HookSpecificOutput.PermissionDecision != "deny" {
+		t.Errorf("fail-closed without daemon: got %q (%v), want deny", out.String(), err)
+	}
 }
 
 // A count with no new messages, which the daemon sends when the number changed, is shown alone.
