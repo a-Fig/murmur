@@ -205,6 +205,9 @@ func routeWith(agent string, t3 t3Seen) proto.Route {
 		r.MsgSocket, r.MsgToken = os.Getenv("CLAUDE_CODE_MESSAGING_SOCKET"), os.Getenv("CLAUDE_CODE_MESSAGING_TOKEN")
 	case agent == "pi":
 		r.MsgSocket, r.MsgToken = os.Getenv("MURMUR_PI_MESSAGING_SOCKET"), os.Getenv("MURMUR_PI_MESSAGING_TOKEN")
+		if os.Getenv("MURMUR_PI_SUBAGENT") == "1" {
+			r.Child = true
+		}
 	case agent == "codex" && r.T3CLI == "":
 		r.CodexCLI = clientProgram("codex")
 	case agent == "muse" && r.T3CLI == "" && r.T3Home == "" && !t3.thread && runtime.GOOS == "linux":

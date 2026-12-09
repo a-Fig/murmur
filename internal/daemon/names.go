@@ -592,7 +592,7 @@ func (w nameWork) empty() bool {
 // which session took it later (see bound). "" if the key has none and the pool is empty: the
 // session waits for the assigner. Caller holds mu.
 func (d *Daemon) nameForKeyLocked(s *session, key string) string {
-	if name := d.st.NameKeys[key]; name != "" || len(d.st.NamePool) == 0 {
+	if name := d.st.NameKeys[key]; name != "" || len(d.st.NamePool) == 0 || d.childOffMeshLocked(s.id) {
 		return name
 	}
 	id := s.id
@@ -649,7 +649,7 @@ func (d *Daemon) noteStoppedNameLocked(id, key, name string) {
 // pool was empty. Caller holds mu.
 func (d *Daemon) givePoolLocked() {
 	for _, s := range d.sortedSessionsLocked() {
-		if s.name != "" {
+		if s.name != "" || d.childOffMeshLocked(s.id) {
 			continue
 		}
 		// An earlier session in this loop (for instance a CLI session in its grace) may have just
@@ -704,7 +704,7 @@ func (d *Daemon) nextNames() nameWork {
 	d.pendingShares, d.pendingRekeys = nil, nil
 	keys := map[string]bool{}
 	for _, s := range d.sortedSessionsLocked() {
-		if s.name != "" || keys[s.key] {
+		if s.name != "" || keys[s.key] || d.childOffMeshLocked(s.id) {
 			continue
 		}
 		var alias string

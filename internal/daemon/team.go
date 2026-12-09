@@ -248,6 +248,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 			d.mu.Lock()
 			d.st.TeamReplayThrough = ""
 			d.refreshRepoFilesLocked()
+			d.refreshRepoSubagentsLocked()
 			d.signalTeamLocked()
 			d.autoVerifiedLocked()
 			d.saveLocked()
@@ -316,6 +317,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 			if d.st.TeamTip == sha {
 				d.st.TeamReplayThrough = ""
 				d.refreshRepoFilesLocked()
+				d.refreshRepoSubagentsLocked()
 				d.signalTeamLocked()
 				d.autoVerifiedLocked()
 			}
@@ -331,6 +333,7 @@ func (d *Daemon) processTeam(ctx context.Context, sha string) bool {
 		d.st.TeamTip = sha // a tip that isn't a commit, or holds none Murmur reads
 		d.st.TeamReplayThrough = ""
 		d.refreshRepoFilesLocked()
+		d.refreshRepoSubagentsLocked()
 		d.signalTeamLocked()
 		d.autoVerifiedLocked()
 		d.saveLocked()
@@ -377,6 +380,13 @@ func (d *Daemon) applyTeamRecordLocked(c bus.Commit, root bool) {
 	}
 	if r.Policy != nil {
 		d.refreshRepoFilesLocked()
+		// Inside processTeam, TeamReplayThrough is set until the page finishes applying; skip the
+		// intermediate refresh so an unrelated policy change (such as AllowFiles) never briefly
+		// flips subagents off and clears child inboxes. processTeam refreshes once TeamReplayThrough
+		// clears (#1499).
+		if d.checkOwnerHistoryLocked() == nil {
+			d.refreshRepoSubagentsLocked()
+		}
 	}
 	grant := func(dev string, ids []string) {
 		have := d.st.TeamGranted[dev]

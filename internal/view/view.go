@@ -126,7 +126,7 @@ func Who(r proto.Response) string {
 		fmt.Fprintf(&b, "You are %s (%s).\n", r.Name, r.Self)
 	case r.NamePending:
 		fmt.Fprintf(&b, "You are %s. Your name is pending; until it lands, others reach you at that address.\n", r.Self)
-	default:
+	case r.Self != "":
 		fmt.Fprintf(&b, "You are %s.\n", r.Self)
 	}
 	if selfHookOff(r.Devices) {
@@ -265,6 +265,9 @@ func from(m proto.MessageView) string {
 // The envelope is added here, by the receiving side, never by the sender.
 func Inbox(r proto.Response) string {
 	if len(r.Messages) == 0 {
+		if r.Note != "" {
+			return r.Note + "\n"
+		}
 		return "No unread messages.\n"
 	}
 	var b strings.Builder

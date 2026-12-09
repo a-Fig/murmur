@@ -441,8 +441,13 @@ func TestAppendEventIfReconcilesAfterPendingSendOff(t *testing.T) {
 	d.writeMu.Lock()
 	d.pendBase = tip
 	d.pendSends = []pendingSend{{
-		sha:    tip,
-		still:  func() bool { return allowed.Load() },
+		sha: tip,
+		still: func() error {
+			if !allowed.Load() {
+				return errSendOff
+			}
+			return nil
+		},
 		settle: func(bool, bool, error) { dropped.Store(true) },
 	}}
 	var calls atomic.Int32
@@ -477,7 +482,7 @@ func TestDropSwitchedOffRespectsCallersContext(t *testing.T) {
 	settled := false
 	d.pendSends = []pendingSend{{
 		sha:    before,
-		still:  func() bool { return false },
+		still:  func() error { return errSendOff },
 		settle: func(bool, bool, error) { settled = true },
 	}}
 	d.writeMu.Unlock()

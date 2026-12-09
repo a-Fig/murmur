@@ -48,8 +48,8 @@ import json, os, sys
 if sys.argv[1:] == ["tool", "--list"]:
     print(json.dumps([{"name": "who", "description": "Show the agents.", "inputSchema": {"type": "object"}}]))
     sys.exit(0)
-print("session=%s folder=%s argv=%s args=%s" % (os.environ.get("MURMUR_HERMES_SESSION"),
-      os.path.basename(os.getcwd()), " ".join(sys.argv[1:]), sys.stdin.read()))
+print("session=%s parent=%s folder=%s argv=%s args=%s" % (os.environ.get("MURMUR_HERMES_SESSION"),
+      os.environ.get("MURMUR_HERMES_PARENT"), os.path.basename(os.getcwd()), " ".join(sys.argv[1:]), sys.stdin.read()))
 `
 
 // hermesPython is a Python 3.8 or later on PATH, which Hermes needs too; the test is skipped
@@ -120,9 +120,9 @@ func TestHermesPluginRunsInPython(t *testing.T) {
 	for _, want := range []string{
 		"tools: murmur_who\n",
 		"schema: murmur murmur_who Show the agents. object\n",
-		`call: session=local-1 folder=the-repo argv=tool --agent hermes who args={"tags": ["ui"]}` + "\n",
-		"child: session=local-1 folder=the-repo",
-		"child after: session=child-9 folder=the-repo",
+		`call: session=local-1 parent=None folder=the-repo argv=tool --agent hermes who args={"tags": ["ui"]}` + "\n",
+		"child: session=child-9 parent=local-1 folder=the-repo",
+		"child after: session=child-9 parent=None folder=the-repo",
 		`no session: {"error": "Murmur can't tell which Hermes session this is`,
 		`no folder: {"error": "Murmur can't tell which folder this session works in`,
 	} {

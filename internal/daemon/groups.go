@@ -95,6 +95,10 @@ func (d *Daemon) addToGroups(ctx context.Context, id string, req proto.Request) 
 	}
 	d.awaitFirstSync(ctx) // the names it resolves, and its pushes, as send
 	d.mu.Lock()
+	if why := d.childRefusalLocked(id); why != "" {
+		d.mu.Unlock()
+		return fail(why)
+	}
 	s := d.sessions[id]
 	if s == nil {
 		d.mu.Unlock()

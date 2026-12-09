@@ -335,6 +335,7 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	teamReady := teamRead && d.checkOwnerHistoryLocked() == nil
 	if teamReady {
 		d.teamReadSeq = d.syncSeq // every epoch the listing could show has been read (openEventLocked)
+		d.refreshRepoSubagentsLocked()
 	}
 	d.expireBacklogLocked(listed, failed, teamReady, began)
 	d.mu.Unlock()
@@ -1234,9 +1235,13 @@ func (d *Daemon) queueLocked(e bus.Event, mode syncMode) (queued bool) {
 			continue
 		}
 		if d.offMeshLocked(id) {
-			// Offline (#189): nothing is kept for it, and it is told nothing.
+			// Offline (#189, #1499): nothing is kept for it, and it is told nothing.
 			if mode == modeNormal && !held && (e.To == bus.Addr(d.device, id) || fwd == bus.Addr(d.device, id)) {
-				d.log.Printf("message %s is for %s, whose T3 thread is settled; dropped", e.ID, bus.Addr(d.device, id))
+				if d.childOffMeshLocked(id) {
+					d.log.Printf("message %s is for %s, a subagent kept off %s; dropped", e.ID, bus.Addr(d.device, id), brand.Product)
+				} else {
+					d.log.Printf("message %s is for %s, whose T3 thread is settled; dropped", e.ID, bus.Addr(d.device, id))
+				}
 			}
 			continue
 		}
@@ -1669,11 +1674,11 @@ func (d *Daemon) appendEvent(ctx context.Context, e bus.Event) error {
 	return d.appendEventIf(ctx, e, nil, nil)
 }
 
-// appendEventIf is appendEvent, asking still once each push's turn is had: a message with files
-// isn't sent if Send files went off while it waited (#765). With settle, a push that ends unsure
-// leaves the event pending rather than failed, and appendEventIf returns a pendingError: it is
-// pushed again until it lands or is given up, and settle is told which (pending.go, #781).
-func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bool, settle settleFunc) error {
+// appendEventIf is appendEvent, asking still once each push's turn is had: a message isn't sent if
+// Send files or subagents went off while it waited (#765, #1499). With settle, a push that ends
+// unsure leaves the event pending rather than failed, and appendEventIf returns a pendingError: it
+// is pushed again until it lands or is given up, and settle is told which (pending.go, #781).
+func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() error, settle settleFunc) error {
 	if err := d.awaitEpoch(ctx); err != nil {
 		return err
 	}
@@ -1688,9 +1693,9 @@ func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bo
 		return err
 	}
 	// A push carries the sends pending under it, so it goes out only if they still may: a send
-	// whose Send files switch went off is taken out of the log first (dropSwitchedOff).
+	// whose policy went off is taken out of the log first (dropSwitchedOff).
 	stillAll := func() bool {
-		return d.checkRepoWriteMode(modeStamp) == nil && (still == nil || still()) && d.pendingStill()
+		return d.checkRepoWriteMode(modeStamp) == nil && (still == nil || still() == nil) && d.pendingStill()
 	}
 	lease := ""
 	reconciled := false
@@ -1717,9 +1722,12 @@ func (d *Daemon) appendEventIf(ctx context.Context, e bus.Event, still func() bo
 			if blocked := d.checkRepoWriteMode(modeStamp); blocked != nil {
 				return blocked
 			}
-			if still == nil || still() {
-				continue // a pending send's policy changed as this waited: build without it
+			if still != nil {
+				if blocked := still(); blocked != nil {
+					return blocked
+				}
 			}
+			continue // a pending send's policy changed as this waited: build without it
 		}
 		if err != nil && !pushRefused(err) {
 			err = unsureError{err}
@@ -1992,6 +2000,15 @@ func (d *Daemon) appendSoon(e bus.Event) {
 		return // invisible: never written, then or later (mode.go)
 	}
 	d.mu.Lock()
+	d.appendSoonLocked(e)
+	d.mu.Unlock()
+}
+
+// appendSoonLocked is appendSoon for a caller that holds mu.
+func (d *Daemon) appendSoonLocked(e bus.Event) {
+	if d.hidden.Load() {
+		return // invisible: never written, then or later (mode.go)
+	}
 	d.st.Unwritten = append(d.st.Unwritten, e)
 	if n := len(d.st.Unwritten) - maxUnwritten; n > 0 {
 		for _, old := range d.st.Unwritten[:n] {
@@ -2000,8 +2017,7 @@ func (d *Daemon) appendSoon(e bus.Event) {
 		d.st.Unwritten = slices.Delete(d.st.Unwritten, 0, n)
 	}
 	d.saveLocked()
-	d.mu.Unlock()
-	d.writeUnwritten()
+	d.writeUnwrittenLocked()
 }
 
 // writeUnwritten writes st.Unwritten to this device's log in the background, oldest first, one
@@ -2009,13 +2025,16 @@ func (d *Daemon) appendSoon(e bus.Event) {
 // it again (presenceLoop). Each is taken out once it has landed.
 func (d *Daemon) writeUnwritten() {
 	d.mu.Lock()
+	d.writeUnwrittenLocked()
+	d.mu.Unlock()
+}
+
+func (d *Daemon) writeUnwrittenLocked() {
 	if d.unwriting || len(d.st.Unwritten) == 0 || d.bgCtx == nil || d.bgCtx.Err() != nil || d.hidden.Load() {
-		d.mu.Unlock()
 		return
 	}
 	d.unwriting = true
 	d.bg.Add(1)
-	d.mu.Unlock()
 	go func() {
 		defer d.bg.Done()
 		for {

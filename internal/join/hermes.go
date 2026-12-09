@@ -130,7 +130,9 @@ func hermesPluginFiles(exe string) map[string]string {
 	r := strings.NewReplacer("{{product}}", brand.Product, "{{command}}", brand.Command, "{{server}}", brand.MCPServer,
 		"{{exe}}", string(cmd), "{{state}}", brand.StateDir, "{{consent}}", consentFile,
 		// internal/mcpserver reads these (tool.go).
-		"{{sessionEnv}}", "MURMUR_HERMES_SESSION", "{{socketEnv}}", "MURMUR_HERMES_SOCKET", "{{tokenEnv}}", "MURMUR_HERMES_TOKEN",
+		"{{sessionEnv}}", "MURMUR_HERMES_SESSION", "{{parentEnv}}", "MURMUR_HERMES_PARENT",
+		"{{pluginVersionEnv}}", "MURMUR_HERMES_PLUGIN_V",
+		"{{socketEnv}}", "MURMUR_HERMES_SOCKET", "{{tokenEnv}}", "MURMUR_HERMES_TOKEN",
 		"{{newSocketEnv}}", "MURMUR_HERMES_NEW_SOCKET", "{{repliesEnv}}", "MURMUR_HERMES_SOCKET_REPLIES")
 	return map[string]string{"plugin.yaml": r.Replace(hermesManifest), "__init__.py": r.Replace(hermesPlugin)}
 }
@@ -241,39 +243,56 @@ func (e Env) registerHermesAt(h agentHome) (did []string, fresh bool, err error)
 // join again. It rewrites only a plugin join wrote that runs this very binary, and says whether it
 // rewrote any. The gateway has read the old one by then, and loads the new one at its next start.
 func RefreshHermes() (bool, error) {
+	_, did, err := RefreshHermesStatus()
+	return did, err
+}
+
+// RefreshHermesStatus runs RefreshHermes and also reports whether at least one installed Murmur
+// Hermes plugin on disk is now current for this binary (either rewritten just now or already
+// matching from an earlier refresh, #1499).
+func RefreshHermesStatus() (ready, updated bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	home, _ := os.UserHomeDir()
 	dir := hermesHomeDir(os.Getenv, home)
-	did := false
 	var errs []error
 	for _, h := range append([]agentHome{{Dir: dir}}, hermesProfiles(dir)...) {
-		ok, err := refreshHermesAt(h.Dir, exe)
-		did = did || ok
-		errs = append(errs, err)
+		r, ok, rerr := refreshHermesStatusAt(h.Dir, exe)
+		ready = ready || r
+		updated = updated || ok
+		errs = append(errs, rerr)
 	}
-	return did, errors.Join(errs...)
+	return ready, updated, errors.Join(errs...)
 }
 
 // hermesExeLine is the plugin's line that names the mur it runs.
 var hermesExeLine = regexp.MustCompile(`(?m)^MUR = ("(?:[^"\\]|\\.)*")\s*$`)
 
 func refreshHermesAt(dir, exe string) (bool, error) {
+	_, ok, err := refreshHermesStatusAt(dir, exe)
+	return ok, err
+}
+
+func refreshHermesStatusAt(dir, exe string) (ready, updated bool, err error) {
 	if dir == "" {
-		return false, nil
+		return false, false, nil
 	}
 	b, err := os.ReadFile(filepath.Join(hermesPluginDir(dir), "__init__.py"))
 	if err != nil || !bytes.HasPrefix(b, []byte(hermesMarker)) {
-		return false, nil
+		return false, false, nil
 	}
 	m := hermesExeLine.FindSubmatch(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 	var named string
 	if m == nil || json.Unmarshal(m[1], &named) != nil || !sameFile(named, exe) {
-		return false, nil
+		return false, false, nil
 	}
-	return writeHermesPlugin(hermesPluginDir(dir), named)
+	wrote, err := writeHermesPlugin(hermesPluginDir(dir), named)
+	if err != nil {
+		return false, wrote, err
+	}
+	return true, wrote, nil
 }
 
 // unregisterHermesAt takes Murmur's plugin out of Hermes home hs[0], and its name out of

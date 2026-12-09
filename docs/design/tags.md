@@ -21,8 +21,9 @@ no tag carries behavior but `do-not-disturb`, which he asked for the same day.
   another device is held as anyone's is.
 - **Where a tag comes from**, highest first: a person on the page, the session itself (the `tags`
   tool), or the daemon, which derives a T3 session's model from the thread's `modelSelection.model`
-  in T3's database (`claude-opus-5-5`, shown as `model:opus-5.5`); a session outside T3 sets its
-  own, as the MCP instructions ask. A person adding a tag pins it on and removing one pins it off,
+  in T3's database (`claude-opus-5-5`, shown as `model:opus-5.5`) and `subagent` for any recognized
+  subagent allowed onto the mesh (#1499); a session outside T3 sets its
+  own model tag, as the MCP instructions ask. A person adding a tag pins it on and removing one pins it off,
   and the session can't undo either, except that a session can always leave a group (#539).
 - **The session's own device decides its tags** and publishes them in presence, each with its source
   (Tyler, 2026-11-08, over #198's first design of one shared ref with a lease). One device is the

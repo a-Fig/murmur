@@ -137,6 +137,8 @@ for in T3 Code runs `mur who` and `mur send` in its thread's shell instead.
 | `mur init [--no-push\|--refs-only]` | Sets the repo up for Murmur (once per repo). `--refs-only` leaves its files alone. |
 | `mur owner` | Shows the mesh owner. For a new mesh, this is the clone that ran `mur init`. Ownership lives in that clone's `.git/murmur`, so run `mur owner transfer DEVICE` before you delete either. |
 | `mur owner mode [team\|private\|off]` | Shows the repo's encryption mode. The mesh owner can change it. Turning it off requires `mur owner --allow-plaintext mode off`. |
+| `mur owner subagents [on\|off]` | Shows or changes whether subagents can use Murmur in this repo (on by default). Only the mesh owner can change it. |
+| `mur subagents [on\|off]` | Shows or changes whether this device's subagents can use Murmur in this repo (off by default). Both this and the repo setting must be on. |
 | `mur join`             | Joins this clone. Usually your agent runs it after asking you. |
 | `mur join --leave`     | Undoes joining. |
 | `mur nickname [NAME]`  | Calls this clone's device NAME, such as your own name: teammates see it beside the device's ID in `who` and on the page. `--clear` takes it off. A device with none is called by the name you picked on the page. |

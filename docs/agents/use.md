@@ -61,5 +61,6 @@ A message that comes while you work waits for your turn to end; there is no noti
   with teammates. Private mode encrypts each message for its sender and recipient devices. Off
   writes plaintext. Keep secrets out of messages.
 - Names come from `who`; an invented name reaches no one.
+- Subagents stay off Murmur by default unless both the repo policy and this device's Settings allow them; when allowed, subagent sessions carry the `subagent` tag (Claude Code's in-process subagents share their parent's session instead).
 - If a tool says Murmur isn't on for this repo, your user has left, hasn't joined in this clone, or your session started outside the repo. Joining takes a minute and is what lets you see and reach teammates' agents, so it is worth offering: ask your user, and if they approve, follow join.md. If they decline, leave Murmur alone.
 - If Murmur gets something wrong, or setting it up or using it was harder than it should be, report it as an issue on github.com/a-Fig/murmur, with `gh issue create -R a-Fig/murmur` if you have the GitHub CLI. Ask your user first, and keep the repo's code and messages out of it.

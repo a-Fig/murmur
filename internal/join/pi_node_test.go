@@ -175,6 +175,31 @@ func TestPiExtensionStaysOutOfASubagent(t *testing.T) {
 	if got := run(""); !strings.HasPrefix(got, "registered 1, listening for ") || strings.HasSuffix(got, " 0") {
 		t.Errorf("in a pi of the user's: %s", got)
 	}
+	// When the clone's settings.json allows subagents on this device, a pi-subagents child
+	// registers marked with MURMUR_PI_SUBAGENT=1 so the daemon enforces repo policy and adds the tag (#1499).
+	repo := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git", "murmur"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "murmur", "settings.json"), []byte(`{"allowSubagents":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "--experimental-strip-types", "--no-warnings", "-e", `
+		import { pathToFileURL } from "node:url";
+		const { default: load } = await import(pathToFileURL(process.argv[1]).href);
+		let env = null;
+		load({ registerMcpServer: (_n, cfg) => (env = cfg.env), on: () => {}, sendMessage: () => {} });
+		console.log(JSON.stringify(env));
+	`, ext)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PI_SUBAGENT_CHILD=1")
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("allowed subagent harness: %v\n%s", err, b)
+	}
+	if !strings.Contains(string(b), `"MURMUR_PI_SUBAGENT":"1"`) {
+		t.Errorf("allowed pi subagent env = %s, want MURMUR_PI_SUBAGENT=1", b)
+	}
 }
 
 // piCallHarness loads the extension in a joined clone, with node standing in for mur: the
