@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
@@ -317,11 +318,9 @@ func writeState(gitDir string, st state) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	// A temporary file of its own: the daemon, mur join and mur init each write this, and two on
+	// one fixed name could mix their bytes into a file readState then took as empty (#1383).
+	return atomicfile.Write(path, b, 0o600)
 }
 
 // Address is a remote's github.com/<owner>/<name>, lowercased, however the remote was written

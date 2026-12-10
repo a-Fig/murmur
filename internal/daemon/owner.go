@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 )
@@ -65,13 +66,10 @@ func OwnsMesh(gitDir string) bool {
 // fails too; a few short tries ride out the gap (Fable's review of #1290).
 func readStateRetry(path string) ([]byte, error) {
 	var b []byte
-	var err error
-	for i := 0; i < 4; i++ {
-		if b, err = os.ReadFile(path); err == nil || errors.Is(err, os.ErrNotExist) {
-			return b, err
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+	err := atomicfile.Retry(0, false, func() (err error) {
+		b, err = os.ReadFile(path)
+		return err
+	})
 	return b, err
 }
 

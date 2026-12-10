@@ -2063,15 +2063,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	// Made new each time, never truncated: a file keeps the access list it was made with, and on
-	// Windows a temporary file left by a crash from before .git\murmur was protected would carry
-	// an open one onto daemon.json (see proc.Protect).
-	os.Remove(tmp)
-	if err := writeSynced(tmp, b); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, b)
 }
 
 // noteLocked adds a line to the recent-events log that `log` shows. Caller holds mu.

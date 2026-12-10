@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/gitx"
@@ -271,14 +272,17 @@ func parseKeys(b []byte) (ed25519.PrivateKey, *ecdh.PrivateKey, bool) {
 }
 
 // writeFileAtomic writes a private file whole or not at all, flushed to the disk before it replaces
-// the old one (writeSynced).
+// the old one, through syncFile (#1380), and tried again for a moment while Windows refuses the
+// rename because another process is reading the file, as `mur owner` reads state.json (#1383).
+// Most of these writes are made under mu, which every hook and call waits on, so that moment is
+// short: a reader holds the file for milliseconds, and a file held longer fails this save, as it
+// did before it was tried again at all; the next save puts the state down whole.
 func writeFileAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := writeSynced(tmp, b); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteWith(path, b, 0o600, atomicfile.Options{Sync: syncFile, RenameFor: saveWait})
 }
+
+// saveWait is how long writeFileAtomic waits for a file another process has open.
+const saveWait = 200 * time.Millisecond
 
 // hadKeys says whether the state file records keys for device, which it does once the device has
 // run with them.

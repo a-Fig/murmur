@@ -24,8 +24,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/gitx"
 )
@@ -128,40 +128,18 @@ func Add(dir string, c Clone) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".clone-*") // mode 0600; a leading dot keeps List from reading it half-written
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(append(b, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = again(true, func() error { return os.Rename(f.Name(), file(dir, c.GitDir)) })
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
+	// A leading dot keeps List from reading it half-written, and uninstall (join) counts a .clone-*
+	// file as a clone joining.
+	return atomicfile.WriteWith(file(dir, c.GitDir), append(b, '\n'), 0o600, atomicfile.Options{Temp: ".clone-*"})
 }
 
-// again runs f until it succeeds or has failed 20 times, 10 ms apart. On Windows a file another
-// process is reading can't be replaced, and one being replaced can't be read, each for a moment, and
-// a daemon writes its clone's file as it starts while another clone's page may be listing them
-// (#479). internal/here waits the same way for its own renames. Windows can also say a file is
-// missing while another is renamed onto it (Go's cmd/go/internal/robustio), so f finding no file is
-// tried again only where the file is known to be there (there): a file just written or just listed.
-// Elsewhere no file is an answer (no name recorded yet, a clone already off the record), and isn't
-// waited for.
-func again(there bool, f func() error) error {
-	for try := 1; ; try++ {
-		err := f()
-		if err == nil || !there && errors.Is(err, os.ErrNotExist) || try == 20 {
-			return err
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
+// again runs f, tried again for a moment on Windows, where a file another process is reading can't
+// be replaced, and one being replaced can't be read: a daemon writes its clone's file as it starts
+// while another clone's page may be listing them (#479). Windows can also say a file is missing
+// while another is renamed onto it (Go's cmd/go/internal/robustio), so f finding no file is tried
+// again only where the file is known to be there (there): a file just listed. Elsewhere no file is
+// an answer (no name recorded yet, a clone already off the record), and isn't waited for.
+func again(there bool, f func() error) error { return atomicfile.Retry(0, there, f) }
 
 // read is os.ReadFile, tried again for a moment (again).
 func read(path string, there bool) ([]byte, error) {

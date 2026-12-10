@@ -81,7 +81,7 @@ func TestSessionsSkipsFilesBeingWritten(t *testing.T) {
 	if err := Publish(dir, live); err != nil {
 		t.Fatal(err)
 	}
-	tmp := sessionPath(dir, live.ServerPID) + ".99.tmp"
+	tmp := sessionPath(dir, live.ServerPID) + ".tmp1234567" // as atomicfile names its temporary file
 	if err := os.WriteFile(tmp, []byte(`{"serverPid":`), 0o600); err != nil {
 		t.Fatal(err)
 	}

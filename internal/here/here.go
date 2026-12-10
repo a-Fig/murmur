@@ -15,7 +15,6 @@ package here
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/proc"
 )
@@ -300,22 +300,8 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	// Written whole, then renamed, so a reader never sees half of one.
-	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	// Windows refuses to replace a file another process has open, as a reader does for a moment.
-	for try := 0; ; try++ {
-		err := os.Rename(tmp, path)
-		if err == nil {
-			return nil
-		}
-		if try == 20 {
-			os.Remove(tmp)
-			return err
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	// Its temporary name doesn't end in .json, so Sessions passes over it.
+	return atomicfile.Write(path, append(b, '\n'), 0o600)
 }
 
 // Exists reports whether the server's record is in dir.
