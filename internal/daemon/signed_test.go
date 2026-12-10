@@ -330,10 +330,11 @@ func TestRequireSignedOffAndOnAgain(t *testing.T) {
 }
 
 // An owner from before the setting made the mesh, and devices wrote to their logs without seals, as
-// older versions do. The owner updates: it turns the setting on by itself, once, recording the logs'
-// tips. Everything up to them stays readable, to a device away throughout, reading its backlog, and to
-// one that joins later, and an unsealed event after them is refused. The setting is written once.
-func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
+// older versions do. The owner updates, and the setting stays unset (#1588). The owner then turns it
+// on, which records the logs' tips. Everything up to them stays readable, to a device away
+// throughout, reading its backlog, and to one that joins later, and an unsealed event after them is
+// refused. The setting is written once.
+func TestAnUpdatedOwnerLeavesItUnsetAndHistoryStays(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
 	a := signedDevice(t, remote, "older")
@@ -347,7 +348,7 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	w.stop() // away until the setting is on
 	in := &inbox{d: r, sess: "rrrrrr"}
 	const old = "device-0a0a0a0a" // on a version that writes no seals
-	defer showNames(t, remote, old, nil, false)()
+	goodbye := showNames(t, remote, old, nil, false)
 	eventually(t, "r sees the older device", func() bool { return r.fresh(old) && a.fresh(old) })
 	before := onLog(t, remote, old, unsealedFrom(t, old, "s0", rAddr, "before"))
 	eventually(t, "r takes it", func() bool { return in.has("before") })
@@ -362,7 +363,15 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 	a.signing = "on"
 	a.start()
 	a.session("aaaaaa", "")
-	eventually(t, "r reads the setting, on", func() bool { return r.page().state().RequireSigned })
+	eventually(t, "a, updated, sees r", func() bool { return a.seesSession(rAddr) })
+	holds(t, "the setting, unset", 2*time.Second, func() bool {
+		return len(policies(t, remote)) == 1 && !r.page().state().RequireSigned
+	})
+	// Turning it on by hand waits for online devices from before signing to go.
+	goodbye()
+	git(t, remote, "update-ref", "-d", brand.PresencePrefix+old)
+	eventually(t, "a no longer counts the older device online", func() bool { return !a.fresh(old) })
+	setSigned(t, a, r, true)
 	ps := policies(t, remote)
 	if tip := ps[len(ps)-1].SignedTips[old]; tip == "" || !slices.Contains(strings.Fields(gitOK(remote, "rev-list", "--first-parent", tip)), before) {
 		t.Fatalf("the policy records %+v, want the older device's log at or after %s", ps[len(ps)-1], before)
@@ -397,7 +406,7 @@ func TestAnUpdatedOwnerTurnsItOnAndHistoryStays(t *testing.T) {
 		t.Fatal("the fake was taken, or what came before refused")
 	}
 	if ps := policies(t, remote); len(ps) != 2 || ps[0].RequireSigned != nil || !ps[1].Signed() {
-		t.Fatalf("the policies on the team ref: %+v; want the older owner's, then one turning it on", ps)
+		t.Fatalf("the policies on the team ref: %+v; want the older owner's, then the owner's turning it on", ps)
 	}
 }
 

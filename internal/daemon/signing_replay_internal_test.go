@@ -16,7 +16,9 @@ import (
 
 const recordedSigningTip = "0123456789abcdef0123456789abcdef01234567"
 
-func TestSigningDefaultsOnAndUpgradesAnUnsetPolicyOnce(t *testing.T) {
+// A new mesh starts requiring signed messages. An existing mesh whose owner never set it keeps no
+// setting when the owner updates (#1588): only the owner turns it on there.
+func TestSigningDefaultsOnInNewMeshesOnly(t *testing.T) {
 	t.Parallel()
 	newMesh := newGiveUpRig(t)
 	msg, err := InitialTeamRecord(t.Context(), newMesh.gitDir)
@@ -45,14 +47,14 @@ func TestSigningDefaultsOnAndUpgradesAnUnsetPolicyOnce(t *testing.T) {
 		t.Fatal("the older mesh should have no signing setting")
 	}
 	upgrade.d.opt.MeshSigning = ""
-	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || !pushed {
-		t.Fatalf("an updated owner's first team work: pushed = %v, error = %v; want it to turn signing on", pushed, err)
+	upgrade.sync()
+	for range 2 {
+		if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
+			t.Fatalf("an updated owner's team work: pushed = %v, error = %v; want nothing written", pushed, err)
+		}
 	}
-	if !upgrade.d.st.TeamOwner.Policy.Signed() {
-		t.Fatal("the updated owner did not require signed messages")
-	}
-	if _, pushed, err := upgrade.d.teamWork(t.Context(), nil); err != nil || pushed {
-		t.Fatalf("an updated owner's next team work: pushed = %v, error = %v; want nothing written", pushed, err)
+	if upgrade.d.st.TeamOwner.Policy.RequireSigned != nil {
+		t.Fatal("the updated owner turned signing on by itself in an existing mesh")
 	}
 }
 

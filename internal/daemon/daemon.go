@@ -177,7 +177,8 @@ type Options struct {
 	// a stand-in for the authenticated GitHub CLI.
 	ListCollaborators func(context.Context, string) ([]string, error)
 	// MeshSigning is for tests that need a mesh with the setting explicitly "off" or left unset
-	// by an "older" owner. The default enables signing in new meshes and policies with no setting.
+	// by an "older" owner. The default turns signing on in new meshes only; an existing policy with
+	// no setting keeps none (#1588).
 	MeshSigning string
 	// Version, if set, is this binary's version and what is known of a newer release, for the
 	// page (#240). The daemon adds whether an installed update is waiting. The page calls for
