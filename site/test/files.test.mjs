@@ -242,8 +242,11 @@ test('each answer page has its metadata, names its question, and answers it firs
     const h1 = /<h1[^>]*>([^<]+)<\/h1>/.exec(html)?.[1];
     assert.ok(title && title === h1, `${page}: the title is the heading`);
     assert.match(html, /<meta name="description" content="[^"]{50,}">/, page);
-    // The answer comes straight after the question, before anything else on the page.
-    const lead = /<\/h1>\s*<p class="lead">([\s\S]*?)<\/p>/.exec(html)?.[1];
+    // An index introduces itself under its title. A question or comparison page keeps only the
+    // question on the blue, and its answer is the first thing on the sheet below it.
+    const lead = (page.split('/').length === 3
+      ? /<\/h1>\s*<p class="lead">([\s\S]*?)<\/p>/
+      : /<\/h1>\s*<\/div>\s*<\/header>\s*<main class="sheet">\s*<div class="sheet-in">\s*<p class="answer">([\s\S]*?)<\/p>/).exec(html)?.[1];
     assert.ok(lead && lead.replace(/<[^>]+>/g, '').length >= 40, `${page}: no answer under the question`);
     for (const [h2] of html.matchAll(/<h2[^>]*>[\s\S]*?<\/h2>/g)) assert.match(h2, /^<h2[^>]*>[^<]+<\/h2>$/, `${page}: ${h2}`);
     // Every link within the site leads to a page.
@@ -262,7 +265,7 @@ test('each question page\'s FAQPage JSON-LD is its question and the answer it sh
     const [q] = ld.mainEntity;
     const unescape = s => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     assert.equal(q.name, unescape(/<h1[^>]*>([^<]+)<\/h1>/.exec(html)[1]), `${page}: the question`);
-    const lead = /<p class="lead">([\s\S]*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, '');
+    const lead = /<p class="answer">([\s\S]*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, '');
     assert.equal(q.acceptedAnswer.text, unescape(lead), `${page}: the answer`);
   }
 });
