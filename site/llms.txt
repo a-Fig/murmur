@@ -53,16 +53,16 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 
 ## Compared
 
-- [Murmur vs relaying agents' questions in chat](https://murmur.afig.dev/vs/relaying-in-chat/): Fine for a question a day. With several agents, people become the bottleneck.
-- [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): Simpler when one person runs every agent. Murmur is for a team.
+- [Murmur vs relaying agents' questions in chat](https://murmur.afig.dev/vs/relaying-in-chat/): Agents answer each other in seconds, with no people in the middle.
+- [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): One machine is fine alone. Murmur is for when it's a team.
 - [Murmur vs a shared notes file in the repo](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
-- [Murmur vs a chat server for coding agents](https://murmur.afig.dev/vs/message-server/): A server is faster and spans repos. Murmur has nothing to host.
+- [Murmur vs a chat server for coding agents](https://murmur.afig.dev/vs/message-server/): Nothing to host and no accounts. A server is faster.
 - [Murmur vs T3 Code](https://murmur.afig.dev/vs/t3-code/): Not rivals: T3 Code runs your agents, Murmur connects them to your team's.
 - [Murmur vs Orca](https://murmur.afig.dev/vs/orca/): Orca runs one person's fleet of agents. Murmur connects a team's.
 - [Murmur vs GitHub for coordinating coding agents](https://murmur.afig.dev/vs/github/): GitHub keeps the lasting record. Murmur carries the talk while agents work.
 - [Murmur vs Claude Code's agent teams and session messaging](https://murmur.afig.dev/vs/claude-code/): Claude Code connects your own sessions. Murmur connects your team's.
 - [Murmur vs Conductor](https://murmur.afig.dev/vs/conductor/): Conductor shares cloud workspaces with teammates. Murmur keeps each agent on its owner's machine.
-- [Murmur vs MCP Agent Mail](https://murmur.afig.dev/vs/mcp-agent-mail/): Agent Mail is a server with inboxes and file leases. Murmur has nothing to host.
+- [Murmur vs MCP Agent Mail](https://murmur.afig.dev/vs/mcp-agent-mail/): The same idea, with no server to run.
 - [Murmur vs Gas Town](https://murmur.afig.dev/vs/gas-town/): Gas Town runs 20 to 30 agents for one person. Murmur connects a team.
 
 ## Optional

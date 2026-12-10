@@ -137,6 +137,40 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
    the lead, so the answer is the first thing a reader or an AI search engine finds. */
 h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
 .lead code { padding: 1px 6px; border-radius: 6px; background: rgba(14, 27, 69, .28); color: var(--cream); }
+/* The short answer, in the title's butter, on a line of its own; the why follows in the lead's size. */
+.lead strong { display: block; margin-bottom: 12px; font-size: clamp(22px, 2.2vw, 28px); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; color: var(--butter); }
+/* Jump links to the index's groups, as glass pills like the back button. */
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.jump a { padding: 7px 14px; border-radius: 999px; background: rgba(255, 251, 234, .06); box-shadow: inset 0 0 0 1px rgba(255, 251, 234, .3); color: var(--cream); font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color .3s var(--ease), color .3s var(--ease); }
+.jump a:hover { background: var(--butter); color: var(--ink); }
+.jump a:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
+.group { scroll-margin-top: 24px; }
+.more-link { margin-top: 16px; font-size: 15.5px; }
+.more-link a { color: var(--blue); font-weight: 600; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.more-link a::after { content: " →"; }
+.more-link a:hover { color: var(--ink); }
+
+/* Which to pick: two cards, Murmur's first and in butter. */
+.verdict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: clamp(36px, 6vh, 56px); }
+.pick { padding: 22px 24px 24px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.pick h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.pick p { margin-top: 10px; font-size: 17px; line-height: 1.55; text-wrap: pretty; }
+.pick.us { background: var(--butter); box-shadow: none; }
+.pick.us h2 { color: var(--ink); }
+.verdict + .note { margin-top: 20px; }
+
+/* Murmur in short, at the end of every answer page: for a reader who arrived from a search. */
+.pitch { position: relative; isolation: isolate; overflow: clip; margin-top: clamp(40px, 7vh, 64px); padding: clamp(26px, 4vw, 40px); border-radius: 22px; background: var(--blue); color: var(--cream); }
+.pitch::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--flutes); background-blend-mode: soft-light; opacity: .7; }
+.pitch-t { max-width: 30ch; font-size: clamp(22px, 2.4vw, 30px); font-weight: 700; letter-spacing: -.025em; line-height: 1.2; color: var(--butter); text-wrap: balance; }
+.pitch-s { max-width: 56ch; margin-top: 12px; font-size: 16px; line-height: 1.55; text-wrap: pretty; }
+.pitch-s code { background: rgba(14, 27, 69, .3); color: var(--cream); }
+.pitch-go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 22px; }
+.pitch .button { background: var(--butter); color: var(--ink); }
+.pitch .button:hover { background: var(--cream); }
+.sheet .pitch .button:focus-visible, .sheet .pitch a:focus-visible { outline-color: var(--cream); }
+.pitch .quiet { color: var(--cream); text-decoration-color: color-mix(in srgb, var(--cream) 45%, transparent); }
+.pitch .quiet:hover { text-decoration-color: var(--cream); }
 
 /* A list of linked rows, after the ruled list above: each row nudges right on hover, and an
    arrow comes in at its end. */
@@ -189,6 +223,8 @@ h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
   .compare td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
   .compare td.us { margin-top: 10px; padding: 10px 12px 12px; border-radius: 10px; }
   .compare tbody tr:last-child .us { border-radius: 10px; }
+  .verdict { grid-template-columns: minmax(0, 1fr); }
+  .pick p { font-size: 16px; }
 }
 @media (max-width: 720px) {
   .fact { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 20px 0 22px; }
