@@ -603,17 +603,13 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 		return "", false, errAutoStale
 	}
 	rotate := ask != nil && ask.rotate
-	if o := d.st.TeamOwner; o != nil && d.isOwnerLocked() && d.checkOwnerHistoryLocked() == nil {
-		autoSign := ask == nil && synced && d.teamReadSeq != 0 && o.Policy.RequireSigned == nil && d.opt.MeshSigning == ""
-		if o.Seq == 0 || autoSign {
-			policy := o.Policy
-			if autoSign {
-				// The first successful sync gives the owner the log tips. Older devices can read
-				// the cutoff history, and the usual notice tells them when a new message is refused.
-				d.requireSigningLocked(&policy)
-			}
-			recs = append(recs, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, Policy: &policy, At: now})
-		}
+	// A policy with no signing setting keeps none: only a new mesh starts with it on (below). rc.1
+	// turned it on here for an existing mesh after the owner's first sync, but a cutoff taken from a
+	// sync where a log's fetch failed, or a sender that goes offline before a reader pins its key,
+	// has readers pass messages over for good, so v0.5.8 leaves that to the owner (#1588).
+	if o := d.st.TeamOwner; o != nil && o.Seq == 0 && d.isOwnerLocked() && d.checkOwnerHistoryLocked() == nil {
+		policy := o.Policy
+		recs = append(recs, bus.TeamRecord{V: bus.Version, Type: bus.TeamPolicy, Policy: &policy, At: now})
 	}
 	var nextPolicy *bus.RepoPolicy
 	if ask != nil && ask.policy != nil {

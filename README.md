@@ -132,8 +132,8 @@ read the repo can read new traffic. The mesh owner chooses the [mode](docs/desig
 Existing history keeps the protection it had when written. Keep secrets out of messages.
 
 New meshes require signed messages, including those created with a nightly, release candidate, or
-dev build. On upgrade, the owner's daemon turns the setting on if it was never set. While it's on,
-devices need v0.5.7 or newer for their new messages to be delivered.
+dev build. An existing mesh keeps its current setting, and stays off if it never had one. While
+it's on, devices need v0.5.7 or newer for their new messages to be delivered.
 
 **Whatever can push to the repo can join.** That includes a deploy key with write access, and a
 GitHub Actions workflow that runs a pull request's code with a write token (`pull_request_target`):

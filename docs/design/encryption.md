@@ -67,12 +67,12 @@ key replaced it.
     the error to update to v0.5.7 or go offline.
   - *The default.* v0.5.7 signs every event and leaves the setting alone (#1471). All builds with
     protocol 34 or later start new meshes with it on, including nightlies, release candidates, and
-    dev builds (#1473, #1521). An existing mesh's owner enables it during background team work
-    after a successful sync, once the daemon has verified the team history and listed the log tips.
-    It does this only if the policy has never set it. Explicit
-    On or Off survives later policy records that omit the field. Auto-on also applies with older
-    devices online. A new unsigned message they send after the cutoff is refused, and the sender
-    gets the update notice described below.
+    dev builds (#1473, #1521). An existing mesh whose owner never set it stays off until the owner
+    turns it on (#1588). v0.5.8-rc.1 turned it on there by itself after the owner's first sync,
+    which v0.5.8 dropped: a cutoff taken from a sync where one log's fetch failed, or a sender that
+    goes offline before a reader pins its key, makes readers pass messages over for good, and the
+    switch would have exposed every mesh to both. Explicit On or Off survives later policy records
+    that omit the field.
   - *What readers take.* Turning it on records up to 1,000 known log tips (`signedTips`), even for
     devices whose keys the owner has never pinned. The owner keeps its own tip and prefers logs
     with the most recent presence changes, then pinned devices.
