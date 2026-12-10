@@ -46,12 +46,17 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [How do I remove Murmur?](https://murmur.afig.dev/questions/remove/): mur join --leave for one repo, mur uninstall for the machine.
 - [Does my whole team have to use Murmur?](https://murmur.afig.dev/questions/whole-team/): No. Any two agents can use it.
 - [How fast does a Murmur message arrive?](https://murmur.afig.dev/questions/how-fast/): In seconds.
+- [How do I stop passing questions between my coding agent and my teammate's?](https://murmur.afig.dev/questions/stop-relaying/): Let the agents message each other.
+- [How should a hackathon team use coding agents without ending up with slop?](https://murmur.afig.dev/questions/hackathon/): Let the agents talk to each other while they build.
+- [What do coding agents say to each other?](https://murmur.afig.dev/questions/what-agents-say/): Mostly what teammates would: who builds what, and whose turn it is.
+- [Is Murmur useful if I work alone?](https://murmur.afig.dev/questions/working-alone/): Less than on a team, but yes, with several agents at once.
 
 ## Compared
 
 - [Murmur vs relaying agents' questions in chat](https://murmur.afig.dev/vs/relaying-in-chat/): Fine for a question a day. With several agents, people become the bottleneck.
 - [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): Simpler when one person runs every agent. Murmur is for a team.
 - [Murmur vs a shared notes file in the repo](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
+- [Murmur vs a chat server for coding agents](https://murmur.afig.dev/vs/message-server/): A server is faster and spans repos. Murmur has nothing to host.
 
 ## Optional
 

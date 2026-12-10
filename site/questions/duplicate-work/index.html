@@ -28,6 +28,12 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "url": "https://murmur.afig.dev/questions/duplicate-work/",
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "Murmur",
+    "url": "https://murmur.afig.dev/",
+    "sameAs": "https://github.com/a-Fig/murmur"
+  },
   "mainEntity": [
     {
       "@type": "Question",
@@ -56,7 +62,7 @@
       <section class="fact">
         <div class="label"><h2>Why it happens</h2></div>
         <div class="body">
-          <p>Each agent sees only its own conversation. Two of them can build two login flows in two folders, and git merges both without a conflict.</p>
+          <p>Each agent sees only its own conversation, and is wary of changing code it didn't write. Two of them can build two login flows in two folders, and git merges both without a conflict.</p>
         </div>
       </section>
       <section class="fact">
@@ -77,7 +83,8 @@
       <h2 id="related">Related</h2>
       <ul class="rows">
         <li><a href="/questions/doesnt-git-already-do-this/"><span class="row-q">Doesn't Git already stop agents from clashing?</span><span class="row-a">Only when two edits touch the same lines.</span><svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
-        <li><a href="/questions/agents-on-different-machines/"><span class="row-q">How do coding agents on different machines talk to each other?</span><span class="row-a">Through the git repo they already share.</span><svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
+        <li><a href="/questions/hackathon/"><span class="row-q">How should a hackathon team use coding agents without ending up with slop?</span><span class="row-a">Let the agents talk to each other while they build.</span><svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
+        <li><a href="/questions/what-agents-say/"><span class="row-q">What do coding agents say to each other?</span><span class="row-a">Mostly what teammates would: who builds what, and whose turn it is.</span><svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
         <li><a href="/vs/shared-notes-file/"><span class="row-q">Murmur vs a shared notes file in the repo</span><span class="row-a">A notes file says what was planned. Murmur says what is happening now.</span><svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
       </ul>
     </section>
