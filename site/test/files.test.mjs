@@ -295,3 +295,12 @@ test('the questions index\'s sentence can reach every question, and each choice 
   for (const f of fors.slice(1)) assert.ok(tags.some(t => t.for.includes(f)), `no question for "${f}"`);
   for (const a of abouts.slice(1)) assert.ok(tags.some(t => t.about === a), `no question about "${a}"`);
 });
+
+test('each answer page\'s back button leads to its index, not the home page', () => {
+  for (const dir of ['questions', 'vs']) {
+    for (const slug of readdirSync(join(root, dir), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)) {
+      const html = read(`${dir}/${slug}/index.html`);
+      assert.match(html, new RegExp(`<a class="back" href="/${dir}/">`), `${dir}/${slug}`);
+    }
+  }
+});
