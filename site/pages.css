@@ -1,4 +1,4 @@
-/* The plain pages: /about/, /privacy/ and /contact/. One stylesheet for the three, in the home
+/* The plain pages: /about/, /privacy/, /contact/, /questions/ and /vs/. One stylesheet for them, in the home
    page's terms: its four colors and their mixes, Inter, the reeds and grain over the blue, a cream
    sheet with a rounded top, and Setup's ruled list for the facts. */
 :root {
@@ -133,6 +133,122 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 .foot-logo svg { display: block; fill: currentColor; }
 .foot-logo:hover { color: var(--blue); }
 
+/* The question and comparison pages (/questions/, /vs/). The question is the title, its answer
+   the lead, so the answer is the first thing a reader or an AI search engine finds. */
+h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
+.lead code { padding: 1px 6px; border-radius: 6px; background: rgba(14, 27, 69, .28); color: var(--cream); }
+/* The short answer, in the title's butter, on a line of its own; the why follows in the lead's size. */
+.lead strong { display: block; margin-bottom: 12px; font-size: clamp(22px, 2.2vw, 28px); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; color: var(--butter); }
+/* On a question or comparison page the blue holds only the question; the answer opens the cream
+   sheet, so the page reads as question above, answer below. The short answer is the headline, in
+   ink; the why follows it. */
+.answer { max-width: 720px; margin-bottom: clamp(36px, 6vh, 56px); font-size: clamp(18px, 1.6vw, 21px); font-weight: 500; line-height: 1.55; letter-spacing: -.008em; color: var(--ink-soft); text-wrap: pretty; }
+.answer strong { display: block; margin-bottom: 14px; font-size: clamp(26px, 2.9vw, 36px); font-weight: 700; letter-spacing: -.025em; line-height: 1.2; color: var(--ink); text-wrap: balance; }
+.answer a { color: var(--blue); font-weight: 600; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.answer code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color: var(--badge-ink); font-family: var(--mono); font-size: .88em; }
+/* Jump links to the index's groups, as glass pills like the back button. */
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.jump a { padding: 7px 14px; border-radius: 999px; background: rgba(255, 251, 234, .06); box-shadow: inset 0 0 0 1px rgba(255, 251, 234, .3); color: var(--cream); font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color .3s var(--ease), color .3s var(--ease); }
+.jump a:hover { background: var(--butter); color: var(--ink); }
+.jump a:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
+.group { scroll-margin-top: 24px; }
+.more-link { margin-top: 16px; font-size: 15.5px; }
+.more-link a { color: var(--blue); font-weight: 600; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.more-link a::after { content: " →"; }
+.more-link a:hover { color: var(--ink); }
+
+/* Which to pick: two sheets, Murmur's first and in butter. Each sticks near the top as it scrolls
+   in, so the second slides up over the first and leaves its title showing, like a stack of sheets
+   (from OH Architecture's process rows, via the steal-great-ui swipe file). The padding under them
+   is how long the stack holds before it scrolls away. */
+.verdict { --peek: 62px; --stick: 20px; display: grid; gap: 16px; margin-top: clamp(36px, 6vh, 56px); padding-bottom: clamp(48px, 14vh, 140px); }
+.pick { position: sticky; top: var(--stick); display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-height: clamp(180px, 26vh, 240px); padding: 22px 26px 28px; border-radius: 22px; background: var(--cream); box-shadow: inset 0 0 0 1px var(--line), 0 -14px 32px -18px rgba(14, 27, 69, .22); }
+.pick + .pick { top: calc(var(--stick) + var(--peek)); }
+.pick h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.pick p { max-width: 34ch; font-size: clamp(21px, 2.3vw, 28px); font-weight: 600; letter-spacing: -.02em; line-height: 1.3; text-wrap: pretty; }
+.pick.us { background: var(--butter); box-shadow: none; }
+.pick.us h2 { color: var(--ink); }
+
+/* The questions index opens on a sentence with two blanks, who you are and what you want to know,
+   that narrows the list (the fill-in-the-blank form, via the steal-great-ui swipe file). A script
+   shows it; without one, every question shows. */
+.ask-filter { margin-bottom: clamp(36px, 6vh, 56px); padding: clamp(24px, 4vw, 40px); border-radius: 22px; background: var(--butter); color: var(--ink); }
+.ask-filter[hidden], .group[hidden], .rows li[hidden] { display: none; }
+.ask-line { font-size: clamp(23px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; line-height: 1.55; text-wrap: balance; }
+.blank select { appearance: none; field-sizing: content; max-width: 100%; padding: 0 1.05em 0 .12em; border: 0; border-bottom: 3px solid var(--ink); border-radius: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23225BFF'/%3E%3C/svg%3E") no-repeat right .1em center / .5em; color: var(--blue); font: inherit; letter-spacing: inherit; cursor: pointer; transition: border-color .3s var(--ease); }
+.blank select:hover { border-bottom-color: var(--blue); }
+.blank select:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
+.blank option { font-size: 16px; font-weight: 500; color: var(--ink); }
+.ask-count { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.verdict + .note { margin-top: 20px; }
+
+/* Murmur in short, at the end of every answer page: for a reader who arrived from a search. */
+.pitch { position: relative; isolation: isolate; overflow: clip; margin-top: clamp(40px, 7vh, 64px); padding: clamp(26px, 4vw, 40px); border-radius: 22px; background: var(--blue); color: var(--cream); }
+.pitch::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--flutes); background-blend-mode: soft-light; opacity: .7; }
+.pitch-t { max-width: 30ch; font-size: clamp(22px, 2.4vw, 30px); font-weight: 700; letter-spacing: -.025em; line-height: 1.2; color: var(--butter); text-wrap: balance; }
+.pitch-s { max-width: 56ch; margin-top: 12px; font-size: 16px; line-height: 1.55; text-wrap: pretty; }
+.pitch-s code { background: rgba(14, 27, 69, .3); color: var(--cream); }
+.pitch-go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 22px; }
+.pitch .button { background: var(--butter); color: var(--ink); }
+.pitch .button:hover { background: var(--cream); }
+.sheet .pitch .button:focus-visible, .sheet .pitch a:focus-visible { outline-color: var(--cream); }
+.pitch .quiet { color: var(--cream); text-decoration-color: color-mix(in srgb, var(--cream) 45%, transparent); }
+.pitch .quiet:hover { text-decoration-color: var(--cream); }
+
+/* A list of linked rows, after the ruled list above: each row nudges right on hover, and an
+   arrow comes in at its end. */
+.group + .group, .facts + .related, .compare-wrap + .facts { margin-top: clamp(36px, 6vh, 56px); }
+.group h2, .related h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 12px; }
+.related { margin-top: clamp(36px, 6vh, 56px); }
+.rows { list-style: none; padding: 0; border-top: 2px solid var(--ink); }
+.rows li { border-bottom: 1px solid var(--line); }
+.rows a { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 20px; align-items: baseline; column-gap: 28px; padding: 18px 4px 19px 0; color: var(--ink); text-decoration: none; transition: padding .45s var(--ease), background-color .45s var(--ease); border-radius: 12px; }
+.row-q { font-size: 17px; font-weight: 600; letter-spacing: -.012em; line-height: 1.4; text-wrap: balance; }
+.row-a { font-size: 15.5px; line-height: 1.55; color: var(--ink-soft); text-wrap: pretty; }
+.rows .go { align-self: center; width: 18px; height: 18px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: translateX(-10px); transition: opacity .3s ease, transform .45s var(--ease); }
+.rows a:hover { padding-left: 14px; padding-right: 14px; background: color-mix(in srgb, var(--butter) 55%, transparent); }
+.rows a:hover .go, .rows a:focus-visible .go { opacity: 1; transform: none; }
+.rows a:hover .row-q { color: var(--ink); }
+.sheet .rows a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 12px; }
+
+/* Comparison tables: Murmur's column carries the one accent. */
+.compare-wrap { overflow-x: auto; border-top: 2px solid var(--ink); }
+.compare { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 15.5px; line-height: 1.55; }
+.compare th, .compare td { padding: 16px 16px 17px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.compare thead th { padding-top: 14px; padding-bottom: 14px; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.compare tbody th { width: 24%; padding-left: 0; font-weight: 700; letter-spacing: -.01em; }
+.compare td { color: var(--ink-soft); }
+.compare .us { background: color-mix(in srgb, var(--butter) 70%, transparent); color: var(--ink); }
+.compare thead .us { color: var(--ink); border-radius: 12px 12px 0 0; }
+.compare tbody tr:last-child .us { border-radius: 0 0 12px 12px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Rows settle into place as they scroll in, where the browser can tie that to scrolling. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rows li, .compare tbody tr { animation: settle linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+}
+@keyframes settle { from { opacity: 0; transform: translateY(14px); } }
+
+@media (max-width: 720px) {
+  .rows a { grid-template-columns: minmax(0, 1fr) 18px; row-gap: 4px; }
+  .row-a { grid-column: 1; }
+  .rows .go { grid-row: 1 / span 2; grid-column: 2; }
+  .row-q { font-size: 16.5px; }
+  /* A table too wide for a phone stacks: each row is its criterion, then each side, labelled. */
+  .compare-wrap { overflow: visible; }
+  .compare { min-width: 0; }
+  .compare thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .compare tr { display: block; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
+  .compare th, .compare td { display: block; padding: 0; border: 0; }
+  .compare tbody th { width: auto; margin-bottom: 8px; }
+  .compare td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  .compare td.us { margin-top: 10px; padding: 10px 12px 12px; border-radius: 10px; }
+  .compare tbody tr:last-child .us { border-radius: 10px; }
+  .verdict { --peek: 56px; }
+  .pick { min-height: 190px; padding: 20px 20px 24px; }
+}
 @media (max-width: 720px) {
   .fact { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 20px 0 22px; }
   .body p, .body li { font-size: 15.5px; }
@@ -141,4 +257,5 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 @media (prefers-reduced-motion: reduce) {
   .back, .back .arrow, .button { transition: none; }
   .back:hover .arrow { transform: none; }
+  .rows a, .rows .go { transition: none; }
 }
