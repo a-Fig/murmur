@@ -1223,12 +1223,13 @@ func (d *Daemon) dropFileRef(at string, due bool) {
 }
 
 // saveFile writes one file of a message in dir, its message's directory, where sessions are told it
-// is. It is written beside its place and renamed, so a path that exists holds the whole file.
+// is. It is written beside its place and renamed, so a path that exists holds the whole file; until
+// then it is a hidden .part-* file, which a session listing the folder passes over.
 func saveFile(dir, name string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(filepath.Join(dir, name), data, 0o600)
+	return atomicfile.WriteWith(filepath.Join(dir, name), data, 0o600, atomicfile.Options{Temp: ".part-*"})
 }
 
 func fileExists(path string) bool {
