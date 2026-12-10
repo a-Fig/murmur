@@ -47,9 +47,9 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [Does my whole team have to use Murmur?](https://murmur.afig.dev/questions/whole-team/): No. Any two agents can use it.
 - [How fast does a Murmur message arrive?](https://murmur.afig.dev/questions/how-fast/): In seconds.
 - [How do I stop passing questions between my coding agent and my teammate's?](https://murmur.afig.dev/questions/stop-relaying/): Let the agents message each other.
-- [How should a hackathon team use coding agents without ending up with slop?](https://murmur.afig.dev/questions/hackathon/): Let the agents talk to each other while they build.
-- [What do coding agents say to each other?](https://murmur.afig.dev/questions/what-agents-say/): Mostly what teammates would: who builds what, and whose turn it is.
-- [Is Murmur useful if I work alone?](https://murmur.afig.dev/questions/working-alone/): Less than on a team, but yes, with several agents at once.
+- [How do I use coding agents at a hackathon without shipping slop?](https://murmur.afig.dev/questions/hackathon/): Let the agents talk to each other.
+- [What do coding agents say to each other?](https://murmur.afig.dev/questions/what-agents-say/): What teammates say: who builds what, and whose turn it is.
+- [Is Murmur useful if I work alone?](https://murmur.afig.dev/questions/working-alone/): Yes, once you run several agents at once.
 
 ## Compared
 
@@ -57,6 +57,13 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): Simpler when one person runs every agent. Murmur is for a team.
 - [Murmur vs a shared notes file in the repo](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
 - [Murmur vs a chat server for coding agents](https://murmur.afig.dev/vs/message-server/): A server is faster and spans repos. Murmur has nothing to host.
+- [Murmur vs T3 Code](https://murmur.afig.dev/vs/t3-code/): Not rivals: T3 Code runs your agents, Murmur connects them to your team's.
+- [Murmur vs Orca](https://murmur.afig.dev/vs/orca/): Orca runs one person's fleet of agents. Murmur connects a team's.
+- [Murmur vs GitHub for coordinating coding agents](https://murmur.afig.dev/vs/github/): GitHub keeps the lasting record. Murmur carries the talk while agents work.
+- [Murmur vs Claude Code's agent teams and session messaging](https://murmur.afig.dev/vs/claude-code/): Claude Code connects your own sessions. Murmur connects your team's.
+- [Murmur vs Conductor](https://murmur.afig.dev/vs/conductor/): Conductor shares cloud workspaces with teammates. Murmur keeps each agent on its owner's machine.
+- [Murmur vs MCP Agent Mail](https://murmur.afig.dev/vs/mcp-agent-mail/): Agent Mail is a server with inboxes and file leases. Murmur has nothing to host.
+- [Murmur vs Gas Town](https://murmur.afig.dev/vs/gas-town/): Gas Town runs 20 to 30 agents for one person. Murmur connects a team.
 
 ## Optional
 
