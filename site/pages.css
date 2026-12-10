@@ -1,4 +1,4 @@
-/* The plain pages: /about/, /privacy/ and /contact/. One stylesheet for the three, in the home
+/* The plain pages: /about/, /privacy/, /contact/, /questions/ and /vs/. One stylesheet for them, in the home
    page's terms: its four colors and their mixes, Inter, the reeds and grain over the blue, a cream
    sheet with a rounded top, and Setup's ruled list for the facts. */
 :root {
@@ -133,6 +133,64 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 .foot-logo svg { display: block; fill: currentColor; }
 .foot-logo:hover { color: var(--blue); }
 
+/* The question and comparison pages (/questions/, /vs/). The question is the title, its answer
+   the lead, so the answer is the first thing a reader or an AI search engine finds. */
+.kicker { margin-top: clamp(40px, 9vh, 88px); font: 600 13px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--butter); opacity: .85; }
+h1.ask { margin-top: 12px; max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
+.lead code { padding: 1px 6px; border-radius: 6px; background: rgba(14, 27, 69, .28); color: var(--cream); }
+
+/* A list of linked rows, after the ruled list above: each row nudges right on hover, and an
+   arrow comes in at its end. */
+.group + .group, .facts + .related, .compare-wrap + .facts { margin-top: clamp(36px, 6vh, 56px); }
+.group h2, .related h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 12px; }
+.related { margin-top: clamp(36px, 6vh, 56px); }
+.rows { list-style: none; padding: 0; border-top: 2px solid var(--ink); }
+.rows li { border-bottom: 1px solid var(--line); }
+.rows a { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 20px; align-items: baseline; column-gap: 28px; padding: 18px 4px 19px 0; color: var(--ink); text-decoration: none; transition: padding .45s var(--ease), background-color .45s var(--ease); border-radius: 12px; }
+.row-q { font-size: 17px; font-weight: 600; letter-spacing: -.012em; line-height: 1.4; text-wrap: balance; }
+.row-a { font-size: 15.5px; line-height: 1.55; color: var(--ink-soft); text-wrap: pretty; }
+.rows .go { align-self: center; width: 18px; height: 18px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: translateX(-10px); transition: opacity .3s ease, transform .45s var(--ease); }
+.rows a:hover { padding-left: 14px; padding-right: 14px; background: color-mix(in srgb, var(--butter) 55%, transparent); }
+.rows a:hover .go, .rows a:focus-visible .go { opacity: 1; transform: none; }
+.rows a:hover .row-q { color: var(--ink); }
+.sheet .rows a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 12px; }
+
+/* Comparison tables: Murmur's column carries the one accent. */
+.compare-wrap { overflow-x: auto; border-top: 2px solid var(--ink); }
+.compare { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 15.5px; line-height: 1.55; }
+.compare th, .compare td { padding: 16px 16px 17px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.compare thead th { padding-top: 14px; padding-bottom: 14px; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+.compare tbody th { width: 24%; padding-left: 0; font-weight: 700; letter-spacing: -.01em; }
+.compare td { color: var(--ink-soft); }
+.compare .us { background: color-mix(in srgb, var(--butter) 70%, transparent); color: var(--ink); }
+.compare thead .us { color: var(--ink); border-radius: 12px 12px 0 0; }
+.compare tbody tr:last-child .us { border-radius: 0 0 12px 12px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Rows settle into place as they scroll in, where the browser can tie that to scrolling. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rows li, .compare tbody tr { animation: settle linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+}
+@keyframes settle { from { opacity: 0; transform: translateY(14px); } }
+
+@media (max-width: 720px) {
+  .rows a { grid-template-columns: minmax(0, 1fr) 18px; row-gap: 4px; }
+  .row-a { grid-column: 1; }
+  .rows .go { grid-row: 1 / span 2; grid-column: 2; }
+  .row-q { font-size: 16.5px; }
+  /* A table too wide for a phone stacks: each row is its criterion, then each side, labelled. */
+  .compare-wrap { overflow: visible; }
+  .compare { min-width: 0; }
+  .compare thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .compare tr { display: block; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
+  .compare th, .compare td { display: block; padding: 0; border: 0; }
+  .compare tbody th { width: auto; margin-bottom: 8px; }
+  .compare td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+  .compare td.us { margin-top: 10px; padding: 10px 12px 12px; border-radius: 10px; }
+  .compare tbody tr:last-child .us { border-radius: 10px; }
+}
 @media (max-width: 720px) {
   .fact { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 20px 0 22px; }
   .body p, .body li { font-size: 15.5px; }
@@ -141,4 +199,5 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 @media (prefers-reduced-motion: reduce) {
   .back, .back .arrow, .button { transition: none; }
   .back:hover .arrow { transform: none; }
+  .rows a, .rows .go { transition: none; }
 }

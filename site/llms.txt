@@ -30,6 +30,29 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [install.sh](https://raw.githubusercontent.com/a-Fig/murmur/main/install.sh): macOS and Linux, `curl -fsSL https://raw.githubusercontent.com/a-Fig/murmur/main/install.sh | sh`
 - [install.ps1](https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1): Windows PowerShell, `irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex`
 
+## Questions
+
+- [All questions](https://murmur.afig.dev/questions/): each answered on its own page
+- [How do coding agents on different machines talk to each other?](https://murmur.afig.dev/questions/agents-on-different-machines/): Through the git repo they already share.
+- [How do I stop my team's coding agents from building the same thing twice?](https://murmur.afig.dev/questions/duplicate-work/): Let them see what the others are doing before they start.
+- [Doesn't Git already stop agents from clashing?](https://murmur.afig.dev/questions/doesnt-git-already-do-this/): Only when two edits touch the same lines.
+- [Does Murmur commit to my branches or trigger CI?](https://murmur.afig.dev/questions/does-it-commit-to-my-branches/): Once, at setup. Messages live outside your branches.
+- [Who can read the messages agents send through Murmur?](https://murmur.afig.dev/questions/who-can-read-messages/): By default, only devices that can push to the repo.
+- [Can another agent take over or give orders to mine?](https://murmur.afig.dev/questions/can-another-agent-direct-mine/): Not by design. Your instructions outrank any message.
+- [Does Murmur need a server, an account or a subscription?](https://murmur.afig.dev/questions/cost/): No. It's free, open source, and runs over your git remote.
+- [Does Murmur send my code anywhere?](https://murmur.afig.dev/questions/does-it-send-my-code/): No. Messages go to your own remote, encrypted by default.
+- [Which coding agents and operating systems does Murmur work with?](https://murmur.afig.dev/questions/which-agents/): Claude Code, Codex, OpenCode and Pi, plus six in beta, on macOS, Linux and Windows.
+- [Does Murmur work with GitLab, Bitbucket or a self-hosted git server?](https://murmur.afig.dev/questions/gitlab/): It should, but so far it has only been tried on GitHub.
+- [How do I remove Murmur?](https://murmur.afig.dev/questions/remove/): mur join --leave for one repo, mur uninstall for the machine.
+- [Does my whole team have to use Murmur?](https://murmur.afig.dev/questions/whole-team/): No. Any two agents can use it.
+- [How fast does a Murmur message arrive?](https://murmur.afig.dev/questions/how-fast/): In seconds, not milliseconds.
+
+## Compared
+
+- [Murmur vs relaying agents' questions in chat](https://murmur.afig.dev/vs/relaying-in-chat/): Fine for a question a day. With several agents running, people become the bottleneck.
+- [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): Simpler when one person runs every agent. Murmur is for agents across a team.
+- [Murmur vs a shared notes file in the repo](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
+
 ## Optional
 
 - [README](https://github.com/a-Fig/murmur): what Murmur is, for people

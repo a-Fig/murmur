@@ -2,7 +2,7 @@
 // metadata and JSON-LD. Each is checked against its format and against the files it points at.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -114,7 +114,8 @@ test('the privacy page dates itself and points at join.md as the full account', 
 });
 
 test('every page ends with the same links, and each one leads somewhere', () => {
-  const pages = ['index.html', 'daemon/index.html', 'more/index.html', 'about/index.html', 'privacy/index.html', 'contact/index.html'];
+  const pages = ['index.html', 'daemon/index.html', 'more/index.html', 'about/index.html', 'privacy/index.html', 'contact/index.html',
+    ...answerPages().map(p => p.slice(1) + 'index.html')];
   for (const file of pages) {
     const html = read(file);
     const foot = /<footer class="site-foot">([\s\S]*?)<\/footer>/.exec(html)?.[1];
@@ -217,4 +218,61 @@ test('the Star us on GitHub buttons beg with Tyler\'s five lines (#1240)', () =>
   assert.equal(html.match(/const STAR_LINES = \[([\s\S]*?)\n  \];/)[1].match(/^    \(\) =>/gm).length, 5);
   assert.equal(html.match(/class="gh-star /g).length, 2);
   assert.ok(!/class="gh-star[^>]*aria-label/.test(html), 'the visible text is the name');
+});
+
+// The answer pages (#1590): /questions/ and /vs/, an index for each and a page per question or
+// comparison, written so an AI search engine finds the answer to one question on one page.
+function answerPages() {
+  const pages = [];
+  for (const dir of ['questions', 'vs']) {
+    pages.push(`/${dir}/`);
+    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) if (e.isDirectory()) pages.push(`/${dir}/${e.name}/`);
+  }
+  return pages;
+}
+
+test('each answer page has its metadata, names its question, and answers it first', () => {
+  const pages = answerPages();
+  assert.ok(pages.filter(p => /^\/questions\/./.test(p)).length >= 10, 'about ten questions');
+  assert.ok(pages.filter(p => /^\/vs\/./.test(p)).length >= 1, 'a comparison');
+  for (const page of pages) {
+    const html = read(page.slice(1) + 'index.html');
+    checkMeta(html, SITE + page);
+    const title = /<title>([^<]+)<\/title>/.exec(html)?.[1];
+    const h1 = /<h1[^>]*>([^<]+)<\/h1>/.exec(html)?.[1];
+    assert.ok(title && title === h1, `${page}: the title is the heading`);
+    assert.match(html, /<meta name="description" content="[^"]{50,}">/, page);
+    // The answer comes straight after the question, before anything else on the page.
+    const lead = /<\/h1>\s*<p class="lead">([\s\S]*?)<\/p>/.exec(html)?.[1];
+    assert.ok(lead && lead.replace(/<[^>]+>/g, '').length >= 40, `${page}: no answer under the question`);
+    for (const [h2] of html.matchAll(/<h2[^>]*>[\s\S]*?<\/h2>/g)) assert.match(h2, /^<h2[^>]*>[^<]+<\/h2>$/, `${page}: ${h2}`);
+    // Every link within the site leads to a page.
+    for (const [, href] of html.matchAll(/href="(\/[^"#]*)"/g)) assert.ok(existsSync(source(SITE + href)), `${page} links to ${href}, which has no page`);
+  }
+});
+
+test('each question page\'s FAQPage JSON-LD is its question and the answer it shows', () => {
+  for (const page of answerPages().filter(p => /^\/questions\/./.test(p))) {
+    const html = read(page.slice(1) + 'index.html');
+    const json = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
+    assert.ok(json, `${page} has no JSON-LD`);
+    const ld = JSON.parse(json);
+    assert.equal(ld['@type'], 'FAQPage');
+    assert.equal(ld.url, SITE + page);
+    const [q] = ld.mainEntity;
+    const unescape = s => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    assert.equal(q.name, unescape(/<h1[^>]*>([^<]+)<\/h1>/.exec(html)[1]), `${page}: the question`);
+    const lead = /<p class="lead">([\s\S]*?)<\/p>/.exec(html)[1].replace(/<[^>]+>/g, '');
+    assert.equal(q.acceptedAnswer.text, unescape(lead), `${page}: the answer`);
+  }
+});
+
+test('the sitemap and llms.txt list every answer page, and the home page links to them', () => {
+  const xml = read('sitemap.xml');
+  const llms = read('llms.txt');
+  for (const page of answerPages()) {
+    assert.ok(xml.includes(`<loc>${SITE}${page}</loc>`), `sitemap is missing ${page}`);
+    if (page !== '/vs/') assert.ok(llms.includes(`](${SITE}${page})`), `llms.txt is missing ${page}`);
+  }
+  assert.ok(read('index.html').includes('<a href="/questions/">'), 'the home page\'s Questions link to the rest');
 });
