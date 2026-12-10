@@ -150,13 +150,29 @@ h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
 .more-link a::after { content: " →"; }
 .more-link a:hover { color: var(--ink); }
 
-/* Which to pick: two cards, Murmur's first and in butter. */
-.verdict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: clamp(36px, 6vh, 56px); }
-.pick { padding: 22px 24px 24px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); }
+/* Which to pick: two sheets, Murmur's first and in butter. Each sticks near the top as it scrolls
+   in, so the second slides up over the first and leaves its title showing, like a stack of sheets
+   (from OH Architecture's process rows, via the steal-great-ui swipe file). The padding under them
+   is how long the stack holds before it scrolls away. */
+.verdict { --peek: 62px; --stick: 20px; display: grid; gap: 16px; margin-top: clamp(36px, 6vh, 56px); padding-bottom: clamp(48px, 14vh, 140px); }
+.pick { position: sticky; top: var(--stick); display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-height: clamp(180px, 26vh, 240px); padding: 22px 26px 28px; border-radius: 22px; background: var(--cream); box-shadow: inset 0 0 0 1px var(--line), 0 -14px 32px -18px rgba(14, 27, 69, .22); }
+.pick + .pick { top: calc(var(--stick) + var(--peek)); }
 .pick h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
-.pick p { margin-top: 10px; font-size: 17px; line-height: 1.55; text-wrap: pretty; }
+.pick p { max-width: 34ch; font-size: clamp(21px, 2.3vw, 28px); font-weight: 600; letter-spacing: -.02em; line-height: 1.3; text-wrap: pretty; }
 .pick.us { background: var(--butter); box-shadow: none; }
 .pick.us h2 { color: var(--ink); }
+
+/* The questions index opens on a sentence with two blanks, who you are and what you want to know,
+   that narrows the list (the fill-in-the-blank form, via the steal-great-ui swipe file). A script
+   shows it; without one, every question shows. */
+.ask-filter { margin-bottom: clamp(36px, 6vh, 56px); padding: clamp(24px, 4vw, 40px); border-radius: 22px; background: var(--butter); color: var(--ink); }
+.ask-filter[hidden], .group[hidden], .rows li[hidden] { display: none; }
+.ask-line { font-size: clamp(23px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; line-height: 1.55; text-wrap: balance; }
+.blank select { appearance: none; field-sizing: content; max-width: 100%; padding: 0 1.05em 0 .12em; border: 0; border-bottom: 3px solid var(--ink); border-radius: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23225BFF'/%3E%3C/svg%3E") no-repeat right .1em center / .5em; color: var(--blue); font: inherit; letter-spacing: inherit; cursor: pointer; transition: border-color .3s var(--ease); }
+.blank select:hover { border-bottom-color: var(--blue); }
+.blank select:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
+.blank option { font-size: 16px; font-weight: 500; color: var(--ink); }
+.ask-count { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
 .verdict + .note { margin-top: 20px; }
 
 /* Murmur in short, at the end of every answer page: for a reader who arrived from a search. */
@@ -223,8 +239,8 @@ h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
   .compare td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
   .compare td.us { margin-top: 10px; padding: 10px 12px 12px; border-radius: 10px; }
   .compare tbody tr:last-child .us { border-radius: 10px; }
-  .verdict { grid-template-columns: minmax(0, 1fr); }
-  .pick p { font-size: 16px; }
+  .verdict { --peek: 56px; }
+  .pick { min-height: 190px; padding: 20px 20px 24px; }
 }
 @media (max-width: 720px) {
   .fact { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 20px 0 22px; }

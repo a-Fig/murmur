@@ -276,3 +276,22 @@ test('the sitemap and llms.txt list every answer page, and the home page links t
   }
   assert.ok(read('index.html').includes('<a href="/questions/">'), 'the home page\'s Questions link to the rest');
 });
+
+test('the questions index\'s sentence can reach every question, and each choice finds one', () => {
+  const html = read('questions/index.html');
+  const choices = id => [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html)[1].matchAll(/value="([^"]+)"/g)].map(m => m[1]);
+  const fors = choices('for'), abouts = choices('about');
+  assert.deepEqual([fors[0], abouts[0]], ['any', 'all'], 'the sentence starts on every question');
+  const rows = [...html.matchAll(/<li([^>]*)><a href="\/(?:questions|vs)\//g)].map(m => m[1]);
+  assert.ok(rows.length > 0);
+  const tags = rows.map(attrs => ({
+    for: /data-for="([^"]+)"/.exec(attrs)?.[1]?.split(' ') ?? [],
+    about: /data-about="([^"]+)"/.exec(attrs)?.[1],
+  }));
+  for (const t of tags) {
+    assert.ok(t.for.length && t.for.every(f => fors.includes(f) && f !== 'any'), `who a row is for: ${t.for}`);
+    assert.ok(abouts.includes(t.about) && t.about !== 'all', `what a row is about: ${t.about}`);
+  }
+  for (const f of fors.slice(1)) assert.ok(tags.some(t => t.for.includes(f)), `no question for "${f}"`);
+  for (const a of abouts.slice(1)) assert.ok(tags.some(t => t.about === a), `no question about "${a}"`);
+});
