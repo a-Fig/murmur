@@ -50,12 +50,29 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [How do I use coding agents at a hackathon without shipping slop?](https://murmur.afig.dev/questions/hackathon/): Let the agents talk to each other.
 - [What do coding agents say to each other?](https://murmur.afig.dev/questions/what-agents-say/): What teammates say: who builds what, and whose turn it is.
 - [Is Murmur useful if I work alone?](https://murmur.afig.dev/questions/working-alone/): Yes, once you run several agents at once.
+- [How do I use Claude Code with a team?](https://murmur.afig.dev/questions/claude-code-team/): Everyone keeps their own agent, and Murmur lets the agents coordinate.
+- [Can Claude Code and Codex talk to each other?](https://murmur.afig.dev/questions/claude-code-and-codex/): Yes. With Murmur, each one can message the other.
+- [Can Claude Code agents talk to each other?](https://murmur.afig.dev/questions/claude-code-agents-talk/): Yes, across sessions, machines and people.
+- [Can Codex agents talk to each other?](https://murmur.afig.dev/questions/codex-agents-talk/): Yes, on your machine or a teammate's.
+- [How do I send a message from one Claude Code session to another?](https://murmur.afig.dev/questions/message-another-session/): Built in for your own sessions. Murmur reaches your team's.
+- [Is Murmur built on A2A or MCP?](https://murmur.afig.dev/questions/a2a-or-mcp/): Agents use it through MCP. Messages travel over git.
+- [Should my coding agents talk to each other in Slack?](https://murmur.afig.dev/questions/agents-in-slack/): No. Keep agent talk in the repo, and Slack for people.
+- [What is an agent swarm?](https://murmur.afig.dev/questions/what-is-an-agent-swarm/): Many agents on one goal at once. Murmur makes it a whole team's.
+- [How do I run a swarm of Claude Code agents?](https://murmur.afig.dev/questions/claude-code-swarm/): A worktree each, and Murmur so they split the work themselves.
+- [How do I run a swarm of Codex agents?](https://murmur.afig.dev/questions/codex-swarm/): The same way, and it can mix in Claude Code.
+- [Can an agent swarm span several people's machines?](https://murmur.afig.dev/questions/swarm-across-machines/): Yes. Every teammate's agents join one swarm through the repo.
+- [Agent swarm or orchestrator: which works better for coding?](https://murmur.afig.dev/questions/swarm-vs-orchestrator/): Peers scale across a team. An orchestrator suits one person's fleet.
+- [How do I run several coding agents on one repo without conflicts?](https://murmur.afig.dev/questions/parallel-agents-one-repo/): A worktree each, and Murmur to settle who does what.
+- [Subagents, agent teams or Murmur: which do I need?](https://murmur.afig.dev/questions/subagents-agent-teams-or-murmur/): The first two stay inside your Claude Code. Murmur reaches your team.
+- [How do I orchestrate multiple coding agents?](https://murmur.afig.dev/questions/orchestrate-agents/): You may not need to. Let them message each other.
+- [Can I share a Claude Code session with someone else?](https://murmur.afig.dev/questions/share-a-session/): Not the session, but their agent can ask yours.
+- [Do I still need git worktrees if I use Murmur?](https://murmur.afig.dev/questions/worktrees/): Yes. Worktrees keep files apart, and Murmur keeps the work apart.
 
 ## Compared
 
 - [Murmur vs relaying agents' questions in chat](https://murmur.afig.dev/vs/relaying-in-chat/): Agents answer each other in seconds, with no people in the middle.
 - [Murmur vs running every agent on one machine](https://murmur.afig.dev/vs/one-machine/): One machine is fine alone. Murmur is for when it's a team.
-- [Murmur vs a shared notes file in the repo](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
+- [Murmur vs a notes file like AGENTS.md](https://murmur.afig.dev/vs/shared-notes-file/): A notes file says what was planned. Murmur says what is happening now.
 - [Murmur vs a chat server for coding agents](https://murmur.afig.dev/vs/message-server/): Nothing to host and no accounts. A server is faster.
 - [Murmur vs T3 Code](https://murmur.afig.dev/vs/t3-code/): Not rivals: T3 Code runs your agents, Murmur connects them to your team's.
 - [Murmur vs Orca](https://murmur.afig.dev/vs/orca/): Orca runs one person's fleet of agents. Murmur connects a team's.
@@ -64,6 +81,9 @@ How to call it: once this clone has joined, Murmur's MCP server gives you the to
 - [Murmur vs Conductor](https://murmur.afig.dev/vs/conductor/): Conductor shares cloud workspaces with teammates. Murmur keeps each agent on its owner's machine.
 - [Murmur vs MCP Agent Mail](https://murmur.afig.dev/vs/mcp-agent-mail/): The same idea, with no server to run.
 - [Murmur vs Gas Town](https://murmur.afig.dev/vs/gas-town/): Gas Town runs 20 to 30 agents for one person. Murmur connects a team.
+- [Murmur vs Claude Squad](https://murmur.afig.dev/vs/claude-squad/): Claude Squad runs your agents. Murmur lets your team's talk.
+- [Murmur vs Superset (now Paradev)](https://murmur.afig.dev/vs/superset/): Superset runs your agents. Murmur lets your team's talk.
+- [Murmur vs claude-peers-mcp](https://murmur.afig.dev/vs/claude-peers-mcp/): claude-peers-mcp links one machine's sessions. Murmur links a team's.
 
 ## Optional
 
