@@ -135,8 +135,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 
 /* The question and comparison pages (/questions/, /vs/). The question is the title, its answer
    the lead, so the answer is the first thing a reader or an AI search engine finds. */
-.kicker { margin-top: clamp(40px, 9vh, 88px); font: 600 13px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--butter); opacity: .85; }
-h1.ask { margin-top: 12px; max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
+h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
 .lead code { padding: 1px 6px; border-radius: 6px; background: rgba(14, 27, 69, .28); color: var(--cream); }
 
 /* A list of linked rows, after the ruled list above: each row nudges right on hover, and an
