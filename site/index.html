@@ -1349,7 +1349,7 @@ void main() {
     <canvas class="cr-ring" aria-hidden="true"></canvas>
     <p class="cr-sr">Murmur lets agents in a shared repo DM one another, across machines and harnesses.</p>
     <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span> <span data-c>agents in a</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>shared repo</span></em></span> <span class="cr-l"><span data-c>DM one another,</span> <span data-c>across</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>machines</span></em> <span data-c>and harnesses.</span></span></p>
-    <template class="cr-phone"><span class="cr-l"><span data-c>Murmur</span> <span data-c>lets agents</span> <span data-c>in a</span></span> <span class="cr-l"><em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>shared repo</span></em> <span data-c>DM</span> <span data-c>each</span> <span data-c>other.</span></span></template>
+    <template class="cr-phone"><span class="cr-l"><span data-c>A</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v10.5h-9.5L6 19.5v-4H4z"/></svg><span data-c>group chat</span></em> <span data-c>for the</span> <span data-c>coding</span></span> <span class="cr-l"><span data-c>agents</span> <span data-c>working in</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>your repo.</span></em></span></template>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <p class="cr-sr" aria-live="polite"></p>
@@ -1366,7 +1366,10 @@ void main() {
   const line = root.querySelector('.cr-line');
   // A phone shows a shorter sentence, so it fits on two lines at headline size.
   const phoneLine = root.querySelector('template.cr-phone');
-  if (phoneLine && stage.getBoundingClientRect().width < 680) line.replaceChildren(phoneLine.content.cloneNode(true));
+  if (phoneLine && stage.getBoundingClientRect().width < 680) {
+    line.replaceChildren(phoneLine.content.cloneNode(true));
+    root.querySelector('.cr-sr:not([aria-live])').textContent = line.textContent.replace(/\s+/g, ' ').trim();
+  }
   const git = root.querySelector('.cr-git');
   const live = root.querySelector('.cr-sr[aria-live]');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
