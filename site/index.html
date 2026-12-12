@@ -1233,7 +1233,7 @@ void main() {
 
 <style>
   /* Crew Ring. Five agents (three on a phone) arrive as labelled cursors and type the sentence
-     together. Then a ring ripples out of "same GitHub repo" (the messages ride refs in it), each cursor tosses its tile
+     together. Then a ring ripples out of "same repo" (the messages ride refs in it), each cursor tosses its tile
      from its name tag onto the ring, the other agents drop in, and the ring turns slowly and steadily
      from then on. It takes about two seconds, so the ring is up before anyone scrolls past (#1556). Once it is built it is the polished
      ring: a question flies along the ring to an agent, its card shows beside that agent, the answer
@@ -1251,6 +1251,8 @@ void main() {
   .cr-js .cr-line { position: absolute; left: 50%; top: var(--cr-cy, 50%); translate: -50% -50%; margin: 0; transition: line-height .5s cubic-bezier(.65, 0, .35, 1), top .5s cubic-bezier(.65, 0, .35, 1); }
   .cr-js.cr-intro:not(.cr-measure) .cr-line { line-height: 1.98; }
   .cr-l { display: block; white-space: nowrap; }
+  /* The stage turns off selection so a drag spins the ring; the sentence turns it back on. */
+  .cr-js .cr-line, .cr-ready .cr-stage .cr-line { -webkit-user-select: text; user-select: text; cursor: text; }
   .cr-w { display: inline-block; white-space: nowrap; }
   .cr-c { font-style: normal; transition: color .1s linear; }
   .cr-ghost .cr-c { color: rgba(14, 27, 69, .13); }
@@ -1346,8 +1348,8 @@ void main() {
 <section id="what" class="cr">
   <div class="cr-stage">
     <canvas class="cr-ring" aria-hidden="true"></canvas>
-    <p class="cr-sr">Murmur lets coding agents on different machines send messages to other agents working in the same GitHub repo.</p>
-    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span> <span data-c>coding agents</span> <span data-c>on</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>different machines</span></em></span> <span class="cr-l"><span data-c>send messages</span> <span data-c>to other agents</span></span> <span class="cr-l"><span data-c>working in the</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>same GitHub repo.</span></em></span></p>
+    <p class="cr-sr">Murmur lets coding agents on different machines send messages to other agents working in the same repo.</p>
+    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets</span> <span data-c>coding agents</span> <span data-c>on</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>different machines</span></em></span> <span class="cr-l"><span data-c>send messages</span> <span data-c>to other agents</span></span> <span class="cr-l"><span data-c>working in the</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>same repo.</span></em></span></p>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <p class="cr-sr" aria-live="polite"></p>
@@ -1409,14 +1411,14 @@ void main() {
   ];
   const INTRO_TALK = 3;
   // How the scene opens, in seconds: about two to the finished ring (#1556). They type at once, quickly;
-  // `wait` is from the last letter to the ring rippling out of "same GitHub repo" (on a phone, time for the sentence
+  // `wait` is from the last letter to the ring rippling out of "same repo" (on a phone, time for the sentence
   // to move up first); then the cursors toss their tiles onto it, nearest to it first.
   const CF = small
     ? { T0: .2, TYPE: .018, STARTS: [0, .08, .16], top: .06, wait: .55, grow: .7, hop0: .02, hopStep: .06, hopDur: .6, join0: .25, joinStep: .07, ready: .9 }
     : { T0: .2, TYPE: .022, STARTS: [0, .1, .2, .3, .4], wait: .08, grow: .75, hop0: .02, hopStep: .05, hopDur: .62, join0: .3, joinStep: .09, ready: .9 };
   const nextPair = n => TALK[n < INTRO_TALK ? n : INTRO_TALK + (n - INTRO_TALK) % (TALK.length - INTRO_TALK)];
   // Seconds: from a landing to the reply; how long the last card stays; the pause before the next
-  // exchange. The ring turns DRIFT radians a second, from the moment it ripples out of "same GitHub repo".
+  // exchange. The ring turns DRIFT radians a second, from the moment it ripples out of "same repo".
   const REPLY = 1.8, SHOW = 3.1, NEXT = 1.1, DRIFT = .085;
 
   // Every typed letter becomes its own element, inside words that keep their letters on one line.
@@ -1436,7 +1438,7 @@ void main() {
       child.replaceWith(frag);
     }
   });
-  // The two highlights ("different machines", "same GitHub repo.") fill in as their letters are typed.
+  // The two highlights ("different machines", "same repo.") fill in as their letters are typed.
   const HL = [...line.querySelectorAll('.cr-hl')].map(el => {
     const c = el.querySelector('.cr-c'), a = TYPISTS.find(t => t.chars.includes(c));
     return { el, a, i0: a.chars.indexOf(c), len: el.querySelectorAll('.cr-c').length };
@@ -1638,7 +1640,7 @@ void main() {
 
   // ---- The ring -------------------------------------------------------------------------------------
   function ringShape() {
-    // While it ripples out of "same GitHub repo", the ring grows from the word to its full size.
+    // While it ripples out of "same repo", the ring grows from the word to its full size.
     const u = ringT0 < 0 ? 0 : clamp((T - ringT0) / CF.grow, 0, 1), e = 1 - (1 - u) * (1 - u);
     if (u >= 1 || !gitBox) return FULL;
     return { x: lerp(gitBox.x, cx, e), y: lerp(gitBox.y, cy, e), rx: lerp(gitBox.w * .55, A, e), ry: lerp(gitBox.h * .55, B, e), tl: lerp(0, tilt, e), u, al: clamp(u * 4, 0, 1), e };
@@ -1891,7 +1893,7 @@ void main() {
     T += dt;
     for (const a of TYPISTS) typist(a, dt);
 
-    // The sentence is typed: the ring ripples out of "same GitHub repo".
+    // The sentence is typed: the ring ripples out of "same repo".
     if (ringT0 < 0 && T > typedAt() + CF.wait) {
       ringT0 = T;
       const r = rel(git);
@@ -1980,7 +1982,8 @@ void main() {
   // ---- Input: drag to spin, press an agent to send -------------------------------------------------
   // A sideways drag turns the ring; one that starts up or down is left to scroll the page.
   stage.addEventListener('pointerdown', e => {
-    if (!ready || e.button > 0) return;
+    // A drag on the sentence selects its text instead.
+    if (!ready || e.button > 0 || line.contains(e.target)) return;
     const r = stage.getBoundingClientRect();
     // Grabbing the far side of the ring turns it the other way, as it would in the hand.
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), on: false, sign: e.clientY - r.top < cy - B * .35 ? -1 : 1 };
@@ -2025,6 +2028,14 @@ void main() {
       if (a.el.matches(':focus-visible')) focused = a.el;
     });
     a.el.addEventListener('blur', () => { if (focused === a.el) focused = null; });
+  });
+  // The sentence is split into a span per letter and laid out in lines, so a copy of it would carry
+  // stray line breaks; copy the selected words as one plain line.
+  line.addEventListener('copy', e => {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed) return;
+    e.clipboardData.setData('text/plain', sel.toString().replace(/\s+/g, ' ').trim());
+    e.preventDefault();
   });
   // Arrow keys go round the ring, left and right as it is seen from the front.
   stage.addEventListener('keydown', e => {
