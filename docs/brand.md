@@ -58,7 +58,8 @@ size in `lockup-on-blue.svg` and the letters at 145%, on the same base line: at 
 proportions the letters were small enough that the glass broke them apart. Both are blurred and bent
 by the glass, at under half the strength the Inter word had (11 against 24), which is the most the
 mark's eyes survive. The eyes of that mark, and of the one in the corner, follow the pointer by a few
-units; they stay holes cut from the designer's shapes, and nothing moves on a touch screen or with
+units; they stay holes cut from the designer's shapes. On a touch screen they look at the finger,
+and while the page scrolls, the way it is going (2026-12-12, #1595). Nothing moves with
 reduced motion.
 
 On a phone (600px and narrower, #498) the hero is cleaner: the wordmark alone in butter where the
