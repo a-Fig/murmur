@@ -2880,6 +2880,18 @@ void main() {
     scrim.addEventListener('click', () => open(false));
     dock.addEventListener('click', e => { if (e.target.closest('.dock-links a, .dock-cta')) open(false); });
     addEventListener('keydown', e => { if (e.key === 'Escape' && dock.classList.contains('open')) { open(false); toggle.focus(); } });
+    // A coding agent rarely runs on the phone in someone's hand, so where the phone has a share
+    // sheet the bar's button sends the setup prompt through it, to a laptop or a note (Tyler,
+    // 2026-12-12). Elsewhere, and if sharing fails, it stays the link to Setup that the markup has.
+    const cta = dock.querySelector('.dock-cta'), words = document.querySelector('#setup .cmd code');
+    if (navigator.share && words) {
+      cta.textContent = 'Send setup'; cta.setAttribute('role', 'button');
+      cta.addEventListener('click', async e => {
+        e.preventDefault();
+        try { await navigator.share({ text: words.textContent }); }
+        catch (err) { if (err.name !== 'AbortError') location.hash = 'setup'; }
+      });
+    }
     let now = null, queued = false;
     const place = () => {
       queued = false;
