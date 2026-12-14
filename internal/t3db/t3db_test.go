@@ -349,3 +349,181 @@ func TestStateOfFailsOnATimeItCannotRead(t *testing.T) {
 		t.Errorf("a run time that isn't a time gave no error")
 	}
 }
+
+func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
+	for _, wal := range []bool{false, true} {
+		name := "rollback"
+		if wal {
+			name = "wal"
+		}
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			w := open(t, t3.StateDB(home))
+			defer w.Close()
+			if wal {
+				if _, err := w.Exec(`PRAGMA journal_mode=WAL`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, s := range []string{
+				stateSchema,
+				`INSERT INTO orchestration_v2_projection_threads VALUES
+					('t1', 'First title', NULL, NULL, '{"modelSelection":{"model":"m1"}}'),
+					('t2', 'Second title', NULL, NULL, '{}')`,
+				`INSERT INTO orchestration_v2_projection_runs VALUES
+					('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
+			} {
+				if _, err := w.Exec(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			r := NewReader()
+			defer r.Close()
+			ctx := context.Background()
+
+			// Cold batch read: 1 query batch for all requested threads (including a missing one).
+			got, errs := r.StatesOf(ctx, "", home, []string{"t1", "t2", "missing"})
+			if errs["t1"] != nil || !got["t1"].Busy || got["t1"].Model != "m1" {
+				t.Fatalf("t1 = %+v, %v", got["t1"], errs["t1"])
+			}
+			if errs["t2"] != nil || got["t2"].Busy {
+				t.Fatalf("t2 = %+v, %v", got["t2"], errs["t2"])
+			}
+			if !errors.Is(errs["missing"], ErrNotFound) {
+				t.Fatalf("missing err = %v, want ErrNotFound", errs["missing"])
+			}
+			if n := r.queries.Load(); n != 1 {
+				t.Fatalf("queries after cold StatesOf = %d, want 1", n)
+			}
+
+			// Repeat StatesOf and StateOf with no DB change: 0 additional table queries.
+			got2, errs2 := r.StatesOf(ctx, "", home, []string{"t1", "t2", "missing"})
+			if errs2["t1"] != nil || got2["t1"] != got["t1"] || !errors.Is(errs2["missing"], ErrNotFound) {
+				t.Fatalf("cached StatesOf mismatch: %+v, %v", got2, errs2)
+			}
+			if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || st != got["t1"] {
+				t.Fatalf("cached StateOf = %+v, %v", st, err)
+			}
+			if n := r.queries.Load(); n != 1 {
+				t.Fatalf("queries after cached reads = %d, want 1", n)
+			}
+
+			// TitlesOf populates its cache in one batch, then TitleOf hits cache.
+			titles1, terrs1 := r.TitlesOf(ctx, "", home, []string{"t1", "t2", "missing"})
+			if terrs1["t1"] != nil || titles1["t1"] != "First title" || terrs1["t2"] != nil || titles1["t2"] != "Second title" || !errors.Is(terrs1["missing"], ErrNotFound) {
+				t.Fatalf("TitlesOf = %+v, %v", titles1, terrs1)
+			}
+			title2, err := r.TitleOf(ctx, "", home, "t1")
+			if err != nil || title2 != "First title" {
+				t.Fatalf("cached TitleOf(t1) = %q, %v", title2, err)
+			}
+			if n := r.queries.Load(); n != 2 {
+				t.Fatalf("queries after TitlesOf + cached TitleOf = %d, want 2", n)
+			}
+
+			// Writer modifies DB: PRAGMA data_version bumps, invalidating both state and title caches.
+			for _, s := range []string{
+				`UPDATE orchestration_v2_projection_threads SET title = 'Renamed' WHERE thread_id = 't1'`,
+				`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`,
+				`INSERT INTO orchestration_v2_projection_threads VALUES ('missing', 'Now here', NULL, NULL, '{"settledOverride":"settled"}')`,
+			} {
+				if _, err := w.Exec(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got3, errs3 := r.StatesOf(ctx, "", home, []string{"t1", "missing"})
+			if errs3["t1"] != nil || got3["t1"].Busy || got3["t1"].LastRun.IsZero() {
+				t.Fatalf("after write t1 = %+v, %v", got3["t1"], errs3["t1"])
+			}
+			if errs3["missing"] != nil || !got3["missing"].Settled {
+				t.Fatalf("after write missing = %+v, %v", got3["missing"], errs3["missing"])
+			}
+			title3, err := r.TitleOf(ctx, "", home, "t1")
+			if err != nil || title3 != "Renamed" {
+				t.Fatalf("after write TitleOf(t1) = %q, %v", title3, err)
+			}
+		})
+	}
+}
+
+func TestReaderStatesOfIsolatesPerThreadErrorsAndHandlesEdgeOrdinals(t *testing.T) {
+	home := t.TempDir()
+	db := open(t, t3.StateDB(home))
+	for _, s := range []string{
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES
+			('good', 't', NULL, NULL, '{"modelSelection":{"model":"ok"}}'),
+			('bad-time', 't', NULL, NULL, '{}'),
+			('neg-ord', 't', NULL, NULL, '{}'),
+			('null-ord', 't', NULL, NULL, '{}')`,
+		`INSERT INTO orchestration_v2_projection_runs VALUES
+			('r1', 'good', 'running', '2026-11-07T22:00:00.000Z', NULL, 1),
+			('r2', 'bad-time', 'completed', 'not-a-time', 'not-a-time', 1),
+			('r3', 'neg-ord', 'running', '2026-11-07T22:00:00.000Z', NULL, -2),
+			('r4', 'neg-ord', 'completed', '2026-11-07T22:00:00.000Z', '2026-11-07T22:01:00.000Z', -1),
+			('r5', 'null-ord', 'completed', '2026-11-07T22:00:00.000Z', '2026-11-07T22:01:00.000Z', NULL),
+			('r6', 'null-ord', 'running', '2026-11-07T22:00:00.000Z', NULL, 0)`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	r := NewReader()
+	defer r.Close()
+	got, errs := r.StatesOf(context.Background(), "", home, []string{"good", "bad-time", "neg-ord", "null-ord"})
+	if errs["good"] != nil || !got["good"].Busy || got["good"].Model != "ok" {
+		t.Errorf("good = %+v, %v", got["good"], errs["good"])
+	}
+	if errs["bad-time"] == nil || errors.Is(errs["bad-time"], ErrNotFound) {
+		t.Errorf("bad-time err = %v, want parse error", errs["bad-time"])
+	}
+	if _, ok := got["bad-time"]; ok {
+		t.Errorf("bad-time should not appear in states map")
+	}
+	// neg-ord: -1 > -2, so completed (-1) is newer than running (-2) -> Busy && Left.
+	if errs["neg-ord"] != nil || !got["neg-ord"].Busy || !got["neg-ord"].Left {
+		t.Errorf("neg-ord = %+v, %v; want Busy=true Left=true", got["neg-ord"], errs["neg-ord"])
+	}
+	// null-ord: 0 > NULL, so running (0) is newer than completed (NULL) -> Busy && !Left.
+	if errs["null-ord"] != nil || !got["null-ord"].Busy || got["null-ord"].Left {
+		t.Errorf("null-ord = %+v, %v; want Busy=true Left=false", got["null-ord"], errs["null-ord"])
+	}
+}
+
+func TestReaderReleaseReopensReplacedDatabase(t *testing.T) {
+	home := t.TempDir()
+	path := t3.StateDB(home)
+	writeDB := func(title string) {
+		db := open(t, path)
+		for _, s := range []string{
+			stateSchema,
+			`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', '` + title + `', NULL, NULL, '{}')`,
+		} {
+			if _, err := db.Exec(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+	}
+	writeDB("v1")
+
+	r := NewReader()
+	defer r.Close()
+	ctx := context.Background()
+	if got, err := r.TitleOf(ctx, "", home, "t1"); err != nil || got != "v1" {
+		t.Fatalf("v1 TitleOf = %q, %v", got, err)
+	}
+	// Release closes the handle so the file can be removed and recreated even on Windows.
+	r.Release()
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove after Release: %v", err)
+	}
+	writeDB("v2")
+	if got, err := r.TitleOf(ctx, "", home, "t1"); err != nil || got != "v2" {
+		t.Fatalf("v2 TitleOf = %q, %v", got, err)
+	}
+}

@@ -310,12 +310,6 @@ func (o *Options) defaults() {
 	if o.TitleEvery == 0 {
 		o.TitleEvery = 5 * time.Second
 	}
-	if o.ThreadState == nil {
-		o.ThreadState = t3db.StateOf
-	}
-	if o.ThreadOf == nil {
-		o.ThreadOf = t3db.ThreadOf
-	}
 	if o.CodexLineage == nil {
 		o.CodexLineage = title.CodexLineage
 	}
@@ -622,6 +616,10 @@ type Daemon struct {
 	// pushedAt is when a message last went into each session as a turn: the session is at work from
 	// then, as far as the wake setting goes, before anything else says so (see idleSinceLocked).
 	pushedAt map[string]time.Time
+	// t3 reuses a read-only SQLite connection and data_version cache for T3's state database
+	// while the daemon runs (created in Run, closed on exit). Nil outside Run (falls back to
+	// stateless t3db reads).
+	t3 *t3db.Reader
 	// threads is what T3's database last said about each T3 thread a session here is in, and
 	// threadWarned the threads whose state couldn't be read, logged once (see threads.go).
 	// threadRead is when the read that gave each thread's state began: a read that began after
@@ -1304,10 +1302,13 @@ func Run(ctx context.Context, opt Options) error {
 	if !d.consented() {
 		return ErrNoConsent
 	}
-	// From here the daemon's reads of commits share a git (#623). Deferred first, so it is closed
-	// last: the goodbye and whatever else runs on the way out can still read.
+	// From here the daemon's reads of commits share a git (#623), and its reads of T3's state
+	// database share a read-only SQLite connection and data_version cache. Deferred first, so both
+	// close after background loops drain.
 	d.repo.KeepReader()
 	defer d.repo.Close()
+	d.t3 = t3db.NewReader()
+	defer d.t3.Close()
 	clearStaleTemp(d.opt.GitDir, d.log) // a daemon stopped mid-fetch leaves no one else to do it
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

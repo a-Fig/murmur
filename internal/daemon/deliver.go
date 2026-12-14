@@ -1120,7 +1120,7 @@ func (d *Daemon) sendTurn(ctx context.Context, j *pushJob) error {
 // read.
 func (d *Daemon) t3RunGoing(ctx context.Context, j *pushJob, wake pageSettings) bool {
 	readAt := time.Now()
-	st, err := d.opt.ThreadState(ctx, j.route.T3CLI, j.route.T3Home, j.route.T3Thread)
+	st, err := d.readThreadState(ctx, j.route.T3CLI, j.route.T3Home, j.route.T3Thread)
 	if err != nil || !runGoing(st) {
 		return false
 	}

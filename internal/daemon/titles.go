@@ -56,12 +56,59 @@ func (d *Daemon) refreshTitles(ctx context.Context) {
 	}
 	d.mu.Unlock()
 
+	// Batch T3 title reads per database so an unchanged DB costs one PRAGMA data_version check
+	// and a changed DB reads every live T3 session's title in one query.
+	type t3Group struct{ cli, home string }
+	type t3Res struct {
+		raw string
+		err error
+	}
+	t3Groups := map[t3Group][]string{}
+	for _, j := range jobs {
+		if r := j.route; r.T3CLI != "" && r.T3Thread != "" {
+			g := t3Group{cli: r.T3CLI, home: r.T3Home}
+			t3Groups[g] = append(t3Groups[g], r.T3Thread)
+		}
+	}
+	t3Read := map[t3Group]map[string]t3Res{}
+	for g, ids := range t3Groups {
+		if ctx.Err() != nil {
+			return
+		}
+		got, errs := d.t3.TitlesOf(ctx, g.cli, g.home, ids)
+		res := make(map[string]t3Res, len(ids))
+		for _, id := range ids {
+			if err := errs[id]; err != nil {
+				if errors.Is(err, t3db.ErrNotFound) {
+					res[id] = t3Res{} // T3 has the thread's row not yet, or no more: no title
+				} else {
+					res[id] = t3Res{err: err}
+				}
+			} else {
+				res[id] = t3Res{raw: got[id]}
+			}
+		}
+		t3Read[g] = res
+	}
+
 	changed := false
 	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return
 		}
-		raw, known, err := readTitle(ctx, j)
+		var (
+			raw   string
+			known bool
+			err   error
+		)
+		if r := j.route; r.T3CLI != "" {
+			if r.T3Thread != "" {
+				res := t3Read[t3Group{cli: r.T3CLI, home: r.T3Home}][r.T3Thread]
+				raw, known, err = res.raw, true, res.err
+			}
+		} else {
+			raw, known, err = readTitle(ctx, j)
+		}
 		if !known {
 			continue
 		}
