@@ -68,6 +68,7 @@ func (d *Daemon) historyLoop(ctx context.Context) {
 	retry.Stop()
 	defer retry.Stop()
 	failed := 0
+	freed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -82,15 +83,18 @@ func (d *Daemon) historyLoop(ctx context.Context) {
 		if first != nil {
 			close(first) // done or not: nothing waits on a read that failed
 			first = nil
-			// The initial history load can scan up to PageMessages*historyDepth commits in one
-			// burst; return the transient parse heap to the OS promptly.
-			debug.FreeOSMemory()
 		}
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err == nil:
 			failed = 0
+			if !freed {
+				freed = true
+				// The initial history load can scan up to PageMessages*historyDepth commits in
+				// one burst; return the transient parse heap to the OS promptly.
+				debug.FreeOSMemory()
+			}
 		default:
 			d.log.Printf("reading the page's earlier messages back from the bus: %v", err)
 			if failed++; failed < historyTries {

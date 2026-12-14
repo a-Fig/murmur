@@ -107,7 +107,9 @@ var assignment = sync.OnceValue(func() *regexp.Regexp {
 // a config's password, and `change_password` is often the field a new one is sent in.
 var (
 	passwordName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)PASS(WORD|WD|PHRASE)_?[0-9]*$`) })
-	passwordForm = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)^(RESET|FORGOT|FORGOTTEN|ONE_?TIME)_?PASS(WORD|WD)$`) })
+	passwordForm = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)^(RESET|FORGOT|FORGOTTEN|ONE_?TIME)_?PASS(WORD|WD)$`)
+	})
 )
 
 // publicKeyToken is .NET's name for the public identity of a signed assembly
