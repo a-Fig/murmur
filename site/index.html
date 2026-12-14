@@ -631,6 +631,9 @@
   .card { z-index: 1; }
   /* The film is drawn on the page blue and sits edge to edge with no frame, so the reeds run over it
      too, faintly, or it would read as a flat panel cut out of the glass. */
+  /* One line under the film says what it's showing now (#1605). */
+  .how-cap { min-height: 1.5em; margin: -6px 0 clamp(18px, 3vw, 26px); text-align: center; font-size: clamp(18px, 1.8vw, 22px); font-weight: 600; letter-spacing: -.01em; color: var(--ink); transition: opacity .25s ease; }
+  .how-cap.out { opacity: 0; }
   .film-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--flutes); mix-blend-mode: soft-light; opacity: .55; }
   .film-btn { z-index: 1; }
 
@@ -2359,6 +2362,7 @@ void main() {
       <source media="(max-aspect-ratio: 1/1), (max-width: 999px)" src="/how-tall.mp4" type="video/mp4">
       <source src="/how-wide.mp4" type="video/mp4">
     </video><button class="film-btn" id="filmBtn" type="button" hidden>Play</button></div>
+    <p class="how-cap" aria-hidden="true"></p>
     <p class="more"><a href="/daemon">Want to learn how the Murmur daemon <span class="nw">works?<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></p>
   </div></div>
 </section>
@@ -2584,6 +2588,18 @@ void main() {
     if (e.isIntersecting) { if (wanted) film.play().catch(() => {}); }
     else if (!film.paused) { hiding = true; film.pause(); }
   }, { threshold: .6 }).observe(film);
+
+  // The line under the film follows it.
+  const cap = document.querySelector('.how-cap');
+  if (cap) {
+    const lines = [[0, 'quiet-otter asks a question.'], [2, "Bob's daemon pushes it as a commit."], [5, "Alice's daemon delivers it."], [7, 'brave-heron answers, the same way back.'], [13, '15 seconds. No branch touched.']];
+    let shown = -1;
+    const show = () => { let k = 0; lines.forEach(([s], i) => { if (film.currentTime >= s) k = i; }); if (k === shown) return; const first = shown === -1; shown = k;
+      if (first) { cap.textContent = lines[k][1]; return; }
+      cap.classList.add('out'); setTimeout(() => { cap.textContent = lines[k][1]; cap.classList.remove('out'); }, 200); };
+    film.addEventListener('timeupdate', show); film.addEventListener('seeked', show);
+    if (still) { cap.textContent = lines[lines.length - 1][1]; } else show();
+  }
 
   // What you see: the tabs play their moments in turn while the window is on screen. A tab someone
   // picks plays once and stays. With reduced motion nothing plays by itself: each clip shows its last
