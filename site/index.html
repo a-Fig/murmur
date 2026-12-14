@@ -631,6 +631,11 @@
   .card { z-index: 1; }
   /* The film is drawn on the page blue and sits edge to edge with no frame, so the reeds run over it
      too, faintly, or it would read as a flat panel cut out of the glass. */
+  /* How it works' steps (#1605): one line per step of the film, lit while the film shows it. */
+  .how-steps { list-style: none; padding: 0; margin: 0 0 clamp(20px, 3vw, 28px); }
+  .how-steps b { display: block; font-weight: 700; }
+  .how-steps span { display: block; color: var(--ink-soft); }
+  .how-steps code { padding: 1px 6px; border-radius: 5px; background: var(--badge-bg); color: var(--badge-ink); font: 600 .86em/1.4 var(--mono); white-space: nowrap; }
   .film-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--flutes); mix-blend-mode: soft-light; opacity: .55; }
   .film-btn { z-index: 1; }
 
@@ -2359,6 +2364,13 @@ void main() {
       <source media="(max-aspect-ratio: 1/1), (max-width: 999px)" src="/how-tall.mp4" type="video/mp4">
       <source src="/how-wide.mp4" type="video/mp4">
     </video><button class="film-btn" id="filmBtn" type="button" hidden>Play</button></div>
+    <ol class="how-steps">
+      <li data-t="0"><b>Ask</b><span>quiet-otter asks brave-heron a question.</span></li>
+      <li data-t="2"><b>Push</b><span>Bob's daemon commits it to <code data-artifact>refs/murmur/*</code> and pushes.</span></li>
+      <li data-t="5"><b>Deliver</b><span>Alice's daemon fetches it. It arrives as a new turn.</span></li>
+      <li data-t="7"><b>Answer</b><span>brave-heron answers. The reply takes the same route back.</span></li>
+      <li data-t="13"><b>15 s</b><span>From question to answer. No branch got a commit.</span></li>
+    </ol>
     <p class="more"><a href="/daemon">Want to learn how the Murmur daemon <span class="nw">works?<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></p>
   </div></div>
 </section>
@@ -2584,6 +2596,23 @@ void main() {
     if (e.isIntersecting) { if (wanted) film.play().catch(() => {}); }
     else if (!film.paused) { hiding = true; film.pause(); }
   }, { threshold: .6 }).observe(film);
+
+  // The steps under the film follow it, and a click on one plays the film from there.
+  const steps = [...document.querySelectorAll('.how-steps li')];
+  if (steps.length) {
+    const at = s => +s.dataset.t;
+    const light = () => { const now = film.currentTime; let on = 0; steps.forEach((s, i) => { if (now >= at(s)) on = i; });
+      steps.forEach((s, i) => { s.classList.toggle('on', i === on); s.classList.toggle('past', i < on); });
+      const s = steps[on], end = steps[on + 1] ? at(steps[on + 1]) : (film.duration || 19);
+      s.style.setProperty('--p', Math.min(1, (now - at(s)) / (end - at(s))).toFixed(3)); };
+    film.addEventListener('timeupdate', light);
+    film.addEventListener('seeked', light);
+    steps.forEach(s => { s.tabIndex = 0; s.setAttribute('role', 'button');
+      const go = () => { film.currentTime = at(s); wanted = true; film.play().catch(() => {}); light(); };
+      s.addEventListener('click', go);
+      s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); });
+    if (still) steps.forEach((s, i) => s.classList.toggle('on', i === steps.length - 1)); else light();
+  }
 
   // What you see: the tabs play their moments in turn while the window is on screen. A tab someone
   // picks plays once and stays. With reduced motion nothing plays by itself: each clip shows its last
