@@ -44,7 +44,7 @@ export default {
       const headers = new Headers(res.headers);
       headers.append('Vary', 'Accept');
       headers.append('Link', `<${SITE}/setup>; rel="alternate"; type="text/markdown"`);
-      headers.append('Link', '</fonts/inter-latin-v21.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin');
+      headers.append('Link', '</fonts/inter-site-v21.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin');
       return new Response(res.body, { status: res.status, headers });
     }
     if (pathname.endsWith('.mp4')) return video(request, env);

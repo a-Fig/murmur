@@ -73,5 +73,5 @@ test('the home page advertises its markdown alternate and preloads the self-host
   assert.equal(res.status, 200);
   const link = res.headers.get('Link') || '';
   assert.match(link, /rel="alternate"; type="text\/markdown"/);
-  assert.match(link, /<\/fonts\/inter-latin-v21\.woff2>; rel=preload; as=font/);
+  assert.match(link, /<\/fonts\/inter-site-v21\.woff2>; rel=preload; as=font/);
 });

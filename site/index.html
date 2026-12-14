@@ -21,16 +21,19 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="alternate" type="text/markdown" href="/setup" title="Setting Murmur up, for coding agents">
-<link rel="preload" href="/fonts/inter-latin-v21.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
-<link rel="preload" href="/home-below.css?v=1" as="style" fetchpriority="low" onload="this.onload=null;this.rel='stylesheet'">
+<link rel="preload" href="/fonts/inter-site-v21.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
+<link rel="preload" href="/home-below.css?v=1" as="style" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="/home-below.css?v=1"></noscript>
 <style>
+/* Self-hosted Inter v21 (wght 400-700) subsetted to ASCII + the typography/arrow glyphs used on this site.
+   Characters outside unicode-range (such as é or ≥) fall back to metric-matched "Inter Fallback" with no
+   layout jump. /fonts/* is cached 1 year immutable: give any regenerated subset a new filename. */
 @font-face {
 font-family: 'Inter';
 font-style: normal;
 font-weight: 400 700;
 font-display: swap;
-src: url('/fonts/inter-latin-v21.woff2') format('woff2');
+src: url('/fonts/inter-site-v21.woff2') format('woff2');
 unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B0, U+00B7, U+00D7, U+2013-2014, U+2018-201D, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2190-2199, U+2212, U+2248, U+25A0, U+25B2, U+25BC;
 }
 @font-face {
@@ -304,7 +307,30 @@ box-shadow: 0 1px 0 var(--rule), 0 8px 24px -18px rgba(14, 27, 69, .35); }
 .cr-msg { position: absolute; visibility: hidden; opacity: 0; pointer-events: none; }
 @media (max-width: 799px) { .cr-line { font-size: min(34px, calc((100vw - 64px) / 26)); } }
 @media (max-width: 679px) { .cr-line { width: calc(100vw - 40px); max-width: none; font-size: clamp(20px, 6.2vw, 27px); line-height: 1.2; text-wrap: balance; } .cr-l { display: inline; white-space: normal; } }
-#see, #uses, #how, #security, #supported, #setup, #faq, .end { content-visibility: auto; contain-intrinsic-size: auto 700px; }
+#see, #uses, #how, #security, #supported, #setup, #faq, .end { content-visibility: auto; }
+#see { contain-intrinsic-size: auto 760px; }
+#uses { contain-intrinsic-size: auto 780px; }
+#how { contain-intrinsic-size: auto 820px; }
+#security { contain-intrinsic-size: auto 1080px; }
+#supported { contain-intrinsic-size: auto 340px; }
+#setup { contain-intrinsic-size: auto 760px; }
+#faq { contain-intrinsic-size: auto 660px; }
+.end { contain-intrinsic-size: auto 460px; }
+#see, #how, #supported, #faq, .site-foot { background: var(--cream); color: var(--ink); }
+#uses, #setup { background: var(--cream-2); color: var(--ink); }
+#security { background: var(--ink); color: var(--cream); }
+.end { background: linear-gradient(180deg, #2E64FF 0%, #2257F7 100%); color: var(--cream); }
+.setup-in, .route-in, .site-foot nav { max-width: 1040px; margin: 0 auto; }
+#see ul, #uses ul, #security ul, #supported ul, #setup ol, .site-foot ul { list-style: none; padding: 0; }
+.see-media { aspect-ratio: 8 / 5; overflow: hidden; }
+.see-media > *, .film, .route figure svg { display: block; width: 100%; height: auto; }
+.film { aspect-ratio: 1600 / 980; }
+.gh { display: block; width: 54px; height: 54px; }
+.gv-g { display: block; width: 28px; height: 28px; }
+.gh img, .gv-g img { display: block; width: 100%; height: 100%; }
+.ag-ico img { width: 24px; height: 24px; }
+.os-btn img { width: 14px; height: 14px; }
+.end-mark svg { display: block; width: min(64vw, 420px); height: auto; margin: 0 auto; }
 .st .st-glint { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .st .st-glint-wash, .st .st-glint-hair { position: absolute; inset: 0; }
 .st .st-glint-hair {

@@ -1,12 +1,15 @@
 /* The plain pages: /about/, /privacy/, /contact/, /questions/ and /vs/. One stylesheet for them, in the home
    page's terms: its four colors and their mixes, Inter, the reeds and grain over the blue, a cream
    sheet with a rounded top, and Setup's ruled list for the facts. */
+/* Self-hosted Inter v21 (wght 400-700) subsetted to ASCII + the typography/arrow glyphs used on this site.
+   Characters outside unicode-range (such as é or ≥) fall back to metric-matched "Inter Fallback" with no
+   layout jump. /fonts/* is cached 1 year immutable: give any regenerated subset a new filename. */
 @font-face {
   font-family: 'Inter';
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
-  src: url('/fonts/inter-latin-v21.woff2') format('woff2');
+  src: url('/fonts/inter-site-v21.woff2') format('woff2');
   unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B0, U+00B7, U+00D7, U+2013-2014, U+2018-201D, U+2022, U+2026, U+2039-203A, U+20AC, U+2122, U+2190-2199, U+2212, U+2248, U+25A0, U+25B2, U+25BC;
 }
 @font-face {
