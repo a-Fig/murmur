@@ -234,10 +234,9 @@ func StateOf(ctx context.Context, cli, home, thread string) (State, error) {
 	return st, nil
 }
 
-// jsonText decodes any JSON value the way SQLite's json_extract returns it when scanned as text:
-// strings unquoted, null as "", and other values (numbers, booleans, objects, arrays) as compact
-// JSON. This matches T3's existing schema-drift contract without parsing payload_json in SQLite
-// three separate times.
+// jsonText decodes JSON values similarly to SQLite's json_extract when scanned as text: strings
+// unquoted, null as "", and other values (numbers, booleans, objects, arrays) as compact JSON.
+// This avoids parsing payload_json in SQLite three separate times.
 type jsonText string
 
 func (t *jsonText) UnmarshalJSON(b []byte) error {
@@ -669,6 +668,9 @@ func readBatch[T any](
 	r.queries.Add(1)
 	got, perErr, err := query(tctx, c.db, miss)
 	if err != nil {
+		// Drop the handle and cache so a pool connection swap (e.g. after a cancelled query)
+		// cannot reset PRAGMA data_version back to 2 and leave stale cached entries behind.
+		c.closeLocked()
 		for _, id := range miss {
 			errs[id] = err
 		}
@@ -759,7 +761,11 @@ func (r *Reader) ThreadOf(ctx context.Context, cli, home, native string) (string
 	ctx, cancel := context.WithTimeout(ctx, Total)
 	defer cancel()
 	r.queries.Add(1)
-	return queryThreadOf(ctx, c.db, native)
+	thread, err := queryThreadOf(ctx, c.db, native)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		c.closeLocked()
+	}
+	return thread, err
 }
 
 func findDB(cli, home string) (string, os.FileInfo, error) {

@@ -527,3 +527,53 @@ func TestReaderReleaseReopensReplacedDatabase(t *testing.T) {
 		t.Fatalf("v2 TitleOf = %q, %v", got, err)
 	}
 }
+
+func TestReaderDropsCacheAfterQueryError(t *testing.T) {
+	home := t.TempDir()
+	w := open(t, t3.StateDB(home))
+	defer w.Close()
+	for _, s := range []string{
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Title 1', NULL, NULL, '{}')`,
+		`INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
+	} {
+		if _, err := w.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := NewReader()
+	defer r.Close()
+	ctx := context.Background()
+
+	// Warm both caches on connection #1 (data_version starts at 2).
+	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || !st.Busy {
+		t.Fatalf("initial StateOf = %+v, %v", st, err)
+	}
+	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Title 1" {
+		t.Fatalf("initial TitleOf = %q, %v", title, err)
+	}
+
+	// Trigger a cancelled query so the pool could otherwise swap connections and reset data_version.
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := r.StateOf(cctx, "", home, "t2"); err == nil {
+		t.Fatalf("cancelled StateOf unexpectedly succeeded")
+	}
+
+	// Writer commits a change while the reader is idle.
+	if _, err := w.Exec(`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Exec(`UPDATE orchestration_v2_projection_threads SET title = 'Title 2' WHERE thread_id = 't1'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Neither cache may serve stale data after the cancelled query.
+	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || st.Busy {
+		t.Fatalf("post-cancel StateOf = %+v, %v; want Busy=false", st, err)
+	}
+	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Title 2" {
+		t.Fatalf("post-cancel TitleOf = %q, %v; want Title 2", title, err)
+	}
+}

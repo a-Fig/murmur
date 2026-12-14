@@ -150,12 +150,13 @@ type Options struct {
 	// clients' state, and the least time between two reads of one: 5 s (#66).
 	TitleEvery time.Duration
 	// ThreadState reads a T3 thread's state from T3's database, for whether it is settled and how
-	// long it has been idle (see threads.go): t3db.StateOf. Tests put a stand-in here. It is read
-	// every TitleEvery.
+	// long it has been idle (see threads.go). Nil uses the daemon's cached t3db.Reader; tests put
+	// a stand-in here. It is read every TitleEvery.
 	ThreadState func(ctx context.Context, cli, home, thread string) (t3db.State, error)
 	// ThreadOf finds a T3 thread from a provider session's native ID in T3's database, used as a
 	// fallback when a hook learns the native ID for a T3 session whose MCP server had neither
-	// T3CODE_THREAD_ID nor Native (see threads.go, #886): t3db.ThreadOf. Tests put a stand-in here.
+	// T3CODE_THREAD_ID nor Native (see threads.go, #886). Nil uses the daemon's cached t3db.Reader;
+	// tests put a stand-in here.
 	ThreadOf func(ctx context.Context, cli, home, native string) (string, error)
 	// CodexLineage reads who started a Codex thread from Codex's state (title.CodexLineage), for
 	// the sessions another session started (codexkids.go). Tests put a stand-in here.
