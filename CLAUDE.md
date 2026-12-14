@@ -101,6 +101,9 @@ Tyler's rules:
 - A PR that changes something a person sees (the `mur ui` page, the site, terminal output) shows
   it in its body: before and after screenshots, and a GIF when it moves or is interactive.
   `gh` can't upload images; `scripts/pr-media.sh` can (`docs/pr-media.md`).
+- A PR that changes the site (`site/`) must have a preview link in its body's Preview section
+  (2026-12-13, #1599), so it can be clicked through before merge, not only seen in screenshots.
+  `npx wrangler versions upload` in `site/` prints one without deploying. No link, no handover.
 - Before a release is tagged, a Codex (Sol) agent reviews `main` for bugs and security holes
   (`docs/releasing.md`).
 - Issues a model files on its own initiative get `(from <model>)` in the title and the matching
