@@ -2070,8 +2070,10 @@ func writeJSON(path string, v any) error {
 // noteLocked adds a line to the recent-events log that `log` shows. Caller holds mu.
 func (d *Daemon) noteLocked(at time.Time, line string) {
 	d.recent = append(d.recent, proto.EventView{At: at, Line: line})
-	if len(d.recent) > 500 {
-		d.recent = d.recent[len(d.recent)-500:]
+	if drop := len(d.recent) - 500; drop > 0 {
+		copy(d.recent, d.recent[drop:])
+		clear(d.recent[500:])
+		d.recent = d.recent[:500]
 	}
 }
 

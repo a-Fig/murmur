@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -81,6 +82,9 @@ func (d *Daemon) historyLoop(ctx context.Context) {
 		if first != nil {
 			close(first) // done or not: nothing waits on a read that failed
 			first = nil
+			// The initial history load can scan up to PageMessages*historyDepth commits in one
+			// burst; return the transient parse heap to the OS promptly.
+			debug.FreeOSMemory()
 		}
 		switch {
 		case ctx.Err() != nil:

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/a-Fig/murmur/internal/brand"
 )
@@ -272,7 +273,9 @@ func RefreshHermesStatus() (ready, updated bool, err error) {
 }
 
 // hermesExeLine is the plugin's line that names the mur it runs.
-var hermesExeLine = regexp.MustCompile(`(?m)^MUR = ("(?:[^"\\]|\\.)*")\s*$`)
+var hermesExeLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^MUR = ("(?:[^"\\]|\\.)*")\s*$`)
+})
 
 func refreshHermesAt(dir, exe string) (bool, error) {
 	_, ok, err := refreshHermesStatusAt(dir, exe)
@@ -287,7 +290,7 @@ func refreshHermesStatusAt(dir, exe string) (ready, updated bool, err error) {
 	if err != nil || !bytes.HasPrefix(b, []byte(hermesMarker)) {
 		return false, false, nil
 	}
-	m := hermesExeLine.FindSubmatch(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
+	m := hermesExeLine().FindSubmatch(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 	var named string
 	if m == nil || json.Unmarshal(m[1], &named) != nil || !sameFile(named, exe) {
 		return false, false, nil

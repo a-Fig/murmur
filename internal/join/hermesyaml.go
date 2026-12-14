@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Hermes keeps its settings in config.yaml, which its users edit by hand and comment. Join adds one
@@ -91,10 +92,10 @@ func yamlComment(v string) (value, comment string) {
 }
 
 var (
-	yamlKeyLine  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.-]*)\s*:(?:\s+(.*))?$`)
-	yamlKeyStart = regexp.MustCompile(`^["']?[A-Za-z_][A-Za-z0-9_.-]*["']?\s*:`)
-	quotedKeyRe  = regexp.MustCompile(`^["'][^"']*["']\s*:`)
-	plainScalar  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:/@+-]*$`)
+	yamlKeyLine  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.-]*)\s*:(?:\s+(.*))?$`) })
+	yamlKeyStart = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^["']?[A-Za-z_][A-Za-z0-9_.-]*["']?\s*:`) })
+	quotedKeyRe  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^["'][^"']*["']\s*:`) })
+	plainScalar  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:/@+-]*$`) })
 	nullValueYML = map[string]bool{"": true, "~": true, "null": true, "Null": true, "NULL": true}
 )
 
@@ -106,7 +107,7 @@ func scalarYAML(v string) (string, bool) {
 		return v[1 : len(v)-1], true
 	case len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' && !strings.Contains(v[1:len(v)-1], "'"):
 		return v[1 : len(v)-1], true
-	case plainScalar.MatchString(v):
+	case plainScalar().MatchString(v):
 		return v, true
 	}
 	return "", false
@@ -141,7 +142,7 @@ func checkYAML(y yamlLines) error {
 			return yamlFormErr("line %d starts another document", i+1)
 		}
 		if n, _ := indentOf(l); n == 0 {
-			if quotedKeyRe.MatchString(l) || strings.HasPrefix(t, "{") || strings.HasPrefix(t, "? ") || strings.HasPrefix(t, "[") {
+			if quotedKeyRe().MatchString(l) || strings.HasPrefix(t, "{") || strings.HasPrefix(t, "? ") || strings.HasPrefix(t, "[") {
 				return yamlFormErr("line %d isn't a key join can read", i+1)
 			}
 		}
@@ -163,12 +164,12 @@ func findKey(y yamlLines, from, to, ind int, key string) (k yamlKey, end int, fo
 		if n != ind {
 			continue
 		}
-		m := yamlKeyLine.FindStringSubmatch(l[n:])
+		m := yamlKeyLine().FindStringSubmatch(l[n:])
 		if m == nil && ind > 0 && strings.HasPrefix(l[n:], "- ") {
 			continue // a block list's item at its key's indent
 		}
 		if m == nil {
-			if ind == 0 && !yamlKeyStart.MatchString(l) {
+			if ind == 0 && !yamlKeyStart().MatchString(l) {
 				continue // a top-level line checkYAML let through, as a document's start
 			}
 			return yamlKey{}, 0, false, yamlFormErr("line %d isn't a key join can read", i+1)
@@ -435,7 +436,7 @@ func checkGrantPath(y yamlLines, keys []yamlKey, ends []int, path []string) erro
 		}
 		t := strings.TrimSpace(l)
 		v := t
-		if m := yamlKeyLine.FindStringSubmatch(t); m != nil {
+		if m := yamlKeyLine().FindStringSubmatch(t); m != nil {
 			v = m[2]
 		} else if strings.HasPrefix(t, "- ") {
 			v = strings.TrimSpace(t[2:])

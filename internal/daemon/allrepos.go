@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -23,14 +24,47 @@ func (d *Daemon) allReposPath() string { return filepath.Join(d.opt.Clones, clon
 func (d *Daemon) allReposLoop(ctx context.Context) {
 	t := time.NewTicker(allReposEvery)
 	defer t.Stop()
-	var said string // the last failure logged, so one that lasts is logged once
+	var (
+		said    string // the last failure logged, so one that lasts is logged once
+		hasStat bool
+		lastMod time.Time
+		lastSz  int64
+		missing bool
+	)
+	path := d.allReposPath()
 	for {
-		// At the start too: a clone that joined since takes what is there.
-		if err := d.takeAllRepos(); err != nil && err.Error() != said {
-			d.log.Printf("taking the settings for all repos: %v", err)
-			said = err.Error()
-		} else if err == nil {
-			said = ""
+		// Skip reading and JSON-unmarshaling all-repos.json when os.Stat shows an unchanged file
+		// older than 2 s (or still absent), avoiding sub-tick mtime races on rapid same-size edits.
+		fi, statErr := os.Stat(path)
+		skip := false
+		if hasStat {
+			unchanged := statErr == nil && !fi.IsDir() && !missing &&
+				fi.ModTime().Equal(lastMod) && fi.Size() == lastSz && time.Since(lastMod) > 2*time.Second
+			stillMissing := os.IsNotExist(statErr) && missing
+			if unchanged || stillMissing {
+				d.setMu.Lock()
+				skip = d.settings.AllSeq != allUnknown
+				d.setMu.Unlock()
+			}
+		}
+		if !skip {
+			if err := d.takeAllRepos(); err != nil {
+				hasStat = false
+				if err.Error() != said {
+					d.log.Printf("taking the settings for all repos: %v", err)
+					said = err.Error()
+				}
+			} else {
+				said = ""
+				switch {
+				case statErr == nil && !fi.IsDir():
+					hasStat, missing, lastMod, lastSz = true, false, fi.ModTime(), fi.Size()
+				case os.IsNotExist(statErr):
+					hasStat, missing = true, true
+				default:
+					hasStat = false
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():

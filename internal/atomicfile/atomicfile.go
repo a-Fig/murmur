@@ -126,8 +126,29 @@ func unflushable(err error) bool {
 // write keeps its own for milliseconds, or a second while Windows refuses the rename.
 const staleTemp = time.Minute
 
+// maxSwept bounds how many (dir, pattern) pairs sweep remembers so a long-running daemon that
+// writes into many distinct directories (such as received-file folders) cannot grow swept without
+// bound. Clearing it once reached only costs one extra os.ReadDir per folder.
+const maxSwept = 512
+
 // swept holds each folder and pattern sweep has looked in, in this process.
-var swept sync.Map
+var (
+	sweptMu sync.Mutex
+	swept   = map[string]struct{}{}
+)
+
+func markSwept(key string) (already bool) {
+	sweptMu.Lock()
+	defer sweptMu.Unlock()
+	if _, ok := swept[key]; ok {
+		return true
+	}
+	if len(swept) >= maxSwept {
+		clear(swept)
+	}
+	swept[key] = struct{}{}
+	return false
+}
 
 // sweep removes the temporary files that writes to dir with pattern left when their process was
 // killed between making one and renaming it. Nothing else would: they stay beside the file for
@@ -136,7 +157,7 @@ var swept sync.Map
 // pattern makes, the * as the digits os.CreateTemp puts there, and only ones older than staleTemp,
 // so another process's write in progress is left alone.
 func sweep(dir, pattern string) {
-	if _, done := swept.LoadOrStore(dir+"\x00"+pattern, true); done {
+	if markSwept(dir + "\x00" + pattern) {
 		return
 	}
 	prefix, suffix := pattern, ""

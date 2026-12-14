@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/a-Fig/murmur/internal/brand"
 )
@@ -268,7 +269,9 @@ export default {
 const openCode1Line = "// For OpenCode 1."
 
 // openCode1Re finds openCode1Line as a line of its own.
-var openCode1Re = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(openCode1Line) + `\r?$`)
+var openCode1Re = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(openCode1Line) + `\r?$`)
+})
 
 // openCode1Template is OpenCode 1's plugin, with its names left for package brand to fill in. Its
 // default export is {id, server}, server(input) giving OpenCode 1's hooks; input.client is
@@ -548,7 +551,9 @@ export default {
 const openCodeMarker = "// Written by `" + brand.Command + " join`"
 
 // openCodeExeLine is the line of a plugin join wrote that names the mur it runs.
-var openCodeExeLine = regexp.MustCompile(`(?m)^const mur = ("(?:[^"\\]|\\.)*");\s*$`)
+var openCodeExeLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^const mur = ("(?:[^"\\]|\\.)*");\s*$`)
+})
 
 func openCodePluginPath(dir string) string {
 	return filepath.Join(dir, "plugins", brand.MCPServer+".js")
@@ -619,7 +624,7 @@ func refreshOpenCodeAt(dir, exe string, major int) (bool, error) {
 		return false, nil // none: join writes one
 	}
 	text := strings.ReplaceAll(string(b), "\r\n", "\n")
-	m := openCodeExeLine.FindStringSubmatch(text)
+	m := openCodeExeLine().FindStringSubmatch(text)
 	if !strings.HasPrefix(text, openCodeMarker) || m == nil {
 		return false, nil
 	}
@@ -628,7 +633,7 @@ func refreshOpenCodeAt(dir, exe string, major int) (bool, error) {
 		return false, nil
 	}
 	want := openCodePlugin(named)
-	if major == 1 || (major == 0 && openCode1Re.MatchString(text)) {
+	if major == 1 || (major == 0 && openCode1Re().MatchString(text)) {
 		want = openCode1Plugin(named)
 	}
 	if text == want {

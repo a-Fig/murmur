@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/jsonedit"
@@ -390,7 +391,9 @@ const piMarker = "// Written by `" + brand.Command + " join`"
 
 // piExeLine is the line of an extension join wrote that names the mur it runs: `const mur = ...;`
 // now, `command: ...,` before #205.
-var piExeLine = regexp.MustCompile(`(?m)^\s*(?:const mur = |command: )("(?:[^"\\]|\\.)*")[;,]\s*$`)
+var piExeLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^\s*(?:const mur = |command: )("(?:[^"\\]|\\.)*")[;,]\s*$`)
+})
 
 // RefreshPi brings Murmur's Pi extension up to this binary's, as Pi's MCP server starts (#205):
 // an update replaces the binary and doesn't run join again, so an extension from an older one
@@ -416,7 +419,7 @@ func refreshPiAt(dir, exe string) (bool, error) {
 		return false, nil // none: join writes one
 	}
 	text := strings.ReplaceAll(string(b), "\r\n", "\n")
-	m := piExeLine.FindStringSubmatch(text)
+	m := piExeLine().FindStringSubmatch(text)
 	if !strings.HasPrefix(text, piMarker) || m == nil {
 		return false, nil
 	}
