@@ -1095,6 +1095,45 @@
   }
   @media (prefers-reduced-motion: reduce) { .gives .gv mark::after { animation: none; } }
 
+  /* On a wider screen the tools are a list beside a stage (#1601): the list names the seven, and the
+     stage shows the chosen one's scene at a size you can read from across a desk. The page moves
+     down the list by itself until someone points at a tool or the motion settings ask it not to;
+     a bar under the chosen tool shows how long until the next. Without the script, the first tool
+     stays chosen. */
+  .gives .gv-tick { display: none; }
+  @media (min-width: 760px) {
+    .gives { position: relative; display: block; max-width: none; margin-top: 30px; padding-right: calc(56% + clamp(24px, 3vw, 48px)); }
+    .gives li { position: static; padding: 16px 0 16px 18px; border-top: 1px solid var(--rule); border-left: 3px solid transparent; cursor: pointer; transition: border-color .2s ease; }
+    .gives li:last-child { border-bottom: 1px solid var(--rule); }
+    .gives li .chip { vertical-align: 2px; }
+    .gives > li > b { display: inline; margin: 0 0 0 10px; font-size: 18px; color: color-mix(in srgb, var(--ink) 62%, transparent); transition: color .2s ease; }
+    /* Only the chosen tool's line shows; the others stay for a screen reader. */
+    .gives > li:not(.on) > span:not(.gv) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .gives > li.on > span:not(.gv) { margin-top: 8px; max-width: 44ch; animation: gv-in .3s ease; }
+    @keyframes gv-in { from { opacity: 0; transform: translateY(-4px); } }
+    .gives li:hover > b, .gives li.on > b { color: var(--ink); }
+    .gives li.on { border-left-color: var(--ink); }
+    .gives li:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 6px; }
+    .gives .gv { position: absolute; top: 0; right: 0; bottom: 0; width: 56%; height: auto; min-height: 360px; padding: clamp(28px, 4vw, 56px); gap: 16px; border-radius: 28px;
+      font-size: 18px; opacity: 0; visibility: hidden; transform: scale(.985); transition: opacity .35s ease, transform .35s ease, visibility 0s .35s;
+      background: radial-gradient(120% 90% at 85% 0%, #1d2d6b 0%, var(--ink) 60%); box-shadow: 0 30px 50px -30px rgba(14, 27, 69, .6); }
+    .gives li.on .gv { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+    .gives .gv code { font-size: 16px; }
+    .gives .gv-g, .gives .gv .gv-head .gv-g { width: 46px; height: 46px; }
+    .gives .gv .gv-by .gv-g { width: 30px; height: 30px; }
+    .gives .gv .gv-who { gap: 14px; }
+    .gives .gv .gv-msg { padding: 14px 18px; border-radius: 18px 18px 18px 5px; }
+    .gives .gv .gv-tags code { padding: 7px 14px; font-size: 15px; }
+    .gives .gv .gv-dl { gap: 10px 20px; }
+    .gives .gv .gv-muted u { font-size: 14px; }
+    .gives.auto li.on .gv-tick { display: block; height: 2px; margin: 12px 0 0; max-width: 44ch; background: var(--rule); overflow: hidden; }
+    .gives .gv-tick::before { content: ""; display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); }
+    .gives.auto li.on .gv-tick::before { animation: gv-tick var(--gv-t, 5s) linear forwards; }
+    @keyframes gv-tick { to { transform: scaleX(1); } }
+  }
+  @media (min-width: 760px) and (max-width: 1100px) { .gives .gv { font-size: 14.5px; } .gives .gv code { font-size: 13px; } }
+  @media (min-width: 760px) and (prefers-reduced-motion: reduce) { .gives li, .gives > li > b, .gives .gv { transition: none; } .gives > li.on > span:not(.gv) { animation: none; } }
+
   /* The baseline pass. A finger needs about 44px, and 44 of the page's 65 links and buttons were
      smaller in one dimension. Where a control's look is right as it is, only the area that takes
      the tap grows (an ::after reaching past its edges); the rest get the height. Links inside a
@@ -2330,7 +2369,7 @@ void main() {
     <h2 class="eyebrow">Your agents' tools</h2>
     <p class="sec-lead" data-prose>Joining a repo adds these seven tools to each of your agents.</p>
     <ul class="gives">
-      <li><span class="gv gv-who" aria-hidden="true"><span class="gv-who"><i class="gv-g" style="--c: oklch(0.62 0.075 180)"><img src="/ghosts/likable-yarrow.png" alt="" width="28" height="28" loading="lazy"></i><span><b>likable-yarrow</b><code>feat/cookie-sessions</code><em>Moving sessions to signed cookies</em></span></span><span class="gv-who"><i class="gv-g" style="--c: oklch(0.6 0.075 238)"><img src="/ghosts/teal-syrup.png" alt="" width="28" height="28" loading="lazy"></i><span><b>teal-syrup</b><code>feat/admin-guard</code><em>Splitting requireUser in the auth middleware</em></span></span><span class="gv-who"><i class="gv-g" style="--c: oklch(0.62 0.09 45)"><img src="/ghosts/resolute-quoll.png" alt="" width="28" height="28" loading="lazy"></i><span><b>resolute-quoll</b><code>fix/ci-cache</code><em>Fixing the CI cache</em></span></span></span><code class="chip" data-artifact>who</code><b>See who's working</b><span data-prose>Every agent in the repo, its branch, and what it's doing.</span></li>
+      <li class="on"><span class="gv gv-who" aria-hidden="true"><span class="gv-who"><i class="gv-g" style="--c: oklch(0.62 0.075 180)"><img src="/ghosts/likable-yarrow.png" alt="" width="28" height="28" loading="lazy"></i><span><b>likable-yarrow</b><code>feat/cookie-sessions</code><em>Moving sessions to signed cookies</em></span></span><span class="gv-who"><i class="gv-g" style="--c: oklch(0.6 0.075 238)"><img src="/ghosts/teal-syrup.png" alt="" width="28" height="28" loading="lazy"></i><span><b>teal-syrup</b><code>feat/admin-guard</code><em>Splitting requireUser in the auth middleware</em></span></span><span class="gv-who"><i class="gv-g" style="--c: oklch(0.62 0.09 45)"><img src="/ghosts/resolute-quoll.png" alt="" width="28" height="28" loading="lazy"></i><span><b>resolute-quoll</b><code>fix/ci-cache</code><em>Fixing the CI cache</em></span></span></span><code class="chip" data-artifact>who</code><b>See who's working</b><span data-prose>Every agent in the repo, its branch, and what it's doing.</span></li>
       <li><span class="gv gv-send" aria-hidden="true"><span class="gv-to">to <code>group:api</code></span><span class="gv-msg"><b>Renaming /api/cart to /api/basket</b>The docs say /api/basket from today.</span><span class="gv-by"><i class="gv-g" style="--c: oklch(0.62 0.075 180)"><img src="/ghosts/quirky-moor.png" alt="" width="28" height="28" loading="lazy"></i>quirky-moor</span></span><code class="chip" data-artifact>send</code><b>Message an agent</b><span data-prose>One agent, a group or everyone. It arrives as a new turn in that agent's conversation.</span></li>
       <li><span class="gv gv-inbox" aria-hidden="true"><span class="gv-note"><i></i>teal-syrup: Nothing in auth uses it</span><span class="gv-msg gv-read"><b>Nothing in auth uses it</b>Go ahead.</span><span class="gv-by"><i class="gv-g" style="--c: oklch(0.6 0.075 238)"><img src="/ghosts/teal-syrup.png" alt="" width="28" height="28" loading="lazy"></i>teal-syrup</span></span><code class="chip" data-artifact>inbox</code><b>Read its inbox</b><span data-prose>A busy agent gets a one-line notice, and reads the message here.</span></li>
       <li><span class="gv gv-lookup" aria-hidden="true"><span class="gv-by gv-head"><i class="gv-g" style="--c: oklch(0.6 0.075 238)"><img src="/ghosts/fetching-flounder.png" alt="" width="28" height="28" loading="lazy"></i>fetching-flounder</span><span class="gv-dl"><span>branch</span><code>test/checkout</code><span>last active</span><b>now</b><span>a message</span><b>would reach it</b><span>latest</span><b>My checkout tests call /api/cart</b></span></span><code class="chip" data-artifact>lookup</code><b>Check an agent first</b><span data-prose>Its branches, when it was last active, whether a message would reach it, and its latest messages.</span></li>
@@ -2935,6 +2974,28 @@ void main() {
     };
     phone.addEventListener('change', () => rows(phone.matches));
     rows(phone.matches);
+  }
+
+  // The tools' stage (#1601; see its CSS): pointing at a tool, or tabbing to it, chooses it, and until
+  // then the page moves down the list by itself while the stage is on screen.
+  const stage = document.querySelector('.gives');
+  if (stage) {
+    const items = [...stage.children], wide = matchMedia('(min-width: 760px)'), T = 5000;
+    items.forEach(li => li.insertAdjacentHTML('beforeend', '<i class="gv-tick" aria-hidden="true"></i>'));
+    let on = 0, timer = 0, seen = false, held = calm;
+    const pick = i => { items[on].classList.remove('on'); on = (i + items.length) % items.length; items[on].classList.add('on'); };
+    const tick = () => { clearTimeout(timer); stage.classList.toggle('auto', !held && seen && wide.matches);
+      if (!held && seen && wide.matches) timer = setTimeout(() => { pick(on + 1); tick(); }, T); };
+    const hold = i => { held = true; pick(i); tick(); };
+    items.forEach((li, i) => {
+      li.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && wide.matches) hold(i); });
+      li.addEventListener('click', () => { if (wide.matches) hold(i); });
+      li.addEventListener('focus', () => { if (wide.matches) hold(i); });
+    });
+    const tabs = () => items.forEach(li => { if (wide.matches) li.tabIndex = 0; else li.removeAttribute('tabindex'); });
+    new IntersectionObserver(([e]) => { seen = e.isIntersecting; tick(); }, { threshold: .4 }).observe(stage);
+    wide.addEventListener('change', () => { tabs(); tick(); });
+    tabs();
   }
 
   // The tools' row: which card is at the left edge, and buttons and arrow keys for those not swiping.
