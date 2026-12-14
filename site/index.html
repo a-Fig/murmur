@@ -1189,7 +1189,9 @@
      from then on. It takes about two seconds, so the ring is up before anyone scrolls past (#1556). Once it is built it is the polished
      ring: a question flies along the ring to an agent, its card shows beside that agent, the answer
      flies back. Drag the ring to spin it; press an agent to have it ask. Without the script it is the
-     sentence alone; with reduced motion, a still with one message. */
+     sentence alone; with reduced motion, a still with one message. Narrower than 800px there is no
+     opening (Tyler, 2026-12-14, #1612): the sentence and the turning ring are there from the start
+     and the agents begin talking at once, because the typing took too long on a phone. */
   #what.cr { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; background: var(--cream); color: var(--ink); overflow: hidden; overflow: clip; }
   .cr-stage { position: relative; padding: clamp(96px, 14vh, 150px) 16px; }
   .cr-js .cr-stage { height: var(--cr-h, clamp(640px, 100svh, 940px)); padding: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
@@ -1345,6 +1347,8 @@
   // Claude the start, Codex the middle, Pi the end; the rest drop onto the ring with the late four.
   const small = stage.getBoundingClientRect().width < 800;
   const OWNER = small ? [0, 0, 1, 1, 4, 4] : [0, 1, 1, 2, 3, 3];
+  // Narrower than 800px it skips the opening and starts on the finished ring, talking.
+  const skip = small && !still;
   const TYPISTS = small ? [AG[0], AG[1], AG[4]] : AG.slice(0, 4);
   // Each exchange is a question and its answer. The first three are about this page and whoever is
   // reading it, once; then the agents get back to their work, over and over.
@@ -2018,6 +2022,22 @@
     render(FULL);
   }
 
+  // ---- The finished ring, for a narrow screen: the sentence whole, the agents on the ring ----------
+  function readyPose() {
+    root.classList.add('cr-ready');
+    T = 10; ringT0 = 0; gone = true;
+    for (const a of TYPISTS) {
+      a.gone = true; a.cur.style.display = 'none'; a.frame.remove(); a.caret.remove();
+      for (const c of a.chars) c.classList.add('cr-on');
+    }
+    for (const h of HL) { h.el.style.setProperty('--lit', 1); h.el.style.setProperty('--ico', 1); }
+    for (const a of AG) Object.assign(a, { mode: 'ring', hy: 0, hv: 0, sq: 0, op: 1, rz: 0 });
+    measure();
+    ready = true; started = true;
+    nextAuto = T + .6;
+    step(0);
+  }
+
   // ---- Start when seen; pause when not --------------------------------------------------------------------
   let raf = 0, last = 0, visible = false;
   function crLoop(now) {
@@ -2031,6 +2051,17 @@
   function begin() {
     measure();
     if (still) { stillPose(); return; }
+    if (skip) {
+      readyPose();
+      new IntersectionObserver(es => {
+        for (const e of es) {
+          visible = e.isIntersecting;
+          if (visible) kick();
+          else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        }
+      }).observe(stage);
+      return;
+    }
     // The cursors wait off the edges until their turn.
     const from = phone
       ? [[-160, 40], [W + 40, 120], [W + 40, 260], [-160, 300], [W * .5, H * .55]]
@@ -2049,7 +2080,7 @@
       if (es[0].isIntersecting && es[0].intersectionRatio > .99) { started = true; io.disconnect(); kick(); }
     }, { threshold: [1], rootMargin: '0px 0px -18% 0px' }).observe(line);
   }
-  if (!still) root.classList.add('cr-intro', 'cr-ghost');
+  if (!still && !skip) root.classList.add('cr-intro', 'cr-ghost');
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(begin);
   // Re-measure when the width changes (the stage's own height is ours).
   let lw = 0;
