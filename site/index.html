@@ -618,8 +618,8 @@
   /* Six of the agents Murmur works with, in mirrored pairs around the words, as T3 Code's site
      does it: tilted rounded tiles that fly in once, then lean a little with the pointer, the big
      outer pair most. Below 1100px the margins can't hold them, so, as on T3 Code's phone layout,
-     they stand in one row above the name instead, and don't lean. On a phone, four stand around
-     the word "murmur" (below). Still with reduced motion. */
+     they stand in one row above the name instead, and don't lean. On a phone they're gone: the
+     harnesses drift past in a strip at the hero's foot instead (#1617). Still with reduced motion. */
   .st .fl > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 25%; background: #fff; border: 1px solid rgba(14, 27, 69, .08);
     box-shadow: 0 1px 2px rgba(14, 27, 69, .16), 0 16px 34px -14px rgba(14, 27, 69, .65); transform: rotate(var(--r));
     animation: fl-in 1s cubic-bezier(.2, .7, .2, 1) var(--d) both; }
@@ -640,20 +640,7 @@
     .st .fl { flex: none; width: min(56px, 11.5vw); height: min(56px, 11.5vw); }
     .st .fl:nth-child(even) { margin-top: 8px; }
   }
-  /* On a phone (#1610) the first four stand around the word, in the band from the hero's top to
-     the word's foot, and never touch the text. .st-float is laid over that band (--brand is its
-     height) and the tiles are placed in it by percentage, so they keep their places on every phone
-     width. Before, there was no room for them, and the phone hero had no depth. */
-  @media (max-width: 600px) {
-    .st-trim { --tile: clamp(36px, 10.5vw, 46px); --brand: calc(var(--pt) + 20px + 66vw * .141); }
-    .st .st-copy > .st-float { display: block; position: absolute; z-index: 3; left: 0; right: 0; top: 0; height: var(--brand); margin: 0; pointer-events: none; }
-    .st .fl { position: absolute; width: var(--tile); height: var(--tile); margin: 0 !important; }
-    .st .fl:nth-child(n+5) { display: none; }
-    .st .fl:nth-child(1) { left: 7%; top: 16%; }
-    .st .fl:nth-child(2) { right: 8%; top: 10%; }
-    .st .fl:nth-child(3) { left: 1%; bottom: -14%; }
-    .st .fl:nth-child(4) { right: 1%; bottom: -8%; }
-  }
+  @media (max-width: 600px) { .st .st-copy > .st-float { display: none; } }
   @keyframes fl-in { from { opacity: 0; transform: translate(var(--f)) rotate(calc(var(--r) + 24deg)) scale(.6); } }
   @media (prefers-reduced-motion: reduce) { .st .fl { transition: none; translate: none; } .st .fl > span { animation: none; } }
   .st .st-eye { transition: transform .25s cubic-bezier(.2, .8, .3, 1); }
@@ -693,11 +680,10 @@
      (2026-11-21), so How it works starts on the first screen; when it filled the screen, the group
      sat centred over a band of empty blue. Since #1610 the word, headline, lead and button all fit
      the first screen of a 375x553 Safari view (an iPhone SE with its bars showing): the space above
-     the word follows the screen's height in svh, which leaves out the bars, where vh doesn't. The
-     copy is static so the tiles above can be placed against the whole hero. */
+     the word follows the screen's height in svh, which leaves out the bars, where vh doesn't. */
   @media (max-width: 600px) {
     .st-trim { --pt: clamp(52px, 9svh, 80px); min-height: 0; padding: var(--pt) 20px 0; }
-    .st-trim .st-copy { position: static; margin: 0; }
+    .st-trim .st-copy { margin: 0; }
     .st-trim h1 { font-size: clamp(28px, 8.4vw, 36px); line-height: 1.08; letter-spacing: -.035em; }
     .st-trim .st-copy p { font-size: 15.5px; line-height: 1.55; max-width: 34ch; margin-top: 16px; }
     .st-trim .st-copy p.st-lead { font-size: 16px; margin-top: 14px; max-width: 32ch; margin-left: auto; margin-right: auto; }
@@ -783,14 +769,14 @@
   .st .st-trust a:focus-visible { outline: 2px solid var(--cream); outline-offset: 4px; border-radius: 4px; }
   /* Where the five don't fit on one line, they stay on one and run past like a ticker (Tyler,
      2026-11-22): the script below adds a second set and moves both along by one set's width, so
-     the loop has no seam. It stops while hovered or focused. Without the script, or with reduced
-     motion, the row scrolls by hand. Either way its ends fade into the glass. */
+     the loop has no seam. It doesn't stop for a pointer, a tap or focus (Tyler, 2026-12-14, #1617):
+     it is a constant stream. Without the script, or with reduced motion, the row scrolls by hand.
+     Either way its ends fade into the glass. */
   .st .st-trust::-webkit-scrollbar { display: none; }
   .st .st-trust.roll { justify-content: flex-start;
     mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
   .st .st-trust.tick { overflow: hidden; }
   .st .st-trust.tick li { animation: st-tick var(--tick-dur, 30s) linear infinite; }
-  .st .st-trust.tick:hover li, .st .st-trust.tick:focus-within li { animation-play-state: paused; }
   @keyframes st-tick { to { transform: translateX(calc(-1 * var(--tick-loop, 0px))); } }
   /* On a phone the hero's mark peeks up from the foot, so the row sits above it, in the space the
      copy used to keep for it, with no hairline, edge to edge. */
@@ -800,6 +786,29 @@
     .st .st-trust { margin: clamp(22px, 4svh, 34px) -20px 0; padding: 4px 20px calc(var(--mw) * .42 + var(--sheet)); border-top: 0; gap: 10px 28px; }
     .st .st-trust li { font-size: 13.5px; gap: 7px; }
   }
+  /* On a phone the harnesses Murmur works with drift past under the trust strip, the other way and
+     at its pace, as app tiles (Tyler, 2026-12-14, #1617). They replace the tiles round the word at
+     the top; on a wider screen those stay and there is no strip. The names are there for screen
+     readers. Like the trust strip it never stops, and with reduced motion it scrolls by hand. */
+  .st .st-agents { display: none; }
+  @media (max-width: 600px) {
+    .st .st-trust { padding-bottom: 14px; }
+    .st .st-agents { position: relative; z-index: 2; align-self: stretch; display: flex; gap: 18px; margin: 0 -20px;
+      padding: 2px 20px calc(var(--mw) * .42 + var(--sheet)); list-style: none; overflow-x: auto; scrollbar-width: none;
+      mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+    .st .st-agents::-webkit-scrollbar { display: none; }
+    .st .st-agents li { flex: none; }
+    .st .sa-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .st .sa-tile { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #fff; overflow: hidden;
+      box-shadow: 0 1px 2px rgba(14, 27, 69, .16), 0 10px 22px -12px rgba(14, 27, 69, .6); }
+    .st .sa-tile img { width: 64%; height: 64%; object-fit: contain; }
+    .st .sa-t3 .sa-tile { background: #000; }
+    .st .sa-t3 .sa-tile img { width: 76%; height: 76%; }
+    .st .sa-kiro .sa-tile img { width: 100%; height: 100%; }
+    .st .st-agents.tick { overflow: hidden; }
+    .st .st-agents.tick li { animation: st-tick-back var(--tick-dur, 30s) linear infinite; }
+  }
+  @keyframes st-tick-back { from { transform: translateX(calc(-1 * var(--tick-loop, 0px))); } }
   /* Section titles, styled as #1012 styles them: a small blue label, in the page's own words. */
   .eyebrow, :is(#how .route, #uses, #see, #security, #setup, #faq, #supported .works) h2.eyebrow { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .09em; line-height: 1.3; text-transform: uppercase; color: var(--blue); }
   /* On the ink band the title is butter; the selector matches the blue rule's weight, and comes after it. */
@@ -1118,6 +1127,7 @@
     <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2-3 2M12 15h5"/></svg>No server, no accounts</li>
     <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Open source, MIT</li>
   </ul>
+  <ul class="st-agents" aria-label="Works with"><li class="sa-t3"><span class="sa-tile"><img src="/agents/t3.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">T3 Code</span></li><li class="sa-claude"><span class="sa-tile"><img src="/agents/claude.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Claude Code</span></li><li class="sa-codex"><span class="sa-tile"><img src="/agents/codex.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Codex</span></li><li class="sa-opencode"><span class="sa-tile"><img src="/agents/opencode.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">OpenCode</span></li><li class="sa-pi"><span class="sa-tile"><img src="/agents/pi.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Pi</span></li><li class="sa-muse"><span class="sa-tile"><img src="/agents/muse.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Muse Code</span></li><li class="sa-grok"><span class="sa-tile"><img src="/agents/grok.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Grok</span></li><li class="sa-antigravity"><span class="sa-tile"><img src="/agents/antigravity.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Antigravity</span></li><li class="sa-cursor"><span class="sa-tile"><img src="/agents/cursor.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Cursor</span></li><li class="sa-kiro"><span class="sa-tile"><img src="/agents/kiro.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Kiro</span></li><li class="sa-hermes"><span class="sa-tile"><img src="/agents/hermes.svg" alt="" width="20" height="20" loading="lazy" decoding="async"></span><span class="sa-name">Hermes</span></li></ul>
 <script>
 (() => {
   // The eyes of the hero's two marks look at the pointer, a few of the mark's own units at most.
@@ -2591,6 +2601,36 @@
     star.addEventListener('blur', () => { if (!wrap.matches(':hover')) open(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') open(false); });
   });
+
+  // The harness strip, on a phone, always moves (see its CSS): enough copies that the row stays full
+  // however far it has moved, shifted by one set's width so the loop has no seam.
+  const ags = document.querySelector('.st .st-agents');
+  if (ags) {
+    const items = [...ags.children];
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    let copies = [], queued = false;
+    const fit = () => {
+      queued = false;
+      copies.forEach(c => c.remove()); copies = [];
+      ags.classList.remove('tick');
+      if (calm.matches || !ags.offsetWidth) return;
+      const a = items[0].getBoundingClientRect(), b = items[items.length - 1].getBoundingClientRect();
+      const loop = b.right - a.left + (parseFloat(getComputedStyle(ags).columnGap) || 0);
+      const sets = Math.max(1, Math.ceil(ags.clientWidth / loop));
+      for (let k = 0; k < sets; k++) for (const li of items) {
+        const c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); ags.appendChild(c); copies.push(c);
+      }
+      ags.scrollLeft = 0;
+      ags.style.setProperty('--tick-loop', loop.toFixed(1) + 'px');
+      ags.style.setProperty('--tick-dur', (loop / 40).toFixed(1) + 's');
+      ags.classList.add('tick');
+    };
+    const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+    let width = 0;
+    new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; later(); } }).observe(ags);
+    if (calm.addEventListener) calm.addEventListener('change', later);
+    if (document.fonts) document.fonts.ready.then(later);
+  }
 
   // The trust strip runs as a ticker when its five claims don't fit on one line (see its CSS).
   const strip = document.querySelector('.st .st-trust');
