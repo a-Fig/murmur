@@ -109,8 +109,9 @@ test('the privacy page dates itself and points at join.md as the full account', 
   const html = read('privacy/index.html');
   assert.match(visibleText(html), /As of \d{4}-\d{2}-\d{2}/);
   assert.ok(html.includes('docs/agents/join.md#what-murmurafigdev-receives-and-why'));
-  // Every host the page names as one a browser contacts is one the page really loads.
-  for (const host of ['fonts.googleapis.com', 'fonts.gstatic.com']) assert.ok(html.includes(`href="https://${host}`), host);
+  // Fonts are self-hosted, so no page contacts Google Fonts.
+  assert.ok(existsSync(join(root, 'fonts', 'inter-latin-v21.woff2')), 'self-hosted Inter font missing');
+  for (const host of ['fonts.googleapis.com', 'fonts.gstatic.com']) assert.ok(!html.includes(host), `privacy page still references ${host}`);
 });
 
 test('every page ends with the same links, and each one leads somewhere', () => {

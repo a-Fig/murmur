@@ -17,10 +17,24 @@
 <meta property="og:image:alt" content="The Murmur logo behind reeded glass on blue, over the words: Intra-repo agent communication. Your agents work better as a team.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="/fonts/inter-latin-v21.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('/fonts/inter-latin-v21.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+  @font-face {
+    font-family: 'Inter Fallback';
+    src: local('Arial');
+    ascent-override: 90.2%;
+    descent-override: 22.48%;
+    line-gap-override: 0%;
+    size-adjust: 107.4%;
+  }
   :root {
     --blue: #225BFF;
     --butter: #FDEE8C;
@@ -40,7 +54,7 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { background: var(--blue); color: var(--cream); }
   body {
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: Inter, "Inter Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
@@ -2666,7 +2680,7 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
   const stage = document.getElementById('stage');
   const end = document.getElementById('end');
   const progress = document.getElementById('progress');
-  let scene, tops = [], yEnd = 1, pin = 0, topY = 0;
+  let scene, tops = [], yEnd = 1, pin = 0, topY = 0, trackBottom = 0;
 
   function measurePage() {
     const sections = [...document.querySelectorAll('.ch')];
@@ -2681,7 +2695,9 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
       let acc = 0;
       ids.forEach((id, k) => { tops[T[id]] = s.offsetTop + s.offsetHeight * acc / sum; acc += ws[k]; });
     }
-    yEnd = track.offsetHeight - innerHeight + pin;
+    const trackH = track.offsetHeight;
+    trackBottom = topY + trackH;
+    yEnd = trackH - innerHeight + pin;
   }
   const tFromScroll = () => {
     const y = scrollY - topY + pin;
@@ -2703,7 +2719,7 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
     end.style.visibility = cta <= 0 ? 'hidden' : 'visible';
     // Stacked, the band is fixed to the foot of the screen; past the drawing's end it rides up with
     // it, as the sticky band does on a wide screen, so the links below aren't covered.
-    const past = stacked.matches ? Math.max(0, innerHeight - track.getBoundingClientRect().bottom) : 0;
+    const past = stacked.matches ? Math.max(0, scrollY + innerHeight - trackBottom) : 0;
     end.style.transform = past ? `translateY(${-past.toFixed(1)}px)` : '';
     progress.style.transform = `scaleX(${(t / N).toFixed(4)})`;
   };
@@ -2735,12 +2751,12 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
   };
   let built = null, builtW = 0;
   function setup() {
+    measurePage();
     if (kind() !== built || innerWidth !== builtW) {
       built = kind();
       builtW = innerWidth;
       scene = make(svg);
     }
-    measurePage();
     target = shown = tFromScroll();
     draw(shown);
   }
