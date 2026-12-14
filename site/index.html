@@ -618,8 +618,8 @@
   /* Six of the agents Murmur works with, in mirrored pairs around the words, as T3 Code's site
      does it: tilted rounded tiles that fly in once, then lean a little with the pointer, the big
      outer pair most. Below 1100px the margins can't hold them, so, as on T3 Code's phone layout,
-     they stand in one row above the name instead, and don't lean. On a phone they're gone: Works
-     with is the first thing a scroll shows there. Still with reduced motion. */
+     they stand in one row above the name instead, and don't lean. On a phone, four stand around
+     the word "murmur" (below). Still with reduced motion. */
   .st .fl > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 25%; background: #fff; border: 1px solid rgba(14, 27, 69, .08);
     box-shadow: 0 1px 2px rgba(14, 27, 69, .16), 0 16px 34px -14px rgba(14, 27, 69, .65); transform: rotate(var(--r));
     animation: fl-in 1s cubic-bezier(.2, .7, .2, 1) var(--d) both; }
@@ -640,7 +640,20 @@
     .st .fl { flex: none; width: min(56px, 11.5vw); height: min(56px, 11.5vw); }
     .st .fl:nth-child(even) { margin-top: 8px; }
   }
-  @media (max-width: 600px) { .st .st-copy > .st-float { display: none; } }
+  /* On a phone (#1610) the first four stand around the word, in the band from the hero's top to
+     the word's foot, and never touch the text. .st-float is laid over that band (--brand is its
+     height) and the tiles are placed in it by percentage, so they keep their places on every phone
+     width. Before, there was no room for them, and the phone hero had no depth. */
+  @media (max-width: 600px) {
+    .st-trim { --tile: clamp(36px, 10.5vw, 46px); --brand: calc(var(--pt) + 20px + 66vw * .141); }
+    .st .st-copy > .st-float { display: block; position: absolute; z-index: 3; left: 0; right: 0; top: 0; height: var(--brand); margin: 0; pointer-events: none; }
+    .st .fl { position: absolute; width: var(--tile); height: var(--tile); margin: 0 !important; }
+    .st .fl:nth-child(n+5) { display: none; }
+    .st .fl:nth-child(1) { left: 7%; top: 16%; }
+    .st .fl:nth-child(2) { right: 8%; top: 10%; }
+    .st .fl:nth-child(3) { left: 1%; bottom: -14%; }
+    .st .fl:nth-child(4) { right: 1%; bottom: -8%; }
+  }
   @keyframes fl-in { from { opacity: 0; transform: translate(var(--f)) rotate(calc(var(--r) + 24deg)) scale(.6); } }
   @media (prefers-reduced-motion: reduce) { .st .fl { transition: none; translate: none; } .st .fl > span { animation: none; } }
   .st .st-eye { transition: transform .25s cubic-bezier(.2, .8, .3, 1); }
@@ -657,7 +670,7 @@
   @media (max-width: 600px) {
     .st-trim { --mw: 92vw; }
     .st .st-lock { display: none; }
-    .st .st-word { position: relative; z-index: 0; display: flex; justify-content: center; margin: 0 0 30px;
+    .st .st-word { position: relative; z-index: 0; display: flex; justify-content: center; margin: 0 0 clamp(18px, 3.4svh, 28px);
       padding: 10px 18px; color: rgba(253, 238, 140, .93); filter: blur(.8px) url(#st-reeds-xs); }
     .st .st-word svg { display: block; width: 66vw; height: auto; overflow: visible; fill: currentColor; }
     .st .st-peek { display: block; position: absolute; z-index: 0; left: 50%; bottom: var(--sheet); width: var(--mw); translate: -50% 35%; padding: 0 20px;
@@ -678,14 +691,16 @@
   /* The 12px reeds are coarse against a phone-sized logo, so the refraction is gentler here (the
      glint's shader to match), and the reed faces are fainter. The hero is as tall as what is in it
      (2026-11-21), so How it works starts on the first screen; when it filled the screen, the group
-     sat centred over a band of empty blue. */
+     sat centred over a band of empty blue. Since #1610 the word, headline, lead and button all fit
+     the first screen of a 375x553 Safari view (an iPhone SE with its bars showing): the space above
+     the word follows the screen's height in svh, which leaves out the bars, where vh doesn't. The
+     copy is static so the tiles above can be placed against the whole hero. */
   @media (max-width: 600px) {
-    .st-trim { min-height: 0; padding: 0 20px; }
-    .st-trim .st-copy { margin: 64px 0 0; }
-    .st-trim h1 { font-size: clamp(27px, 8.2vw, 34px); line-height: 1.08; letter-spacing: -.035em; }
+    .st-trim { --pt: clamp(52px, 9svh, 80px); min-height: 0; padding: var(--pt) 20px 0; }
+    .st-trim .st-copy { position: static; margin: 0; }
+    .st-trim h1 { font-size: clamp(28px, 8.4vw, 36px); line-height: 1.08; letter-spacing: -.035em; }
     .st-trim .st-copy p { font-size: 15.5px; line-height: 1.55; max-width: 34ch; margin-top: 16px; }
-    .st-trim .st-copy p.st-hint { font-size: 13.5px; max-width: 30ch; margin-left: auto; margin-right: auto; }
-    .st-trim .button { margin-top: 26px; padding: 14px 24px; font-size: 15.5px; }
+    .st-trim .st-copy p.st-lead { font-size: 16px; margin-top: 14px; max-width: 32ch; margin-left: auto; margin-right: auto; }
     .st-trim .st-glass { opacity: .5; }
     .st-trim::after { opacity: .3; }
   }
@@ -740,7 +755,16 @@
   .gh-star svg { flex: none; }
   .gh-star:hover { background: var(--blue-deep); transform: translateY(-1px); }
   .st-gh:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
-  @media (max-width: 600px) { .st .st-actions { margin-top: 26px; gap: 12px; } }
+  /* On a phone (#1610) the two sit in one row: the button, and GitHub as a 50px round mark beside
+     it, both past the 44px touch minimum. The label stays in the DOM as the link's name. Stacked,
+     the two full-width pills and the hint pushed the button below the first screen. */
+  @media (max-width: 600px) {
+    .st .st-actions { flex-wrap: nowrap; gap: 10px; margin-top: clamp(20px, 3.4svh, 28px); }
+    .st-trim .st-actions .button { height: 50px; padding: 0 22px; font-size: 15.5px; white-space: nowrap; }
+    .st .st-gh { flex: none; width: 50px; height: 50px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+    .st .st-gh svg { width: 22px; height: 22px; }
+    .st-trim .st-copy p.st-hint { font-size: 14px; margin-top: 12px; max-width: 32ch; margin-left: auto; margin-right: auto; opacity: .85; }
+  }
   /* What an engineer checks before letting it near a repo (2026-11-22), in one thin row at the
      hero's foot, across the glass under a hairline, just above where the cream sheet laps over.
      Each claim is led by a line icon drawn like the copy button's: 24-unit box, round caps. */
@@ -773,7 +797,7 @@
   @media (max-width: 600px) {
     .st-trim { padding-bottom: 0; }
     .st-trim .st-copy { padding-bottom: 0; }
-    .st .st-trust { margin: 26px -20px 0; padding: 4px 20px calc(var(--mw) * .42 + var(--sheet)); border-top: 0; gap: 10px 28px; }
+    .st .st-trust { margin: clamp(22px, 4svh, 34px) -20px 0; padding: 4px 20px calc(var(--mw) * .42 + var(--sheet)); border-top: 0; gap: 10px 28px; }
     .st .st-trust li { font-size: 13.5px; gap: 7px; }
   }
   /* Section titles, styled as #1012 styles them: a small blue label, in the page's own words. */
