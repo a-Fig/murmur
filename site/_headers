@@ -1,6 +1,6 @@
 # Static asset cache headers for Cloudflare Workers Static Assets.
 # HTML pages stay at the default max-age=0, must-revalidate so deploys take effect immediately.
-# Versioned fonts are cached for a year; unversioned CSS, images, and icons use 1h + 1d SWR so
+# Versioned fonts are cached for a year; unversioned CSS, JS, images, and icons use 1h + 1d SWR so
 # edits propagate quickly without filename hashing.
 
 /fonts/*
@@ -31,4 +31,13 @@
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 
 /pages.css
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/home-below.css
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/home-ring.js
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/home-ui.js
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400

@@ -15,7 +15,7 @@ function assets(files) {
   };
 }
 
-const env = { ASSETS: assets({ '/how-wide.mp4': '0123456789' }) };
+const env = { ASSETS: assets({ '/': '<!doctype html>', '/how-wide.mp4': '0123456789' }) };
 const get = (path, headers = {}, method = 'GET') => worker.fetch(new Request(`https://murmur.afig.dev${path}`, { method, headers }), env, {});
 
 test('an agent that asks for markdown gets a markdown 404', async () => {
@@ -66,4 +66,12 @@ test('the videos are still sliced for a Range request and cached', async () => {
 test('a missing video is a 404 as before, markdown or not', async () => {
   assert.equal((await get('/missing.mp4')).status, 404);
   assert.equal((await get('/missing.mp4', { Accept: 'text/markdown' })).status, 404);
+});
+
+test('the home page advertises its markdown alternate and preloads the self-hosted font', async () => {
+  const res = await get('/', { Accept: 'text/html' });
+  assert.equal(res.status, 200);
+  const link = res.headers.get('Link') || '';
+  assert.match(link, /rel="alternate"; type="text\/markdown"/);
+  assert.match(link, /<\/fonts\/inter-latin-v21\.woff2>; rel=preload; as=font/);
 });
