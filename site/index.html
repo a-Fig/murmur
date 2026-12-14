@@ -1095,6 +1095,21 @@
   }
   @media (prefers-reduced-motion: reduce) { .gives .gv mark::after { animation: none; } }
 
+  /* On a wider screen the tools are the phone's cards in a grid, four to a row, with who's card two
+     wide so the seven fill two rows (#1601). */
+  @media (min-width: 760px) {
+    .gives { gap: 20px; }
+    .gives li { display: flex; flex-direction: column; padding: 8px 8px 22px; border: 1px solid var(--rule); border-radius: 24px; background: var(--cream);
+      box-shadow: 0 18px 30px -24px rgba(14, 27, 69, .45); transition: transform .2s ease, box-shadow .2s ease; }
+    .gives li:hover { transform: translateY(-3px); box-shadow: 0 24px 34px -22px rgba(14, 27, 69, .5); }
+    .gives li:first-child { grid-column: span 2; }
+    .gives .chip { align-self: flex-start; margin: 16px 0 0 10px; }
+    .gives b { margin: 10px 10px 0; }
+    .gives > li > span:not(.gv) { margin: 6px 10px 0; }
+    .gives .gv { height: 196px; }
+  }
+  @media (min-width: 760px) and (prefers-reduced-motion: reduce) { .gives li { transition: none; } .gives li:hover { transform: none; } }
+
   /* The baseline pass. A finger needs about 44px, and 44 of the page's 65 links and buttons were
      smaller in one dimension. Where a control's look is right as it is, only the area that takes
      the tap grows (an ::after reaching past its edges); the rest get the height. Links inside a
