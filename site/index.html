@@ -1251,7 +1251,7 @@
   .cr-kiro .cr-face img { width: 100%; height: 100%; border-radius: 25%; }
   .cr-t.cr-act .cr-face { translate: 0 -8px; box-shadow: inset 0 0 0 1px var(--rim, rgba(14, 27, 69, .07)), 0 0 0 4px var(--butter), 0 0 0 5.5px var(--ink), 0 26px 34px -14px rgba(14, 27, 69, .5); }
   .cr-t:focus-visible .cr-face { outline: 2.5px solid var(--blue); outline-offset: 4px; }
-  .cr-name { position: absolute; z-index: 12; left: 0; top: 0; font: 600 12px/1 var(--mono); color: var(--ink-mute); white-space: nowrap; pointer-events: none; opacity: 0; text-shadow: 0 0 2px var(--cream), 0 0 6px var(--cream), 0 0 10px var(--cream); }
+  .cr-name { position: absolute; z-index: 12; left: 0; top: 0; will-change: transform; font: 600 12px/1 var(--mono); color: var(--ink-mute); white-space: nowrap; pointer-events: none; opacity: 0; text-shadow: 0 0 2px var(--cream), 0 0 6px var(--cream), 0 0 10px var(--cream); }
   .cr-name.cr-hot { color: var(--ink); }
   .cr-stage:not(.cr-drag) .cr-name { transition: opacity .25s ease; }
 
@@ -1918,7 +1918,9 @@
       const opQ = Math.round(a.op * 100) / 100;
       if (opQ !== a.opQ) st.opacity = a.opQ = opQ;
       const sx = 1 + .09 * a.sq, sy = 1 - .11 * a.sq, y = a.y;
-      const tf = `translate(${a.x.toFixed(1)}px, ${y.toFixed(1)}px) perspective(600px) scale(${(a.sc * size / S).toFixed(4)}) rotateY(${a.ry.toFixed(1)}deg) rotate(${a.rz.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+      // Two decimals: the slow turn moves a tile about a tenth of a pixel a frame, so rounding to
+      // tenths left it still one frame in five and then jumping, which read as a stutter on a phone.
+      const tf = `translate(${a.x.toFixed(2)}px, ${y.toFixed(2)}px) perspective(600px) scale(${(a.sc * size / S).toFixed(4)}) rotateY(${a.ry.toFixed(1)}deg) rotate(${a.rz.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
       if (tf !== a.tf) st.transform = a.tf = tf;
       const ring = a.mode === 'ring';
       const z = ring ? 3 + Math.round((a.d + 1) * 4) : 14;
@@ -1932,7 +1934,8 @@
       const nq = Math.round(no * 50) / 50;
       if (nq !== a.nmOp) { a.nm.style.opacity = a.nmOp = nq; a.nm.classList.toggle('cr-hot', !!hot); }
       if (nq > 0) {
-        const ntf = `translate(${Math.round(a.x - a.nw / 2)}px,${Math.round(a.y + size * a.sc / 2 + 9)}px)`;
+        // Not rounded to whole pixels: then the name stepped a pixel at a time under its gliding tile.
+        const ntf = `translate(${(a.x - a.nw / 2).toFixed(2)}px,${(a.y + size * a.sc / 2 + 9).toFixed(2)}px)`;
         if (ntf !== a.nmTf) a.nm.style.transform = a.nmTf = ntf;
       }
     }
