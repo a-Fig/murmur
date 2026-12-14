@@ -1040,8 +1040,43 @@
      next card shows at the right edge, and the count under the row says how many there are.
      Each card opens on a small scene of its tool at work, drawn with the agents of the For humans
      clips, so a card is told from the next at a glance (Tyler, 2026-12-12: "make the cards
-     better"). The scenes are pictures, not the tools' real output, and only a phone shows them. */
-  .gives .gv, .gives-ctl { display: none; }
+     better"). The scenes are pictures, not the tools' real output. */
+  /* The scenes, at every width. */
+  .gives .gv { display: flex; flex-direction: column; justify-content: center; gap: 9px; height: 190px; margin: 0; max-width: none; padding: 14px; overflow: hidden;
+    border-radius: 17px; background: var(--ink); color: var(--cream); font-size: 13px; line-height: 1.3; }
+  .gives .gv span, .gives .gv b, .gives .gv em, .gives .gv code { display: revert; margin: 0; max-width: none; font-size: inherit; line-height: inherit; color: inherit; }
+  .gives .gv code { padding: 1px 6px; border-radius: 5px; background: rgba(255, 251, 234, .12); color: var(--butter); font: 600 12px/1.5 var(--mono); white-space: nowrap; }
+  .gives .gv-g { flex: none; display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--c); }
+  .gives .gv-g img { display: block; width: 100%; height: 100%; }
+  .gives .gv .gv-who { display: flex; align-items: center; gap: 9px; }
+  .gives .gv .gv-who > span { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 7px; }
+  .gives .gv .gv-who b { font-weight: 700; }
+  .gives .gv .gv-who code { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .gives .gv .gv-who em { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; color: #C7D2F2; }
+  .gives .gv-status .gv-who em { overflow: visible; white-space: normal; margin-top: 5px; }
+  .gives .gv mark { padding: 2px 6px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; line-height: 1.7; background: var(--butter); color: var(--ink); }
+  .gives .gv mark::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--ink); animation: gv-caret 1.1s steps(1) infinite; }
+  @keyframes gv-caret { 50% { opacity: 0; } }
+  .gives .gv .gv-to { color: #C7D2F2; }
+  .gives .gv .gv-msg { display: block; align-self: flex-start; max-width: 100%; padding: 9px 12px; border-radius: 14px 14px 14px 4px; background: var(--cream); color: var(--ink); }
+  .gives .gv .gv-msg b { display: block; font-weight: 700; }
+  .gives .gv .gv-by { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .gives .gv .gv-by .gv-g { width: 22px; height: 22px; }
+  .gives .gv .gv-head .gv-g { width: 28px; height: 28px; }
+  .gives .gv .gv-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; padding: 6px 11px; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--butter) 60%, transparent); color: var(--butter); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gives .gv .gv-note i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--butter); }
+  .gives .gv .gv-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; align-items: baseline; }
+  .gives .gv .gv-dl > span { color: #C7D2F2; }
+  .gives .gv .gv-dl b { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .gives .gv .gv-dl code { justify-self: start; }
+  .gives .gv .gv-tags { display: flex; flex-wrap: wrap; gap: 7px; }
+  .gives .gv .gv-tags code { padding: 5px 10px; border-radius: 999px; font-size: 12px; }
+  .gives .gv .gv-tags .dnd { background: var(--butter); color: var(--ink); }
+  .gives .gv .gv-muted .gv-g { filter: grayscale(1); opacity: .55; }
+  .gives .gv .gv-muted u { margin-left: 2px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 251, 234, .14); font: 600 12px/1.5 var(--mono); text-decoration: none; }
+  .gives .gv .gv-gone { opacity: .32; text-decoration: line-through; }
+  .gives-ctl { display: none; }
   @media (max-width: 759px) {
     .gives { --gut: clamp(16px, 4vw, 48px); display: flex; gap: 12px; margin: 22px calc(-1 * var(--gut)) 0; padding: 0 var(--gut) 26px;
       overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--gut); scrollbar-width: none; }
@@ -1052,40 +1087,6 @@
     .gives b { margin: 10px 10px 0; font-size: 20px; }
     .gives > li > span:not(.gv) { margin: 6px 10px 0; }
     .gives:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
-    .gives .gv { display: flex; flex-direction: column; justify-content: center; gap: 9px; height: 190px; margin: 0; max-width: none; padding: 14px; overflow: hidden;
-      border-radius: 17px; background: var(--ink); color: var(--cream); font-size: 13px; line-height: 1.3; }
-    .gives .gv span, .gives .gv b, .gives .gv em, .gives .gv code { display: revert; margin: 0; max-width: none; font-size: inherit; line-height: inherit; color: inherit; }
-    .gives .gv code { padding: 1px 6px; border-radius: 5px; background: rgba(255, 251, 234, .12); color: var(--butter); font: 600 12px/1.5 var(--mono); white-space: nowrap; }
-    .gives .gv-g { flex: none; display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--c); }
-    .gives .gv-g img { display: block; width: 100%; height: 100%; }
-    .gives .gv .gv-who { display: flex; align-items: center; gap: 9px; }
-    .gives .gv .gv-who > span { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 7px; }
-    .gives .gv .gv-who b { font-weight: 700; }
-    .gives .gv .gv-who code { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-    .gives .gv .gv-who em { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; color: #C7D2F2; }
-    .gives .gv-status .gv-who em { overflow: visible; white-space: normal; margin-top: 5px; }
-    .gives .gv mark { padding: 2px 6px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; line-height: 1.7; background: var(--butter); color: var(--ink); }
-    .gives .gv mark::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--ink); animation: gv-caret 1.1s steps(1) infinite; }
-    @keyframes gv-caret { 50% { opacity: 0; } }
-    .gives .gv .gv-to { color: #C7D2F2; }
-    .gives .gv .gv-msg { display: block; align-self: flex-start; max-width: 100%; padding: 9px 12px; border-radius: 14px 14px 14px 4px; background: var(--cream); color: var(--ink); }
-    .gives .gv .gv-msg b { display: block; font-weight: 700; }
-    .gives .gv .gv-by { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-    .gives .gv .gv-by .gv-g { width: 22px; height: 22px; }
-    .gives .gv .gv-head .gv-g { width: 28px; height: 28px; }
-    .gives .gv .gv-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; padding: 6px 11px; border-radius: 999px;
-      border: 1px solid color-mix(in srgb, var(--butter) 60%, transparent); color: var(--butter); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .gives .gv .gv-note i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--butter); }
-    .gives .gv .gv-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; align-items: baseline; }
-    .gives .gv .gv-dl > span { color: #C7D2F2; }
-    .gives .gv .gv-dl b { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .gives .gv .gv-dl code { justify-self: start; }
-    .gives .gv .gv-tags { display: flex; flex-wrap: wrap; gap: 7px; }
-    .gives .gv .gv-tags code { padding: 5px 10px; border-radius: 999px; font-size: 12px; }
-    .gives .gv .gv-tags .dnd { background: var(--butter); color: var(--ink); }
-    .gives .gv .gv-muted .gv-g { filter: grayscale(1); opacity: .55; }
-    .gives .gv .gv-muted u { margin-left: 2px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 251, 234, .14); font: 600 12px/1.5 var(--mono); text-decoration: none; }
-    .gives .gv .gv-gone { opacity: .32; text-decoration: line-through; }
     .gives-ctl:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: -6px; font: 600 13px/1 var(--mono); color: var(--ink-soft); }
     .gives-ctl button { width: 44px; height: 44px; border: 1px solid var(--rule); border-radius: 50%; background: var(--cream); color: var(--ink); font-size: 18px; cursor: pointer; }
     .gives-ctl button:active { background: var(--butter); }
