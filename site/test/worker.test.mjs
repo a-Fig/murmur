@@ -55,10 +55,11 @@ test('a browser, or a client that names nothing, keeps the assets\' empty 404', 
   }
 });
 
-test('the videos are still sliced for a Range request', async () => {
+test('the videos are still sliced for a Range request and cached', async () => {
   const res = await get('/how-wide.mp4', { Range: 'bytes=2-5' });
   assert.equal(res.status, 206);
   assert.equal(res.headers.get('Content-Range'), 'bytes 2-5/10');
+  assert.match(res.headers.get('Cache-Control'), /max-age=2592000/);
   assert.equal(await res.text(), '2345');
 });
 
