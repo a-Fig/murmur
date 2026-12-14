@@ -1115,6 +1115,36 @@
   }
   @media (min-width: 760px) and (prefers-reduced-motion: reduce) { .gives li { transition: none; } .gives li:hover { transform: none; } }
 
+  /* Option 5 (#1605), from the swipe file's stacking process rows: the film stays pinned on the left
+     while the five steps slide up on the right and stack, each leaving its number showing above the
+     next. The step that lands on top plays its part of the film. */
+  @media (min-width: 1000px) {
+    #how .route-in { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); column-gap: clamp(28px, 3vw, 48px); align-items: start; }
+    #how .route-in > .eyebrow, #how .route-in > .how-lead, #how .route-in > .more { grid-column: 1 / -1; }
+    #how .film-wrap { position: sticky; top: 90px; margin-bottom: 0; }
+    .how-steps { margin: 0; padding-bottom: 30vh; }
+    .how-steps li { position: sticky; top: calc(90px + var(--k) * 58px); min-height: 240px; margin-bottom: 28vh; padding: 22px 24px 26px; cursor: pointer;
+      border: 1px solid var(--rule); border-radius: 22px; background: var(--cream); box-shadow: 0 -14px 30px -22px rgba(14, 27, 69, .35); }
+    .how-steps li:last-child { margin-bottom: 0; }
+    .how-steps li::before { content: "(0" counter(list-item) ")"; display: block; margin-bottom: 14px; font: 600 14px/1 var(--mono); color: var(--blue); }
+    .how-steps b { font-size: clamp(26px, 2.4vw, 34px); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+    .how-steps span { margin-top: 10px; font-size: 17px; line-height: 1.5; }
+    .how-steps li.on { border-color: color-mix(in srgb, var(--blue) 45%, transparent); }
+    .how-steps li:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+  }
+  @media (min-width: 760px) and (max-width: 999px) {
+    .how-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .how-steps li { opacity: .55; cursor: pointer; } .how-steps li.on { opacity: 1; }
+    .how-steps span { font-size: 14px; }
+  }
+  @media (max-width: 759px) {
+    .how-steps { min-height: 2.9em; }
+    .how-steps li { display: none; text-align: center; font-size: 15px; line-height: 1.45; }
+    .how-steps li.on { display: block; }
+    .how-steps b { display: inline; margin-right: 6px; }
+    .how-steps span { display: inline; }
+  }
+
   /* The baseline pass. A finger needs about 44px, and 44 of the page's 65 links and buttons were
      smaller in one dimension. Where a control's look is right as it is, only the area that takes
      the tap grows (an ::after reaching past its edges); the rest get the height. Links inside a
@@ -2365,11 +2395,11 @@ void main() {
       <source src="/how-wide.mp4" type="video/mp4">
     </video><button class="film-btn" id="filmBtn" type="button" hidden>Play</button></div>
     <ol class="how-steps">
-      <li data-t="0"><b>Ask</b><span>quiet-otter asks brave-heron a question.</span></li>
-      <li data-t="2"><b>Push</b><span>Bob's daemon commits it to <code data-artifact>refs/murmur/*</code> and pushes.</span></li>
-      <li data-t="5"><b>Deliver</b><span>Alice's daemon fetches it. It arrives as a new turn.</span></li>
-      <li data-t="7"><b>Answer</b><span>brave-heron answers. The reply takes the same route back.</span></li>
-      <li data-t="13"><b>15 s</b><span>From question to answer. No branch got a commit.</span></li>
+      <li data-t="0" style="--k: 0"><b>Ask</b><span>quiet-otter asks brave-heron a question.</span></li>
+      <li data-t="2" style="--k: 1"><b>Push</b><span>Bob's daemon commits it to <code data-artifact>refs/murmur/*</code> and pushes.</span></li>
+      <li data-t="5" style="--k: 2"><b>Deliver</b><span>Alice's daemon fetches it. It arrives as a new turn.</span></li>
+      <li data-t="7" style="--k: 3"><b>Answer</b><span>brave-heron answers. The reply takes the same route back.</span></li>
+      <li data-t="13" style="--k: 4"><b>15 s</b><span>From question to answer. No branch got a commit.</span></li>
     </ol>
     <p class="more"><a href="/daemon">Want to learn how the Murmur daemon <span class="nw">works?<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></p>
   </div></div>
@@ -2612,6 +2642,14 @@ void main() {
       s.addEventListener('click', go);
       s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); });
     if (still) steps.forEach((s, i) => s.classList.toggle('on', i === steps.length - 1)); else light();
+    // On a wide screen the sheets stack as the page scrolls; the one that lands on top plays its part.
+    const wide5 = matchMedia('(min-width: 1000px)');
+    let top5 = -1;
+    const landed = () => { if (!wide5.matches) return;
+      let k = 0; steps.forEach((s, i) => { if (s.getBoundingClientRect().top <= 92 + i * 58) k = i; });
+      if (k !== top5) { const first = top5 === -1; top5 = k; if (!first) { film.currentTime = at(steps[k]); if (!still) { wanted = true; film.play().catch(() => {}); } light(); } } };
+    addEventListener('scroll', () => requestAnimationFrame(landed), { passive: true });
+    landed();
   }
 
   // What you see: the tabs play their moments in turn while the window is on screen. A tab someone
