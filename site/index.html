@@ -1506,7 +1506,9 @@ void main() {
     .cr-msg::before { display: none; }
   }
   @media (max-width: 679px) {
-    .cr-line { max-width: none; font-size: clamp(20px, 6.2vw, 27px); line-height: 1.2; }
+    .cr-line { width: calc(100vw - 40px); max-width: none; font-size: clamp(20px, 6.2vw, 27px); line-height: 1.2; text-wrap: balance; }
+    /* The sentence is two lines on desktop; a phone is too narrow for them, so it wraps where it fits. */
+    .cr-l { display: inline; white-space: normal; }
     /* While they type, the sentence sits in the middle of the section; once it's typed it closes up
        and moves to the top, making room for the ring. */
     .cr-js.cr-intro:not(.cr-measure):not(.cr-top) .cr-line { top: var(--cr-top0, 92px); line-height: 1.9; }
@@ -1528,7 +1530,7 @@ void main() {
   <div class="cr-stage">
     <canvas class="cr-ring" aria-hidden="true"></canvas>
     <p class="cr-sr">Murmur lets agents working in a shared repo DM one another across devices.</p>
-    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets agents</span> <span data-c>working in a</span></span> <span class="cr-l"><em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>shared repo</span></em> <span data-c>DM one another</span></span> <span class="cr-l"><span data-c>across</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>devices.</span></em></span></p>
+    <p class="cr-line" aria-hidden="true"><span class="cr-l"><span data-c>Murmur lets agents</span> <span data-c>working in a</span> <em class="cr-hl cr-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 8v8M18 9c0 5-5 5-11 8"/><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="6" r="2.6"/></svg><span data-c>shared repo</span></em></span> <span class="cr-l"><span data-c>DM one another</span> <span data-c>across</span> <em class="cr-hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2 19.5h20"/></svg><span data-c>devices.</span></em></span></p>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <div class="cr-msg" aria-hidden="true"><small></small><span></span></div>
     <p class="cr-sr" aria-live="polite"></p>
