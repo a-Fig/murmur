@@ -108,7 +108,7 @@ async function video(request, env) {
   if (!res.ok) return res;
   const headers = new Headers(res.headers);
   headers.set('Accept-Ranges', 'bytes');
-  headers.set('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
+  headers.set('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
   const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '');
   if (!m || (!m[1] && !m[2])) return new Response(res.body, { status: res.status, headers });
 
