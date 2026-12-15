@@ -35,9 +35,9 @@ import (
 //     its first operation; if that read fails, it is one from the next refresh, and the name it
 //     took meanwhile is seen by nobody.
 //
-// The database is read every TitleEvery, outside every lock, one query per thread, for the threads
-// of the sessions here and of those stopped whose route is kept. What was last read stands while a
-// read fails.
+// The database is read every TitleEvery, outside every lock, batched per T3 database in one
+// open/query/close pass (t3db.StatesOf), for the threads of the sessions here and of those stopped
+// whose route is kept. What was last read stands while a read fails.
 
 // threadKey is a T3 thread, by T3's data directory and its ID.
 type threadKey struct{ home, thread string }
@@ -116,6 +116,84 @@ func (d *Daemon) threadLoop(ctx context.Context) {
 	}
 }
 
+// readThreadState reads one T3 thread's state, honoring an Options.ThreadState test stand-in and
+// otherwise calling t3db.StateOf.
+func (d *Daemon) readThreadState(ctx context.Context, cli, home, thread string) (t3db.State, error) {
+	if d.opt.ThreadState != nil {
+		return d.opt.ThreadState(ctx, cli, home, thread)
+	}
+	return t3db.StateOf(ctx, cli, home, thread)
+}
+
+// readThreadOf finds the T3 thread of a native session ID, honoring an Options.ThreadOf test
+// stand-in and otherwise calling t3db.ThreadOf.
+func (d *Daemon) readThreadOf(ctx context.Context, cli, home, native string) (string, error) {
+	if d.opt.ThreadOf != nil {
+		return d.opt.ThreadOf(ctx, cli, home, native)
+	}
+	return t3db.ThreadOf(ctx, cli, home, native)
+}
+
+// readThreadStates reads the state of every route in routes. With no test stand-in, routes that
+// share a T3 database are batched into one t3db.StatesOf open/query/close pass.
+func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Route) (
+	read map[threadKey]t3db.State, readAt map[threadKey]time.Time, failed map[threadKey]error,
+) {
+	read = map[threadKey]t3db.State{}
+	readAt = map[threadKey]time.Time{}
+	failed = map[threadKey]error{}
+	if len(routes) == 0 {
+		return read, readAt, failed
+	}
+	if d.opt.ThreadState != nil {
+		for k, r := range routes {
+			if ctx.Err() != nil {
+				return read, readAt, failed
+			}
+			readAt[k] = time.Now()
+			st, err := d.opt.ThreadState(ctx, r.CLI, r.Home, r.Thread)
+			if err != nil {
+				failed[k] = err
+				continue
+			}
+			read[k] = st
+		}
+		return read, readAt, failed
+	}
+	type dbGroup struct{ cli, home string }
+	type item struct {
+		key    threadKey
+		thread string
+	}
+	groups := map[dbGroup][]item{}
+	for k, r := range routes {
+		g := dbGroup{cli: r.CLI, home: r.Home}
+		groups[g] = append(groups[g], item{key: k, thread: r.Thread})
+	}
+	for g, items := range groups {
+		if ctx.Err() != nil {
+			return read, readAt, failed
+		}
+		ids := make([]string, len(items))
+		for i, it := range items {
+			ids[i] = it.thread
+		}
+		at := time.Now()
+		got, errs := t3db.StatesOf(ctx, g.cli, g.home, ids)
+		for _, it := range items {
+			readAt[it.key] = at
+			if err := errs[it.thread]; err != nil {
+				failed[it.key] = err
+				continue
+			}
+			if st, ok := got[it.thread]; ok {
+				read[it.key] = st
+			}
+		}
+	}
+	return read, readAt, failed
+}
+
 // findHookThreads looks up the T3 thread in T3's database for each live Antigravity T3 session
 // whose MCP server registered without T3Thread or Native, once a hook has reported its provider
 // session ID (hookNative, #886). Limited to Antigravity so a multi-session client like Codex's
@@ -147,10 +225,6 @@ func (d *Daemon) findHookThreads(ctx context.Context) []hookThreadHit {
 		return nil
 	}
 
-	threadOf := d.opt.ThreadOf
-	if threadOf == nil {
-		threadOf = t3db.ThreadOf
-	}
 	type result struct {
 		thread string
 		err    error
@@ -163,7 +237,7 @@ func (d *Daemon) findHookThreads(ctx context.Context) []hookThreadHit {
 		if ctx.Err() != nil {
 			return nil
 		}
-		thread, err := threadOf(ctx, c.key.cli, c.key.home, c.key.native)
+		thread, err := d.readThreadOf(ctx, c.key.cli, c.key.home, c.key.native)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -247,24 +321,9 @@ func (d *Daemon) refreshThreads(ctx context.Context) {
 	}
 	d.mu.Unlock()
 
-	threadState := d.opt.ThreadState
-	if threadState == nil {
-		threadState = t3db.StateOf
-	}
-	read := map[threadKey]t3db.State{}
-	readAt := map[threadKey]time.Time{}
-	failed := map[threadKey]error{}
-	for k, r := range routes {
-		if ctx.Err() != nil {
-			return
-		}
-		readAt[k] = time.Now()
-		st, err := threadState(ctx, r.CLI, r.Home, r.Thread)
-		if err != nil {
-			failed[k] = err
-			continue
-		}
-		read[k] = st
+	read, readAt, failed := d.readThreadStates(ctx, routes)
+	if ctx.Err() != nil {
+		return
 	}
 
 	wake := d.wakeSnapshot() // setMu is taken alone, before mu
@@ -418,12 +477,8 @@ func (d *Daemon) readHelloThread(ctx context.Context, route proto.Route) helloTh
 	// Read though the thread is known now: the hello may wait seconds for the first sync, and a
 	// refresh in that time may forget a thread no session is in any more.
 	k := threadKey{route.T3Home, route.T3Thread}
-	threadState := d.opt.ThreadState
-	if threadState == nil {
-		threadState = t3db.StateOf
-	}
 	at := time.Now()
-	st, err := threadState(ctx, route.T3CLI, route.T3Home, route.T3Thread)
+	st, err := d.readThreadState(ctx, route.T3CLI, route.T3Home, route.T3Thread)
 	if err != nil {
 		return helloThread{}
 	}
