@@ -617,9 +617,9 @@ type Daemon struct {
 	// pushedAt is when a message last went into each session as a turn: the session is at work from
 	// then, as far as the wake setting goes, before anything else says so (see idleSinceLocked).
 	pushedAt map[string]time.Time
-	// t3 reuses a read-only SQLite connection and data_version cache for T3's state database
-	// while the daemon runs (created in Run, closed on exit). Nil outside Run (falls back to
-	// stateless t3db reads).
+	// t3 batches T3 SQLite queries and caches results by on-disk SQLite/WAL headers without
+	// holding file handles open between polls (created in Run, cleared on exit). Nil outside Run
+	// (falls back to uncached batched reads).
 	t3 *t3db.Reader
 	// threads is what T3's database last said about each T3 thread a session here is in, and
 	// threadWarned the threads whose state couldn't be read, logged once (see threads.go).
@@ -1304,8 +1304,7 @@ func Run(ctx context.Context, opt Options) error {
 		return ErrNoConsent
 	}
 	// From here the daemon's reads of commits share a git (#623), and its reads of T3's state
-	// database share a read-only SQLite connection and data_version cache. Deferred first, so both
-	// close after background loops drain.
+	// database batch and cache through d.t3 (without holding SQLite handles open between polls).
 	d.repo.KeepReader()
 	defer d.repo.Close()
 	d.t3 = t3db.NewReader()

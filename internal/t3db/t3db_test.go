@@ -350,7 +350,7 @@ func TestStateOfFailsOnATimeItCannotRead(t *testing.T) {
 	}
 }
 
-func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
+func TestReaderCachesByFingerprintAndInvalidatesOnWrite(t *testing.T) {
 	for _, wal := range []bool{false, true} {
 		name := "rollback"
 		if wal {
@@ -358,7 +358,8 @@ func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			w := open(t, t3.StateDB(home))
+			path := t3.StateDB(home)
+			w := open(t, path)
 			defer w.Close()
 			if wal {
 				if _, err := w.Exec(`PRAGMA journal_mode=WAL`); err != nil {
@@ -374,6 +375,13 @@ func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
 					('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
 			} {
 				if _, err := w.Exec(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !wal {
+				// Non-SHM databases only cache once their mtime has settled past fpSettle.
+				old := time.Now().Add(-5 * time.Second)
+				if err := os.Chtimes(path, old, old); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -397,7 +405,7 @@ func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
 				t.Fatalf("queries after cold StatesOf = %d, want 1", n)
 			}
 
-			// Repeat StatesOf and StateOf with no DB change: 0 additional table queries.
+			// Repeat StatesOf and StateOf with no DB change: 0 additional SQLite queries.
 			got2, errs2 := r.StatesOf(ctx, "", home, []string{"t1", "t2", "missing"})
 			if errs2["t1"] != nil || got2["t1"] != got["t1"] || !errors.Is(errs2["missing"], ErrNotFound) {
 				t.Fatalf("cached StatesOf mismatch: %+v, %v", got2, errs2)
@@ -422,7 +430,7 @@ func TestReaderCachesByDataVersionAndInvalidatesOnWrite(t *testing.T) {
 				t.Fatalf("queries after TitlesOf + cached TitleOf = %d, want 2", n)
 			}
 
-			// Writer modifies DB: PRAGMA data_version bumps, invalidating both state and title caches.
+			// Writer modifies DB: on-disk headers change, invalidating both state and title caches.
 			for _, s := range []string{
 				`UPDATE orchestration_v2_projection_threads SET title = 'Renamed' WHERE thread_id = 't1'`,
 				`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`,
@@ -575,5 +583,128 @@ func TestReaderDropsCacheAfterQueryError(t *testing.T) {
 	}
 	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Title 2" {
 		t.Fatalf("post-cancel TitleOf = %q, %v; want Title 2", title, err)
+	}
+}
+
+// Reader must never hold a SQLite connection or OS file handle open between calls: T3's database
+// maintenance (BEGIN EXCLUSIVE / t3 doctor --fix) and Windows file resets/deletes must succeed
+// immediately after the T3 writer closes, without calling Reader.Release or Reader.Close.
+func TestReaderNeverBlocksExclusiveMaintenanceOrDelete(t *testing.T) {
+	home := t.TempDir()
+	path := t3.StateDB(home)
+	w := open(t, path)
+	for _, s := range []string{
+		`PRAGMA journal_mode=WAL`,
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Before maint', NULL, NULL, '{}')`,
+		`INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
+	} {
+		if _, err := w.Exec(s); err != nil {
+			w.Close()
+			t.Fatal(err)
+		}
+	}
+
+	r := NewReader()
+	defer r.Close()
+	ctx := context.Background()
+
+	// Populate both caches while WAL writer is active.
+	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || !st.Busy {
+		w.Close()
+		t.Fatalf("initial StateOf = %+v, %v", st, err)
+	}
+	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Before maint" {
+		w.Close()
+		t.Fatalf("initial TitleOf = %q, %v", title, err)
+	}
+
+	// Simulate T3 exiting: writer closes, then maintenance runs BEGIN EXCLUSIVE (without calling
+	// r.Release or r.Close).
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	maint := open(t, path)
+	if _, err := maint.Exec(`BEGIN EXCLUSIVE`); err != nil {
+		maint.Close()
+		t.Fatalf("BEGIN EXCLUSIVE blocked by idle Reader: %v", err)
+	}
+	if _, err := maint.Exec(`UPDATE orchestration_v2_projection_threads SET title = 'After maint' WHERE thread_id = 't1'`); err != nil {
+		maint.Close()
+		t.Fatal(err)
+	}
+	if _, err := maint.Exec(`COMMIT`); err != nil {
+		maint.Close()
+		t.Fatal(err)
+	}
+	if err := maint.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "After maint" {
+		t.Fatalf("post-maintenance TitleOf = %q, %v; want After maint", title, err)
+	}
+
+	// Deleting and recreating the DB file must also succeed immediately (even on Windows) without
+	// calling r.Release or r.Close.
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("os.Remove blocked by idle Reader: %v", err)
+	}
+	recreated := open(t, path)
+	for _, s := range []string{
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Recreated', NULL, NULL, '{}')`,
+	} {
+		if _, err := recreated.Exec(s); err != nil {
+			recreated.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := recreated.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Recreated" {
+		t.Fatalf("post-recreate TitleOf = %q, %v; want Recreated", title, err)
+	}
+}
+
+func TestReaderKeepPrunesUnusedPaths(t *testing.T) {
+	makeDB := func(title string) string {
+		home := t.TempDir()
+		path := t3.StateDB(home)
+		db := open(t, path)
+		for _, s := range []string{
+			stateSchema,
+			`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', '` + title + `', NULL, NULL, '{}')`,
+		} {
+			if _, err := db.Exec(s); err != nil {
+				db.Close()
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+		old := time.Now().Add(-5 * time.Second)
+		_ = os.Chtimes(path, old, old)
+		return home
+	}
+	homeA, homeB := makeDB("A"), makeDB("B")
+	r := NewReader()
+	defer r.Close()
+	ctx := context.Background()
+
+	if got, err := r.TitleOf(ctx, "", homeA, "t1"); err != nil || got != "A" {
+		t.Fatalf("homeA TitleOf = %q, %v", got, err)
+	}
+	if got, err := r.TitleOf(ctx, "", homeB, "t1"); err != nil || got != "B" {
+		t.Fatalf("homeB TitleOf = %q, %v", got, err)
+	}
+	r.Keep([][2]string{{"", homeA}})
+	r.mu.Lock()
+	n := len(r.dbs)
+	_, hasA := r.dbs[t3.StateDB(homeA)]
+	_, hasB := r.dbs[t3.StateDB(homeB)]
+	r.mu.Unlock()
+	if n != 1 || !hasA || hasB {
+		t.Fatalf("after Keep(homeA): len=%d hasA=%v hasB=%v; want 1, true, false", n, hasA, hasB)
 	}
 }

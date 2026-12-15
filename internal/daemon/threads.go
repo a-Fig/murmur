@@ -36,9 +36,9 @@ import (
 //     took meanwhile is seen by nobody.
 //
 // The database is read every TitleEvery, outside every lock, batched per T3 database through
-// d.t3 (which skips re-querying while SQLite's PRAGMA data_version is unchanged), for the threads
-// of the sessions here and of those stopped whose route is kept. What was last read stands while a
-// read fails.
+// d.t3 (which caches by on-disk SQLite/WAL headers without holding file handles open between
+// polls), for the threads of the sessions here and of those stopped whose route is kept. What was
+// last read stands while a read fails.
 
 // threadKey is a T3 thread, by T3's data directory and its ID.
 type threadKey struct{ home, thread string }
@@ -136,8 +136,8 @@ func (d *Daemon) readThreadOf(ctx context.Context, cli, home, native string) (st
 }
 
 // readThreadStates reads the state of every route in routes. With no test stand-in, routes that
-// share a T3 database are batched into one t3db.Reader.StatesOf call so an unchanged database
-// costs only a PRAGMA data_version check.
+// share a T3 database are batched into one t3db.Reader.StatesOf call, and cached entries for any
+// database that no longer has routes are pruned.
 func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Route) (
 	read map[threadKey]t3db.State, readAt map[threadKey]time.Time, failed map[threadKey]error,
 ) {
@@ -173,6 +173,11 @@ func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Ro
 		g := dbGroup{cli: r.CLI, home: r.Home}
 		groups[g] = append(groups[g], item{key: k, thread: r.Thread})
 	}
+	active := make([][2]string, 0, len(groups))
+	for g := range groups {
+		active = append(active, [2]string{g.cli, g.home})
+	}
+	d.t3.Keep(active)
 	for g, items := range groups {
 		if ctx.Err() != nil {
 			return read, readAt, failed
