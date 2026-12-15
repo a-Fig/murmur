@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -20,18 +21,69 @@ var allReposEvery = 5 * time.Second
 
 func (d *Daemon) allReposPath() string { return filepath.Join(d.opt.Clones, clones.AllReposFile) }
 
+// allReposStat tracks the last observed stat of all-repos.json so allReposLoop skips opening and
+// JSON-unmarshaling the file when nothing changed. A file's stat is only trusted if its mtime was
+// already older than allReposSettle when it was read, preventing a same-size overwrite within one
+// filesystem mtime tick from being silently skipped on later ticks.
+type allReposStat struct {
+	said    string // the last failure logged, so one that lasts is logged once
+	hasStat bool
+	lastMod time.Time
+	lastSz  int64
+	missing bool
+}
+
+const allReposSettle = 2 * time.Second
+
+func (s *allReposStat) poll(d *Daemon, now time.Time) (read bool) {
+	path := d.allReposPath()
+	fi, statErr := os.Stat(path)
+	if s.hasStat {
+		unchanged := statErr == nil && !fi.IsDir() && !s.missing &&
+			fi.ModTime().Equal(s.lastMod) && fi.Size() == s.lastSz
+		stillMissing := os.IsNotExist(statErr) && s.missing
+		if unchanged || stillMissing {
+			d.setMu.Lock()
+			skip := d.settings.AllSeq != allUnknown
+			d.setMu.Unlock()
+			if skip {
+				return false
+			}
+		}
+	}
+	if err := d.takeAllRepos(); err != nil {
+		s.hasStat = false
+		if err.Error() != s.said {
+			d.log.Printf("taking the settings for all repos: %v", err)
+			s.said = err.Error()
+		}
+		return true
+	}
+	s.said = ""
+	switch {
+	case statErr == nil && !fi.IsDir():
+		// Only cache the stat once the file's mtime has settled past allReposSettle so a rapid
+		// same-size rewrite sharing this mtime tick is still re-read on the next tick.
+		if now.Sub(fi.ModTime()) > allReposSettle {
+			s.hasStat, s.missing, s.lastMod, s.lastSz = true, false, fi.ModTime(), fi.Size()
+		} else {
+			s.hasStat = false
+		}
+	case os.IsNotExist(statErr):
+		s.hasStat, s.missing = true, true
+	default:
+		s.hasStat = false
+	}
+	return true
+}
+
 func (d *Daemon) allReposLoop(ctx context.Context) {
 	t := time.NewTicker(allReposEvery)
 	defer t.Stop()
-	var said string // the last failure logged, so one that lasts is logged once
+	var st allReposStat
 	for {
 		// At the start too: a clone that joined since takes what is there.
-		if err := d.takeAllRepos(); err != nil && err.Error() != said {
-			d.log.Printf("taking the settings for all repos: %v", err)
-			said = err.Error()
-		} else if err == nil {
-			said = ""
-		}
+		st.poll(d, time.Now())
 		select {
 		case <-ctx.Done():
 			return

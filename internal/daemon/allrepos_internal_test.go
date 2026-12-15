@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/a-Fig/murmur/internal/web"
 )
@@ -258,5 +259,61 @@ func TestFileSwitchesWithAMissingOrUsableSettingsFile(t *testing.T) {
 			checkFiles(t, d, "with both main switches on", want)
 			checkFiles(t, startedWith(t, d), "with both main switches on, after a restart", want)
 		})
+	}
+}
+
+// A recently written all-repos.json isn't stat-cached until its mtime settles past allReposSettle,
+// so a same-size rewrite within the same mtime tick is still picked up on the next poll; once
+// settled, unchanged polls skip re-reading.
+func TestAllReposStatCachesSettledFilesAndCatchesSameTickRewrite(t *testing.T) {
+	t.Parallel()
+	d := tagsDaemon(t)
+	d.opt.Clones = t.TempDir()
+	d.loadSettings()
+
+	recA := `{"id":"x","seq":10,"settings":{"busy":"whole"},"set":{"busy":10}}`
+	recB := `{"id":"x","seq":11,"settings":{"busy":"short"},"set":{"busy":11}}`
+	if len(recA) != len(recB) {
+		t.Fatalf("test records differ in length: %d vs %d", len(recA), len(recB))
+	}
+	path := d.allReposPath()
+	now := time.Now().Truncate(time.Second)
+	if err := os.WriteFile(path, []byte(recA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	var st allReposStat
+	// Read immediately while mtime == now (unsettled): must read and must not cache stat yet.
+	if !st.poll(d, now) {
+		t.Fatal("first poll skipped reading")
+	}
+	if d.settings.AllSeq != 10 {
+		t.Fatalf("after recA: AllSeq = %d, want 10", d.settings.AllSeq)
+	}
+
+	// Same-size overwrite restoring the exact same mtime tick (simulating a coarse-FS same-tick write).
+	if err := os.WriteFile(path, []byte(recB), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Next poll 5 s later: because the prior read was unsettled, it must re-read and take recB,
+	// and now that mtime is >2 s old it caches the stat.
+	later := now.Add(5 * time.Second)
+	if !st.poll(d, later) {
+		t.Fatal("poll after unsettled write skipped reading recB")
+	}
+	if d.settings.AllSeq != 11 {
+		t.Fatalf("after recB: AllSeq = %d, want 11", d.settings.AllSeq)
+	}
+
+	// Subsequent poll with unchanged settled file skips reading.
+	if st.poll(d, later.Add(5*time.Second)) {
+		t.Fatal("poll on settled unchanged file did not skip reading")
 	}
 }

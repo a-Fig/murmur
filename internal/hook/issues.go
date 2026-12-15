@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/a-Fig/murmur/internal/proto"
 )
@@ -42,13 +43,21 @@ var (
 	// gh issue create (or new) or close where a command starts, in a command whose quoted text and
 	// comments are masked (unquoted): at its start, or after ;, &, |, (, or a newline, past
 	// assignments like GH_REPO=x and words like if, do, then or env that run what follows.
-	ghIssueCmd = regexp.MustCompile(`(?m)(?:^|[;&|(\n])[ \t]*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|if|elif|while|until|do|then|else|time|command|exec|env|!|\{)[ \t]+)*gh[ \t]+issue[ \t]+(create|new|close)\b`)
+	ghIssueCmd = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)(?:^|[;&|(\n])[ \t]*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|if|elif|while|until|do|then|else|time|command|exec|env|!|\{)[ \t]+)*gh[ \t]+issue[ \t]+(create|new|close)\b`)
+	})
 	// What gh prints (cli/cli's pkg/cmd/issue, read 2026-11-15): `create` the new issue's address
 	// on a line of its own, and `close` "✓ Closed issue owner/name#37 (title)", on stderr whether
 	// or not that is a terminal. An issue that was closed already is "! Issue ... is already closed".
-	createdLine = regexp.MustCompile(`(?m)^[ \t]*https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)[ \t\r]*$`)
-	closedLine  = regexp.MustCompile(`(?m)^[ \t]*(?:✓[ \t]*)?Closed issue ([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+) \(`)
-	issueURL    = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)$`)
+	createdLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)^[ \t]*https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)[ \t\r]*$`)
+	})
+	closedLine = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?m)^[ \t]*(?:✓[ \t]*)?Closed issue ([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+) \(`)
+	})
+	issueURL = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)$`)
+	})
 )
 
 // issuesOf is the issues the call in's payload describes filed or closed, if any.
@@ -121,12 +130,12 @@ func shellIssues(input, response json.RawMessage) []proto.Issue {
 	}
 	if walk(v, func(s string) {
 		if creates > 0 {
-			for _, m := range createdLine.FindAllStringSubmatch(s, maxIssues+1) {
+			for _, m := range createdLine().FindAllStringSubmatch(s, maxIssues+1) {
 				add(&filed, m, false)
 			}
 		}
 		if closes > 0 {
-			for _, m := range closedLine.FindAllStringSubmatch(s, maxIssues+1) {
+			for _, m := range closedLine().FindAllStringSubmatch(s, maxIssues+1) {
 				add(&shut, m, true)
 			}
 		}
@@ -148,7 +157,10 @@ func shellIssues(input, response json.RawMessage) []proto.Issue {
 // commit message) doesn't count. It doesn't parse a shell: a loop that runs one close for several
 // issues counts once.
 func ghIssueCalls(command string) (creates, closes int) {
-	for _, m := range ghIssueCmd.FindAllStringSubmatch(unquoted(command), -1) {
+	if !strings.Contains(command, "gh") || !strings.Contains(command, "issue") {
+		return 0, 0
+	}
+	for _, m := range ghIssueCmd().FindAllStringSubmatch(unquoted(command), -1) {
 		if m[1] == "close" {
 			closes++
 		} else {
@@ -308,7 +320,7 @@ func resultIssue(v any) []string {
 			}
 			for _, k := range []string{"html_url", "url"} {
 				if s, ok := t[k].(string); ok {
-					if m := issueURL.FindStringSubmatch(s); m != nil {
+					if m := issueURL().FindStringSubmatch(s); m != nil {
 						return m
 					}
 				}

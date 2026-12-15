@@ -234,3 +234,21 @@ func TestRetryTriesAgainOnlyForABusyFile(t *testing.T) {
 		t.Errorf("a file free after two tries: %v", err)
 	}
 }
+
+func TestMarkSweptIsBounded(t *testing.T) {
+	sweptMu.Lock()
+	clear(swept)
+	sweptMu.Unlock()
+	for i := range maxSwept + 200 {
+		key := filepath.Join("dir", string(rune('a'+i%26)), time.Duration(i).String())
+		if markSwept(key) {
+			t.Fatalf("new key %d reported already swept", i)
+		}
+	}
+	sweptMu.Lock()
+	n := len(swept)
+	sweptMu.Unlock()
+	if n > maxSwept {
+		t.Errorf("len(swept) = %d, want <= %d", n, maxSwept)
+	}
+}

@@ -13,19 +13,30 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf16"
 )
 
 type pattern struct {
 	name string
-	re   *regexp.Regexp
-	// hints are text every match of re has one of, looked for before re is run, as most texts have
-	// none and a regexp is slow over a large file (#981). None: re is always run.
+	expr string
+	// hints are text every match of re has one of, looked for before re is compiled or run, as
+	// most texts have none and a regexp is slow over a large file (#981). None: re is always run.
 	hints []string
 	// secret, when set, decides whether a match is one: re finds the shape, and secret tells a
 	// credential in it from prose or a placeholder in the same shape. It gets re's submatches.
 	secret func(m []string) bool
+
+	once sync.Once
+	re   *regexp.Regexp
+}
+
+func (p *pattern) regexp() *regexp.Regexp {
+	p.once.Do(func() {
+		p.re = regexp.MustCompile(p.expr)
+	})
+	return p.re
 }
 
 // at starts a key whose prefix no identifier has (`sk-ant-`, `ghp_`, `ya29.`): the start of the
@@ -41,37 +52,37 @@ const at = `(?:^|[^A-Za-z0-9])`
 // the error call it an OpenAI key. The OpenRouter pattern therefore sits above that one, the
 // same way the Anthropic pattern already does.
 var patterns = []pattern{
-	{name: "a private key", hints: []string{"PRIVATE KEY"}, re: regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----`)}, // PEM, and PGP's BLOCK
-	{name: "an AWS access key", hints: []string{"AKIA", "ASIA"}, re: regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`)},
-	{name: "a GitHub token", hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, re: regexp.MustCompile(at + `(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|` + at + `github_pat_[A-Za-z0-9_]{50,}`)},
-	{name: "a GitLab personal access token", hints: []string{"glpat-"}, re: regexp.MustCompile(at + `glpat-[A-Za-z0-9_-]{20,}`)},
-	{name: "an npm token", hints: []string{"npm_"}, re: regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}`)},
-	{name: "a Hugging Face token", hints: []string{"hf_"}, re: regexp.MustCompile(`\bhf_[A-Za-z]{34,}`)},
-	{name: "an Anthropic API key", hints: []string{"sk-ant-"}, re: regexp.MustCompile(at + `sk-ant-[A-Za-z0-9_-]{20,}`)},
-	{name: "an OpenRouter API key", hints: []string{"sk-or-v1-"}, re: regexp.MustCompile(at + `sk-or-v1-[0-9a-fA-F]{64}`)},
-	{name: "an OpenAI-style API key", hints: []string{"sk-"}, re: regexp.MustCompile(at + `sk-(proj|svcacct)-[A-Za-z0-9_-]{32,}|\bsk-[A-Za-z0-9_-]{32,}`)},
-	{name: "a Stripe key", hints: []string{"k_live_", "k_test_"}, re: regexp.MustCompile(at + `[rs]k_(live|test)_[A-Za-z0-9]{20,}`)},
-	{name: "a Slack token", hints: []string{"xox"}, re: regexp.MustCompile(at + `xox[abposr]-[A-Za-z0-9-]{10,}`)},
+	{name: "a private key", hints: []string{"PRIVATE KEY"}, expr: `-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----`}, // PEM, and PGP's BLOCK
+	{name: "an AWS access key", hints: []string{"AKIA", "ASIA"}, expr: `\b(AKIA|ASIA)[0-9A-Z]{16}\b`},
+	{name: "a GitHub token", hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, expr: at + `(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|` + at + `github_pat_[A-Za-z0-9_]{50,}`},
+	{name: "a GitLab personal access token", hints: []string{"glpat-"}, expr: at + `glpat-[A-Za-z0-9_-]{20,}`},
+	{name: "an npm token", hints: []string{"npm_"}, expr: `\bnpm_[A-Za-z0-9]{36}`},
+	{name: "a Hugging Face token", hints: []string{"hf_"}, expr: `\bhf_[A-Za-z]{34,}`},
+	{name: "an Anthropic API key", hints: []string{"sk-ant-"}, expr: at + `sk-ant-[A-Za-z0-9_-]{20,}`},
+	{name: "an OpenRouter API key", hints: []string{"sk-or-v1-"}, expr: at + `sk-or-v1-[0-9a-fA-F]{64}`},
+	{name: "an OpenAI-style API key", hints: []string{"sk-"}, expr: at + `sk-(proj|svcacct)-[A-Za-z0-9_-]{32,}|\bsk-[A-Za-z0-9_-]{32,}`},
+	{name: "a Stripe key", hints: []string{"k_live_", "k_test_"}, expr: at + `[rs]k_(live|test)_[A-Za-z0-9]{20,}`},
+	{name: "a Slack token", hints: []string{"xox"}, expr: at + `xox[abposr]-[A-Za-z0-9-]{10,}`},
 	// Slack's own docs, and many .env.example files, show T00000000/B00000000/XXXX…; a real
 	// webhook's last part is random, letters and digits both.
-	{name: "a Slack webhook URL", hints: []string{"hooks.slack.com/services/"}, re: regexp.MustCompile(`hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/([A-Za-z0-9]{16,})`),
+	{name: "a Slack webhook URL", hints: []string{"hooks.slack.com/services/"}, expr: `hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/([A-Za-z0-9]{16,})`,
 		secret: func(m []string) bool { return lettersAndDigits(m[1]) }},
-	{name: "a Google API key", hints: []string{"AIza"}, re: regexp.MustCompile(at + `AIza[0-9A-Za-z_-]{35}`)},
-	{name: "a Google OAuth token", hints: []string{"ya29."}, re: regexp.MustCompile(at + `ya29\.[0-9A-Za-z_-]{20,}`)},
-	{name: "an Azure storage account key", hints: []string{"AccountKey="}, re: regexp.MustCompile(`AccountKey=[A-Za-z0-9+/]{40,}`)},
-	{name: "a JSON web token", hints: []string{"eyJ"}, re: regexp.MustCompile(at + `eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
+	{name: "a Google API key", hints: []string{"AIza"}, expr: at + `AIza[0-9A-Za-z_-]{35}`},
+	{name: "a Google OAuth token", hints: []string{"ya29."}, expr: at + `ya29\.[0-9A-Za-z_-]{20,}`},
+	{name: "an Azure storage account key", hints: []string{"AccountKey="}, expr: `AccountKey=[A-Za-z0-9+/]{40,}`},
+	{name: "a JSON web token", hints: []string{"eyJ"}, expr: at + `eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`},
 	// A bearer token is opaque, so the word alone says nothing: "Bearer YOUR_TOKEN_HERE" or a
 	// long word in prose passes, and only a token mixing letters and digits is one.
-	{name: "a bearer token", re: regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{20,}=*)`),
+	{name: "a bearer token", expr: `(?i)\bbearer\s+([A-Za-z0-9._~+/-]{20,}=*)`,
 		secret: func(m []string) bool { return lettersAndDigits(m[1]) }},
-	{name: "a password in a URL", hints: []string{"://"}, re: regexp.MustCompile(`\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s@/]{3,}@`)},
+	{name: "a password in a URL", hints: []string{"://"}, expr: `\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s@/]{3,}@`},
 	// A password with a slash in it, which the pattern above stops at. A port and a path
 	// (`localhost:5173/@vite/client`) has the same shape, so what follows the last colon before the
 	// slash mustn't be a number, the part before the @ mustn't end a path, the password has to mix
 	// letters and digits, and an image digest (`…@sha256:…`) isn't a host. A user name never starts
 	// with `[`, as an IPv6 host does, with colons of its own: neither `[::1]/…` nor `[::1]:8000/…`
 	// is a user and a password.
-	{name: "a password in a URL", hints: []string{"://"}, re: regexp.MustCompile(`\b[a-z][a-z0-9+.-]*://[^\s:/@\[]+:([^\s@/]+)(/[^\s@]*)@([A-Za-z0-9]+)`),
+	{name: "a password in a URL", hints: []string{"://"}, expr: `\b[a-z][a-z0-9+.-]*://[^\s:/@\[]+:([^\s@/]+)(/[^\s@]*)@([A-Za-z0-9]+)`,
 		secret: func(m []string) bool {
 			port := m[1][strings.LastIndexByte(m[1], ':')+1:]
 			return strings.Trim(port, "0123456789") != "" && !strings.HasSuffix(m[2], "/") &&
@@ -83,7 +94,9 @@ var patterns = []pattern{
 // (see looksSecret), so that `API_KEY = process.env.API_KEY` in a code discussion passes. It
 // matches the name and the sign only, its submatch the name: the value is read after it (value),
 // so an assignment inside another's quoted value, `"note": "set API_KEY=… here"`, is found too.
-var assignment = regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)[A-Z0-9_]*)["']?\s*[:=]\s*`)
+var assignment = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)[A-Z0-9_]*)["']?\s*[:=]\s*`)
+})
 
 // passwordName is a name whose quoted value may be a passphrase, words with spaces between them,
 // all of which is the secret (#948). Only its first word used to be checked, so
@@ -93,8 +106,10 @@ var assignment = regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|P
 // `forgot_password` ("Link expires in 24 hours"), named by that alone: `ADMIN_RESET_PASSWORD` is
 // a config's password, and `change_password` is often the field a new one is sent in.
 var (
-	passwordName = regexp.MustCompile(`(?i)PASS(WORD|WD|PHRASE)_?[0-9]*$`)
-	passwordForm = regexp.MustCompile(`(?i)^(RESET|FORGOT|FORGOTTEN|ONE_?TIME)_?PASS(WORD|WD)$`)
+	passwordName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)PASS(WORD|WD|PHRASE)_?[0-9]*$`) })
+	passwordForm = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(?i)^(RESET|FORGOT|FORGOTTEN|ONE_?TIME)_?PASS(WORD|WD)$`)
+	})
 )
 
 // publicKeyToken is .NET's name for the public identity of a signed assembly
@@ -102,8 +117,8 @@ var (
 // files: public, so not a credential, though its name says token (#737). It is always 16 hex
 // digits (hex16), so any other value under that name is still checked.
 var (
-	publicKeyToken = regexp.MustCompile(`(?i)^publicKeyToken\b`)
-	hex16          = regexp.MustCompile(`^[0-9A-Fa-f]{16}$`)
+	publicKeyToken = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)^publicKeyToken\b`) })
+	hex16          = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9A-Fa-f]{16}$`) })
 )
 
 // Check returns an error naming the kind of secret if any text looks like one. Each text is
@@ -129,7 +144,7 @@ func Check(texts ...string) error {
 
 // assigned says whether t holds a credential assignment.
 func assigned(t string) bool {
-	for _, m := range assignment.FindAllStringSubmatchIndex(t, -1) {
+	for _, m := range assignment().FindAllStringSubmatchIndex(t, -1) {
 		if credential(t[m[2]:m[3]], t[m[1]:]) {
 			return true
 		}
@@ -139,17 +154,19 @@ func assigned(t string) bool {
 
 // format names the first of patterns that finds a secret in t, or is "".
 func format(t string) string {
-	for _, p := range patterns {
+	for i := range patterns {
+		p := &patterns[i]
 		if p.hints != nil && !slices.ContainsFunc(p.hints, func(h string) bool { return strings.Contains(t, h) }) {
 			continue
 		}
+		re := p.regexp()
 		if p.secret == nil {
-			if p.re.MatchString(t) {
+			if re.MatchString(t) {
 				return p.name
 			}
 			continue
 		}
-		for _, m := range p.re.FindAllStringSubmatch(t, -1) {
+		for _, m := range re.FindAllStringSubmatch(t, -1) {
 			if p.secret(m) {
 				return p.name
 			}
@@ -224,10 +241,10 @@ func credential(name, rest string) bool {
 	if i := strings.IndexFunc(first, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' }); i >= 0 {
 		first = first[:i]
 	}
-	if looksSecret(first) && !(publicKeyToken.MatchString(name) && hex16.MatchString(first)) {
+	if looksSecret(first) && !(publicKeyToken().MatchString(name) && hex16().MatchString(first)) {
 		return true
 	}
-	return quoted && strings.IndexFunc(v, unicode.IsSpace) >= 0 && passwordName.MatchString(name) && !passwordForm.MatchString(name) && looksPassphrase(v)
+	return quoted && strings.IndexFunc(v, unicode.IsSpace) >= 0 && passwordName().MatchString(name) && !passwordForm().MatchString(name) && looksPassphrase(v)
 }
 
 // quotedValue reads the quoted string rest starts with, closed on its line: in double quotes, with
@@ -340,7 +357,7 @@ func looksPassphrase(v string) bool {
 	}
 	prev := ' '
 	for i, r := range v {
-		if r == '$' && wordStart(prev) && i+1 < len(v) && variableStart.MatchString(v[i+1:]) {
+		if r == '$' && wordStart(prev) && i+1 < len(v) && variableStart().MatchString(v[i+1:]) {
 			return false
 		}
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsSpace(r) && !strings.ContainsRune("-_+/=.~!@#?,;:&*^$'", r) {
@@ -348,12 +365,13 @@ func looksPassphrase(v string) bool {
 		}
 		prev = r
 	}
+	fw, nw := passphraseWords()
 	notes := 0
 	for _, w := range strings.FieldsFunc(strings.ToLower(v), func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if formWords[w] {
+		if fw[w] {
 			return false
 		}
-		if noteWords[w] {
+		if nw[w] {
 			notes++
 		}
 	}
@@ -367,26 +385,28 @@ func wordStart(prev rune) bool {
 }
 
 // variableStart is what follows a $ that starts a shell or template variable.
-var variableStart = regexp.MustCompile(`^[{(A-Za-z0-9_]`)
+var variableStart = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[{(A-Za-z0-9_]`) })
 
-// formWords are words of a form's text about a password that a passphrase rarely has, one of
-// which marks a value as that text. "Characters" is here in a few languages besides English, for
-// an agent working on a form's translations. noteWords are words of a note left in a password's
-// place, or a form's status text, two of which mark a value as one.
-var formWords, noteWords = map[string]bool{}, map[string]bool{}
-
-func init() {
+// passphraseWords builds formWords and noteWords lazily on first passphrase check: formWords are
+// words of a form's text about a password that a passphrase rarely has, one of which marks a value
+// as that text ("characters" is here in a few languages besides English, for an agent working on a
+// form's translations); noteWords are words of a note left in a password's place, or a form's
+// status text, two of which mark a value as one.
+var passphraseWords = sync.OnceValues(func() (formWords, noteWords map[string]bool) {
+	formWords = map[string]bool{}
 	for _, w := range strings.Fields(`must least characters chars char digit digits letter letters
 		number numbers symbol symbols enter invalid incorrect required minimum maximum allowed your
 		example password passwords passphrase zeichen caracteres caractères caratteri tekens`) {
 		formWords[w] = true
 	}
+	noteWords = map[string]bool{}
 	for _, w := range strings.Fields(`set same see not yet short weak strong strength min max more add
 		todo tbd redacted stored vault step below ticket staging prod production dev changed expires
 		expired sent ago days hours minutes seconds`) {
 		noteWords[w] = true
 	}
-}
+	return formWords, noteWords
+})
 
 // looksSecret says whether an assigned value looks like a real credential rather than code or
 // a placeholder: long, token-shaped, and mixing letters with digits. A password's own punctuation,
@@ -395,7 +415,7 @@ func init() {
 // variable (%API_KEY%). With @ and # in, an email address (PASSWORD_RESET_FROM=noreply2026@…) and a
 // hex color (TOKEN_COLOR=#a1b2c3) would read as passwords, so those two shapes pass.
 func looksSecret(v string) bool {
-	if len(v) < 12 || emailOrColor.MatchString(v) {
+	if len(v) < 12 || emailOrColor().MatchString(v) {
 		return false
 	}
 	for _, r := range v {
@@ -406,7 +426,9 @@ func looksSecret(v string) bool {
 	return lettersAndDigits(v)
 }
 
-var emailOrColor = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$|^#[0-9A-Fa-f]+$`)
+var emailOrColor = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$|^#[0-9A-Fa-f]+$`)
+})
 
 // lettersAndDigits reports whether s has both, as a key does and a word or a placeholder doesn't.
 func lettersAndDigits(s string) bool {

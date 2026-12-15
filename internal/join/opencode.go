@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a-Fig/murmur/internal/brand"
@@ -101,7 +102,7 @@ var (
 // second; one that takes longer is a version join can't learn.
 const openCodeVersionWait = 10 * time.Second
 
-var openCodeVersionRE = regexp.MustCompile(`(\d+)\.\d+\.\d+`)
+var openCodeVersionRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(\d+)\.\d+\.\d+`) })
 
 // openCodeShapeFor is the shape the OpenCode of h loads (openCodeMajorFor): version 2's from 2 on,
 // version 1's otherwise, a version join can't learn included.
@@ -134,7 +135,7 @@ func (e Env) openCodeMajorFor(ctx context.Context, h agentHome) int {
 		ctx, cancel := context.WithTimeout(ctx, openCodeVersionWait)
 		defer cancel()
 		if out, err := e.Run(ctx, bin, "--version"); err == nil {
-			if m := openCodeVersionRE.FindStringSubmatch(out); m != nil {
+			if m := openCodeVersionRE().FindStringSubmatch(out); m != nil {
 				if major, _ := strconv.Atoi(m[1]); major > 0 {
 					return major
 				}

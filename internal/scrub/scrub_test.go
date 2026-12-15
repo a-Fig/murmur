@@ -68,3 +68,30 @@ func TestPasses(t *testing.T) {
 		}
 	}
 }
+
+// TestAllLazyPatternsCompile exercises every lazily compiled regex and word map so a syntax error
+// fails tests immediately rather than panicking at first runtime use.
+func TestAllLazyPatternsCompile(t *testing.T) {
+	for i := range patterns {
+		if patterns[i].regexp() == nil {
+			t.Errorf("pattern %d (%s) compiled to nil", i, patterns[i].name)
+		}
+	}
+	for _, fn := range []func() any{
+		func() any { return assignment() },
+		func() any { return passwordName() },
+		func() any { return passwordForm() },
+		func() any { return publicKeyToken() },
+		func() any { return hex16() },
+		func() any { return variableStart() },
+		func() any { return emailOrColor() },
+	} {
+		if fn() == nil {
+			t.Error("lazy regex compiled to nil")
+		}
+	}
+	fw, nw := passphraseWords()
+	if len(fw) == 0 || len(nw) == 0 {
+		t.Errorf("passphraseWords returned empty maps: %d, %d", len(fw), len(nw))
+	}
+}
