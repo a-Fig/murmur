@@ -150,13 +150,13 @@ type Options struct {
 	// clients' state, and the least time between two reads of one: 5 s (#66).
 	TitleEvery time.Duration
 	// ThreadState reads a T3 thread's state from T3's database, for whether it is settled and how
-	// long it has been idle (see threads.go). Nil uses the daemon's cached t3db.Reader; tests put
-	// a stand-in here. It is read every TitleEvery.
+	// long it has been idle (see threads.go). Nil uses batched t3db.StatesOf / t3db.StateOf; tests
+	// put a stand-in here. It is read every TitleEvery.
 	ThreadState func(ctx context.Context, cli, home, thread string) (t3db.State, error)
 	// ThreadOf finds a T3 thread from a provider session's native ID in T3's database, used as a
 	// fallback when a hook learns the native ID for a T3 session whose MCP server had neither
-	// T3CODE_THREAD_ID nor Native (see threads.go, #886). Nil uses the daemon's cached t3db.Reader;
-	// tests put a stand-in here.
+	// T3CODE_THREAD_ID nor Native (see threads.go, #886). Nil uses t3db.ThreadOf; tests put a
+	// stand-in here.
 	ThreadOf func(ctx context.Context, cli, home, native string) (string, error)
 	// CodexLineage reads who started a Codex thread from Codex's state (title.CodexLineage), for
 	// the sessions another session started (codexkids.go). Tests put a stand-in here.
@@ -617,10 +617,6 @@ type Daemon struct {
 	// pushedAt is when a message last went into each session as a turn: the session is at work from
 	// then, as far as the wake setting goes, before anything else says so (see idleSinceLocked).
 	pushedAt map[string]time.Time
-	// t3 batches T3 SQLite queries and caches results by on-disk SQLite/WAL headers without
-	// holding file handles open between polls (created in Run, cleared on exit). Nil outside Run
-	// (falls back to uncached batched reads).
-	t3 *t3db.Reader
 	// threads is what T3's database last said about each T3 thread a session here is in, and
 	// threadWarned the threads whose state couldn't be read, logged once (see threads.go).
 	// threadRead is when the read that gave each thread's state began: a read that began after
@@ -1303,12 +1299,10 @@ func Run(ctx context.Context, opt Options) error {
 	if !d.consented() {
 		return ErrNoConsent
 	}
-	// From here the daemon's reads of commits share a git (#623), and its reads of T3's state
-	// database batch and cache through d.t3 (without holding SQLite handles open between polls).
+	// From here the daemon's reads of commits share a git (#623). Deferred first, so it is closed
+	// last: the goodbye and whatever else runs on the way out can still read.
 	d.repo.KeepReader()
 	defer d.repo.Close()
-	d.t3 = t3db.NewReader()
-	defer d.t3.Close()
 	clearStaleTemp(d.opt.GitDir, d.log) // a daemon stopped mid-fetch leaves no one else to do it
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

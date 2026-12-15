@@ -35,10 +35,9 @@ import (
 //     its first operation; if that read fails, it is one from the next refresh, and the name it
 //     took meanwhile is seen by nobody.
 //
-// The database is read every TitleEvery, outside every lock, batched per T3 database through
-// d.t3 (which caches by on-disk SQLite/WAL headers without holding file handles open between
-// polls), for the threads of the sessions here and of those stopped whose route is kept. What was
-// last read stands while a read fails.
+// The database is read every TitleEvery, outside every lock, batched per T3 database in one
+// open/query/close pass (t3db.StatesOf), for the threads of the sessions here and of those stopped
+// whose route is kept. What was last read stands while a read fails.
 
 // threadKey is a T3 thread, by T3's data directory and its ID.
 type threadKey struct{ home, thread string }
@@ -118,26 +117,25 @@ func (d *Daemon) threadLoop(ctx context.Context) {
 }
 
 // readThreadState reads one T3 thread's state, honoring an Options.ThreadState test stand-in and
-// otherwise using the daemon's cached t3db.Reader.
+// otherwise calling t3db.StateOf.
 func (d *Daemon) readThreadState(ctx context.Context, cli, home, thread string) (t3db.State, error) {
 	if d.opt.ThreadState != nil {
 		return d.opt.ThreadState(ctx, cli, home, thread)
 	}
-	return d.t3.StateOf(ctx, cli, home, thread)
+	return t3db.StateOf(ctx, cli, home, thread)
 }
 
 // readThreadOf finds the T3 thread of a native session ID, honoring an Options.ThreadOf test
-// stand-in and otherwise using the daemon's cached t3db.Reader.
+// stand-in and otherwise calling t3db.ThreadOf.
 func (d *Daemon) readThreadOf(ctx context.Context, cli, home, native string) (string, error) {
 	if d.opt.ThreadOf != nil {
 		return d.opt.ThreadOf(ctx, cli, home, native)
 	}
-	return d.t3.ThreadOf(ctx, cli, home, native)
+	return t3db.ThreadOf(ctx, cli, home, native)
 }
 
 // readThreadStates reads the state of every route in routes. With no test stand-in, routes that
-// share a T3 database are batched into one t3db.Reader.StatesOf call, and cached entries for any
-// database that no longer has routes are pruned.
+// share a T3 database are batched into one t3db.StatesOf open/query/close pass.
 func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Route) (
 	read map[threadKey]t3db.State, readAt map[threadKey]time.Time, failed map[threadKey]error,
 ) {
@@ -145,7 +143,6 @@ func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Ro
 	readAt = map[threadKey]time.Time{}
 	failed = map[threadKey]error{}
 	if len(routes) == 0 {
-		d.t3.Release()
 		return read, readAt, failed
 	}
 	if d.opt.ThreadState != nil {
@@ -173,11 +170,6 @@ func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Ro
 		g := dbGroup{cli: r.CLI, home: r.Home}
 		groups[g] = append(groups[g], item{key: k, thread: r.Thread})
 	}
-	active := make([][2]string, 0, len(groups))
-	for g := range groups {
-		active = append(active, [2]string{g.cli, g.home})
-	}
-	d.t3.Keep(active)
 	for g, items := range groups {
 		if ctx.Err() != nil {
 			return read, readAt, failed
@@ -187,7 +179,7 @@ func (d *Daemon) readThreadStates(ctx context.Context, routes map[threadKey]t3Ro
 			ids[i] = it.thread
 		}
 		at := time.Now()
-		got, errs := d.t3.StatesOf(ctx, g.cli, g.home, ids)
+		got, errs := t3db.StatesOf(ctx, g.cli, g.home, ids)
 		for _, it := range items {
 			readAt[it.key] = at
 			if err := errs[it.thread]; err != nil {

@@ -56,8 +56,7 @@ func (d *Daemon) refreshTitles(ctx context.Context) {
 	}
 	d.mu.Unlock()
 
-	// Batch T3 title reads per database so an unchanged DB costs one PRAGMA data_version check
-	// and a changed DB reads every live T3 session's title in one query.
+	// Batch T3 title reads per database in one open/query/close pass.
 	type t3Group struct{ cli, home string }
 	type t3Res struct {
 		raw string
@@ -75,7 +74,7 @@ func (d *Daemon) refreshTitles(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		got, errs := d.t3.TitlesOf(ctx, g.cli, g.home, ids)
+		got, errs := t3db.TitlesOf(ctx, g.cli, g.home, ids)
 		res := make(map[string]t3Res, len(ids))
 		for _, id := range ids {
 			if err := errs[id]; err != nil {

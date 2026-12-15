@@ -25,13 +25,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/a-Fig/murmur/internal/t3"
@@ -425,213 +422,12 @@ func placeholders(n int) string {
 	return b.String()
 }
 
-// Reader caches T3 thread states and titles in memory without holding any SQLite connection or
-// file handle open between calls, so T3 database maintenance (BEGIN EXCLUSIVE / t3 doctor --fix)
-// and Windows file resets/renames are never blocked.
-//
-// Between calls, Reader checks a lightweight file fingerprint of the database header (100 bytes),
-// WAL header (32 bytes), and WAL-index header (-shm bytes 0..95). While the fingerprint matches,
-// StatesOf and TitlesOf return cached results without opening SQLite. Whenever the database
-// changes (or cannot be safely fingerprinted), Reader opens SQLite read-only, runs one batched
-// query, and closes it before returning. Safe for concurrent use.
-type Reader struct {
-	mu      sync.Mutex
-	closed  bool
-	dbs     map[string]*cachedDB
-	queries atomic.Int64 // number of table query batches executed (for tests)
-}
-
-type cachedVal[T any] struct {
-	val      T
-	notFound bool
-}
-
-type cachedDB struct {
-	mu     sync.Mutex
-	hasFP  bool
-	fp     dbFingerprint
-	states map[string]cachedVal[State]
-	titles map[string]cachedVal[string]
-}
-
-// dbFingerprint captures the on-disk headers that SQLite updates on every committed write: the
-// main database's 100-byte header (file change counter, page count, schema cookie) plus size and
-// mtime, the -wal file's size/mtime/32-byte header, and the -shm WAL-index header (copy 1 == copy
-// 2, containing iChange, mxFrame, nPage, aFrameCksum, and aSalt).
-type dbFingerprint struct {
-	size      int64
-	modUnix   int64
-	header    [100]byte
-	hasWAL    bool
-	walSize   int64
-	walMod    int64
-	walHeader [32]byte
-	hasSHM    bool
-	shmHeader [48]byte
-}
-
-// fpSettle is how old a non-SHM database file's mtime must be before its fingerprint is cached,
-// preventing a same-tick write or WAL checkpoint that doesn't touch page 1 from colliding.
-const fpSettle = 2 * time.Second
-
-func readHead(path string, buf []byte) (os.FileInfo, int, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, 0, err
-	}
-	n, err := io.ReadFull(f, buf)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return fi, n, err
-	}
-	return fi, n, nil
-}
-
-// fingerprint reads SQLite's on-disk headers and closes every file before returning. It returns
-// ok=false whenever the database cannot be safely fingerprinted (active rollback journal, WAL
-// without initialized SHM, mid-commit SHM header mismatch, or unsettled non-SHM mtime), forcing a
-// fresh SQLite read.
-func fingerprint(path string, now time.Time) (dbFingerprint, bool) {
-	var fp dbFingerprint
-	fi, n, err := readHead(path, fp.header[:])
-	if err != nil || fi.IsDir() || n < 100 || !bytes.HasPrefix(fp.header[:], []byte("SQLite format 3\x00")) {
-		return dbFingerprint{}, false
-	}
-	fp.size = fi.Size()
-	fp.modUnix = fi.ModTime().UnixNano()
-
-	// Never trust a fingerprint while a hot rollback journal is present.
-	if jfi, jerr := os.Stat(path + "-journal"); jerr == nil {
-		if jfi.IsDir() || jfi.Size() > 0 {
-			return dbFingerprint{}, false
-		}
-	} else if !os.IsNotExist(jerr) {
-		return dbFingerprint{}, false
-	}
-
-	walFi, walN, walErr := readHead(path+"-wal", fp.walHeader[:])
-	if walErr == nil {
-		if walFi.IsDir() || (walFi.Size() > 0 && walN < 32) {
-			return dbFingerprint{}, false
-		}
-		fp.hasWAL = true
-		fp.walSize = walFi.Size()
-		fp.walMod = walFi.ModTime().UnixNano()
-	} else if !os.IsNotExist(walErr) {
-		return dbFingerprint{}, false
-	}
-
-	var shmBuf [96]byte
-	shmFi, shmN, shmErr := readHead(path+"-shm", shmBuf[:])
-	if shmErr == nil {
-		// Copy 1 (0..47) and Copy 2 (48..95) must match and isInit (byte 12) must be 1.
-		if shmFi.IsDir() || shmN < 96 || shmBuf[12] != 1 || !bytes.Equal(shmBuf[:48], shmBuf[48:96]) {
-			return dbFingerprint{}, false
-		}
-		fp.hasSHM = true
-		copy(fp.shmHeader[:], shmBuf[:48])
-	} else if !os.IsNotExist(shmErr) {
-		return dbFingerprint{}, false
-	}
-
-	if fp.hasWAL && fp.walSize > 0 && !fp.hasSHM {
-		return dbFingerprint{}, false
-	}
-	if !fp.hasSHM && now.Sub(fi.ModTime()) <= fpSettle {
-		return dbFingerprint{}, false
-	}
-	return fp, true
-}
-
-// NewReader returns a Reader that batches T3 SQLite queries and caches results by on-disk
-// fingerprint without keeping SQLite handles open between calls.
-func NewReader() *Reader {
-	return &Reader{dbs: map[string]*cachedDB{}}
-}
-
-// Close clears every cached database entry and marks the Reader closed.
-func (r *Reader) Close() {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	r.closed = true
-	r.dbs = nil
-	r.mu.Unlock()
-}
-
-// Release clears every cached database entry while keeping the Reader usable for future calls.
-func (r *Reader) Release() {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	if !r.closed {
-		r.dbs = map[string]*cachedDB{}
-	} else {
-		r.dbs = nil
-	}
-	r.mu.Unlock()
-}
-
-// Keep drops cached entries for any database path not resolved from active (cli, home) pairs,
-// releasing memory for databases that no longer have tracked routes.
-func (r *Reader) Keep(active [][2]string) {
-	if r == nil {
-		return
-	}
-	keep := make(map[string]bool, len(active))
-	for _, ah := range active {
-		if p, _, err := findDB(ah[0], ah[1]); err == nil {
-			keep[p] = true
-		}
-	}
-	r.mu.Lock()
-	for p := range r.dbs {
-		if !keep[p] {
-			delete(r.dbs, p)
-		}
-	}
-	r.mu.Unlock()
-}
-
-func (r *Reader) entry(path string) *cachedDB {
-	if r == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return nil
-	}
-	c := r.dbs[path]
-	if c == nil {
-		c = &cachedDB{}
-		r.dbs[path] = c
-	}
-	return c
-}
-
-func (c *cachedDB) resetLocked() {
-	c.hasFP = false
-	c.fp = dbFingerprint{}
-	c.states = nil
-	c.titles = nil
-}
-
-// readBatch implements the shared handle-free fingerprint cache + batched SQLite query path for
-// StatesOf and TitlesOf. On a cache miss it opens SQLite read-only, runs one batched query, and
-// closes SQLite before returning.
+// readBatch opens T3's database read-only, runs query for all distinct non-empty thread IDs in
+// one pass, and closes the database before returning. Nothing is cached or held open between calls.
 func readBatch[T any](
-	r *Reader,
 	ctx context.Context,
 	cli, home string,
 	threads []string,
-	cache func(*cachedDB) map[string]cachedVal[T],
 	query func(context.Context, *sql.DB, []string) (map[string]T, map[string]error, error),
 ) (out map[string]T, errs map[string]error) {
 	out = make(map[string]T, len(threads))
@@ -664,149 +460,38 @@ func readBatch[T any](
 	if err != nil {
 		return failAll(err)
 	}
-	runQuery := func(ids []string) (map[string]T, map[string]error, error) {
-		tctx, cancel := context.WithTimeout(ctx, Total)
-		defer cancel()
-		db, err := OpenReadOnly(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer db.Close()
-		if r != nil {
-			r.queries.Add(1)
-		}
-		return query(tctx, db, ids)
-	}
-
-	c := r.entry(path)
-	if c == nil {
-		got, perErr, err := runQuery(valid)
-		if err != nil {
-			return failAll(err)
-		}
-		for id, v := range got {
-			out[id] = v
-		}
-		for id, e := range perErr {
-			errs[id] = e
-		}
-		return out, errs
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	// Capture the on-disk fingerprint BEFORE querying SQLite so a concurrent write during the
-	// query can never be stored under a newer fingerprint and served stale later.
-	fp, fpOK := fingerprint(path, time.Now())
-	if !fpOK || !c.hasFP || c.fp != fp {
-		c.resetLocked()
-		if fpOK {
-			c.hasFP = true
-			c.fp = fp
-			c.states = map[string]cachedVal[State]{}
-			c.titles = map[string]cachedVal[string]{}
-		}
-	}
-
-	var m map[string]cachedVal[T]
-	var miss []string
-	if c.hasFP {
-		m = cache(c)
-		for _, id := range valid {
-			if e, ok := m[id]; ok {
-				if e.notFound {
-					errs[id] = ErrNotFound
-				} else {
-					out[id] = e.val
-				}
-			} else {
-				miss = append(miss, id)
-			}
-		}
-		if len(miss) == 0 {
-			return out, errs
-		}
-	} else {
-		miss = valid
-	}
-
-	got, perErr, err := runQuery(miss)
+	tctx, cancel := context.WithTimeout(ctx, Total)
+	defer cancel()
+	db, err := OpenReadOnly(path)
 	if err != nil {
-		c.resetLocked()
-		for _, id := range miss {
-			errs[id] = err
-		}
-		return out, errs
+		return failAll(err)
+	}
+	defer db.Close()
+	got, perErr, err := query(tctx, db, valid)
+	if err != nil {
+		return failAll(err)
 	}
 	for id, v := range got {
 		out[id] = v
-		if m != nil {
-			m[id] = cachedVal[T]{val: v}
-		}
 	}
 	for id, e := range perErr {
 		errs[id] = e
-		if m != nil && errors.Is(e, ErrNotFound) {
-			m[id] = cachedVal[T]{notFound: true}
-		}
 	}
 	return out, errs
 }
 
-// StatesOf reads the State of each thread ID in threads from T3's database, returning cached
-// results when the database fingerprint is unchanged and batching any uncached threads into one
-// open/query/close pass. A database-level failure sets every uncached thread's entry in errs;
-// per-thread errors (ErrNotFound or an unparseable run time) are set only for that thread.
-func (r *Reader) StatesOf(ctx context.Context, cli, home string, threads []string) (map[string]State, map[string]error) {
-	return readBatch(r, ctx, cli, home, threads, func(c *cachedDB) map[string]cachedVal[State] { return c.states }, queryStates)
+// StatesOf reads the State of each thread ID in threads from T3's database in one open/query/close
+// pass, holding no connection or file handle after it returns. A database-level failure sets every
+// requested thread's entry in errs; per-thread errors (ErrNotFound or an unparseable run time) are
+// set only for that thread.
+func StatesOf(ctx context.Context, cli, home string, threads []string) (map[string]State, map[string]error) {
+	return readBatch(ctx, cli, home, threads, queryStates)
 }
 
-// StateOf reads one T3 thread's State using the Reader's handle-free fingerprint cache.
-func (r *Reader) StateOf(ctx context.Context, cli, home, thread string) (State, error) {
-	if thread == "" {
-		return State{}, errors.New("no thread to look up")
-	}
-	states, errs := r.StatesOf(ctx, cli, home, []string{thread})
-	if err := errs[thread]; err != nil {
-		return State{}, err
-	}
-	st, ok := states[thread]
-	if !ok {
-		return State{}, ErrNotFound
-	}
-	return st, nil
-}
-
-// TitlesOf reads the title of each thread ID in threads from T3's database, returning cached
-// results when the database fingerprint is unchanged and batching any uncached threads into one
-// open/query/close pass.
-func (r *Reader) TitlesOf(ctx context.Context, cli, home string, threads []string) (map[string]string, map[string]error) {
-	return readBatch(r, ctx, cli, home, threads, func(c *cachedDB) map[string]cachedVal[string] { return c.titles }, queryTitles)
-}
-
-// TitleOf reads a T3 thread's title using the Reader's handle-free fingerprint cache.
-func (r *Reader) TitleOf(ctx context.Context, cli, home, thread string) (string, error) {
-	if thread == "" {
-		return "", errors.New("no thread to look up")
-	}
-	titles, errs := r.TitlesOf(ctx, cli, home, []string{thread})
-	if err := errs[thread]; err != nil {
-		return "", err
-	}
-	title, ok := titles[thread]
-	if !ok {
-		return "", ErrNotFound
-	}
-	return title, nil
-}
-
-// ThreadOf finds the T3 thread whose provider session is native (one-shot open/query/close).
-func (r *Reader) ThreadOf(ctx context.Context, cli, home, native string) (string, error) {
-	if r != nil {
-		r.queries.Add(1)
-	}
-	return ThreadOf(ctx, cli, home, native)
+// TitlesOf reads the title of each thread ID in threads from T3's database in one open/query/close
+// pass, holding no connection or file handle after it returns.
+func TitlesOf(ctx context.Context, cli, home string, threads []string) (map[string]string, map[string]error) {
+	return readBatch(ctx, cli, home, threads, queryTitles)
 }
 
 func findDB(cli, home string) (string, os.FileInfo, error) {

@@ -350,122 +350,17 @@ func TestStateOfFailsOnATimeItCannotRead(t *testing.T) {
 	}
 }
 
-func TestReaderCachesByFingerprintAndInvalidatesOnWrite(t *testing.T) {
-	for _, wal := range []bool{false, true} {
-		name := "rollback"
-		if wal {
-			name = "wal"
-		}
-		t.Run(name, func(t *testing.T) {
-			home := t.TempDir()
-			path := t3.StateDB(home)
-			w := open(t, path)
-			defer w.Close()
-			if wal {
-				if _, err := w.Exec(`PRAGMA journal_mode=WAL`); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for _, s := range []string{
-				stateSchema,
-				`INSERT INTO orchestration_v2_projection_threads VALUES
-					('t1', 'First title', NULL, NULL, '{"modelSelection":{"model":"m1"}}'),
-					('t2', 'Second title', NULL, NULL, '{}')`,
-				`INSERT INTO orchestration_v2_projection_runs VALUES
-					('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
-			} {
-				if _, err := w.Exec(s); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if !wal {
-				// Non-SHM databases only cache once their mtime has settled past fpSettle.
-				old := time.Now().Add(-5 * time.Second)
-				if err := os.Chtimes(path, old, old); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			r := NewReader()
-			defer r.Close()
-			ctx := context.Background()
-
-			// Cold batch read: 1 query batch for all requested threads (including a missing one).
-			got, errs := r.StatesOf(ctx, "", home, []string{"t1", "t2", "missing"})
-			if errs["t1"] != nil || !got["t1"].Busy || got["t1"].Model != "m1" {
-				t.Fatalf("t1 = %+v, %v", got["t1"], errs["t1"])
-			}
-			if errs["t2"] != nil || got["t2"].Busy {
-				t.Fatalf("t2 = %+v, %v", got["t2"], errs["t2"])
-			}
-			if !errors.Is(errs["missing"], ErrNotFound) {
-				t.Fatalf("missing err = %v, want ErrNotFound", errs["missing"])
-			}
-			if n := r.queries.Load(); n != 1 {
-				t.Fatalf("queries after cold StatesOf = %d, want 1", n)
-			}
-
-			// Repeat StatesOf and StateOf with no DB change: 0 additional SQLite queries.
-			got2, errs2 := r.StatesOf(ctx, "", home, []string{"t1", "t2", "missing"})
-			if errs2["t1"] != nil || got2["t1"] != got["t1"] || !errors.Is(errs2["missing"], ErrNotFound) {
-				t.Fatalf("cached StatesOf mismatch: %+v, %v", got2, errs2)
-			}
-			if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || st != got["t1"] {
-				t.Fatalf("cached StateOf = %+v, %v", st, err)
-			}
-			if n := r.queries.Load(); n != 1 {
-				t.Fatalf("queries after cached reads = %d, want 1", n)
-			}
-
-			// TitlesOf populates its cache in one batch, then TitleOf hits cache.
-			titles1, terrs1 := r.TitlesOf(ctx, "", home, []string{"t1", "t2", "missing"})
-			if terrs1["t1"] != nil || titles1["t1"] != "First title" || terrs1["t2"] != nil || titles1["t2"] != "Second title" || !errors.Is(terrs1["missing"], ErrNotFound) {
-				t.Fatalf("TitlesOf = %+v, %v", titles1, terrs1)
-			}
-			title2, err := r.TitleOf(ctx, "", home, "t1")
-			if err != nil || title2 != "First title" {
-				t.Fatalf("cached TitleOf(t1) = %q, %v", title2, err)
-			}
-			if n := r.queries.Load(); n != 2 {
-				t.Fatalf("queries after TitlesOf + cached TitleOf = %d, want 2", n)
-			}
-
-			// Writer modifies DB: on-disk headers change, invalidating both state and title caches.
-			for _, s := range []string{
-				`UPDATE orchestration_v2_projection_threads SET title = 'Renamed' WHERE thread_id = 't1'`,
-				`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`,
-				`INSERT INTO orchestration_v2_projection_threads VALUES ('missing', 'Now here', NULL, NULL, '{"settledOverride":"settled"}')`,
-			} {
-				if _, err := w.Exec(s); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			got3, errs3 := r.StatesOf(ctx, "", home, []string{"t1", "missing"})
-			if errs3["t1"] != nil || got3["t1"].Busy || got3["t1"].LastRun.IsZero() {
-				t.Fatalf("after write t1 = %+v, %v", got3["t1"], errs3["t1"])
-			}
-			if errs3["missing"] != nil || !got3["missing"].Settled {
-				t.Fatalf("after write missing = %+v, %v", got3["missing"], errs3["missing"])
-			}
-			title3, err := r.TitleOf(ctx, "", home, "t1")
-			if err != nil || title3 != "Renamed" {
-				t.Fatalf("after write TitleOf(t1) = %q, %v", title3, err)
-			}
-		})
-	}
-}
-
-func TestReaderStatesOfIsolatesPerThreadErrorsAndHandlesEdgeOrdinals(t *testing.T) {
+func TestStatesOfAndTitlesOfBatchAndIsolatePerThreadErrors(t *testing.T) {
 	home := t.TempDir()
 	db := open(t, t3.StateDB(home))
 	for _, s := range []string{
 		stateSchema,
 		`INSERT INTO orchestration_v2_projection_threads VALUES
-			('good', 't', NULL, NULL, '{"modelSelection":{"model":"ok"}}'),
-			('bad-time', 't', NULL, NULL, '{}'),
-			('neg-ord', 't', NULL, NULL, '{}'),
-			('null-ord', 't', NULL, NULL, '{}')`,
+			('good', 'Good title', NULL, NULL, '{"modelSelection":{"model":"ok"}}'),
+			('untitled', NULL, NULL, NULL, '{}'),
+			('bad-time', 'Bad time', NULL, NULL, '{}'),
+			('neg-ord', 'Neg ord', NULL, NULL, '{}'),
+			('null-ord', 'Null ord', NULL, NULL, '{}')`,
 		`INSERT INTO orchestration_v2_projection_runs VALUES
 			('r1', 'good', 'running', '2026-11-07T22:00:00.000Z', NULL, 1),
 			('r2', 'bad-time', 'completed', 'not-a-time', 'not-a-time', 1),
@@ -480,9 +375,8 @@ func TestReaderStatesOfIsolatesPerThreadErrorsAndHandlesEdgeOrdinals(t *testing.
 	}
 	db.Close()
 
-	r := NewReader()
-	defer r.Close()
-	got, errs := r.StatesOf(context.Background(), "", home, []string{"good", "bad-time", "neg-ord", "null-ord"})
+	ctx := context.Background()
+	got, errs := StatesOf(ctx, "", home, []string{"good", "good", "bad-time", "neg-ord", "null-ord", "missing", ""})
 	if errs["good"] != nil || !got["good"].Busy || got["good"].Model != "ok" {
 		t.Errorf("good = %+v, %v", got["good"], errs["good"])
 	}
@@ -492,6 +386,12 @@ func TestReaderStatesOfIsolatesPerThreadErrorsAndHandlesEdgeOrdinals(t *testing.
 	if _, ok := got["bad-time"]; ok {
 		t.Errorf("bad-time should not appear in states map")
 	}
+	if !errors.Is(errs["missing"], ErrNotFound) {
+		t.Errorf("missing err = %v, want ErrNotFound", errs["missing"])
+	}
+	if errs[""] == nil || errors.Is(errs[""], ErrNotFound) {
+		t.Errorf("empty ID err = %v, want non-ErrNotFound error", errs[""])
+	}
 	// neg-ord: -1 > -2, so completed (-1) is newer than running (-2) -> Busy && Left.
 	if errs["neg-ord"] != nil || !got["neg-ord"].Busy || !got["neg-ord"].Left {
 		t.Errorf("neg-ord = %+v, %v; want Busy=true Left=true", got["neg-ord"], errs["neg-ord"])
@@ -500,96 +400,26 @@ func TestReaderStatesOfIsolatesPerThreadErrorsAndHandlesEdgeOrdinals(t *testing.
 	if errs["null-ord"] != nil || !got["null-ord"].Busy || got["null-ord"].Left {
 		t.Errorf("null-ord = %+v, %v; want Busy=true Left=false", got["null-ord"], errs["null-ord"])
 	}
-}
 
-func TestReaderReleaseReopensReplacedDatabase(t *testing.T) {
-	home := t.TempDir()
-	path := t3.StateDB(home)
-	writeDB := func(title string) {
-		db := open(t, path)
-		for _, s := range []string{
-			stateSchema,
-			`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', '` + title + `', NULL, NULL, '{}')`,
-		} {
-			if _, err := db.Exec(s); err != nil {
-				t.Fatal(err)
-			}
-		}
-		db.Close()
+	titles, terrs := TitlesOf(ctx, "", home, []string{"good", "untitled", "missing", ""})
+	if terrs["good"] != nil || titles["good"] != "Good title" {
+		t.Errorf("TitlesOf(good) = %q, %v", titles["good"], terrs["good"])
 	}
-	writeDB("v1")
-
-	r := NewReader()
-	defer r.Close()
-	ctx := context.Background()
-	if got, err := r.TitleOf(ctx, "", home, "t1"); err != nil || got != "v1" {
-		t.Fatalf("v1 TitleOf = %q, %v", got, err)
+	if terrs["untitled"] != nil || titles["untitled"] != "" {
+		t.Errorf("TitlesOf(untitled) = %q, %v", titles["untitled"], terrs["untitled"])
 	}
-	// Release closes the handle so the file can be removed and recreated even on Windows.
-	r.Release()
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove after Release: %v", err)
+	if !errors.Is(terrs["missing"], ErrNotFound) {
+		t.Errorf("TitlesOf(missing) err = %v, want ErrNotFound", terrs["missing"])
 	}
-	writeDB("v2")
-	if got, err := r.TitleOf(ctx, "", home, "t1"); err != nil || got != "v2" {
-		t.Fatalf("v2 TitleOf = %q, %v", got, err)
+	if terrs[""] == nil || errors.Is(terrs[""], ErrNotFound) {
+		t.Errorf("TitlesOf('') err = %v, want non-ErrNotFound error", terrs[""])
 	}
 }
 
-func TestReaderDropsCacheAfterQueryError(t *testing.T) {
-	home := t.TempDir()
-	w := open(t, t3.StateDB(home))
-	defer w.Close()
-	for _, s := range []string{
-		stateSchema,
-		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Title 1', NULL, NULL, '{}')`,
-		`INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
-	} {
-		if _, err := w.Exec(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	r := NewReader()
-	defer r.Close()
-	ctx := context.Background()
-
-	// Warm both caches on connection #1 (data_version starts at 2).
-	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || !st.Busy {
-		t.Fatalf("initial StateOf = %+v, %v", st, err)
-	}
-	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Title 1" {
-		t.Fatalf("initial TitleOf = %q, %v", title, err)
-	}
-
-	// Trigger a cancelled query so the pool could otherwise swap connections and reset data_version.
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := r.StateOf(cctx, "", home, "t2"); err == nil {
-		t.Fatalf("cancelled StateOf unexpectedly succeeded")
-	}
-
-	// Writer commits a change while the reader is idle.
-	if _, err := w.Exec(`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Exec(`UPDATE orchestration_v2_projection_threads SET title = 'Title 2' WHERE thread_id = 't1'`); err != nil {
-		t.Fatal(err)
-	}
-
-	// Neither cache may serve stale data after the cancelled query.
-	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || st.Busy {
-		t.Fatalf("post-cancel StateOf = %+v, %v; want Busy=false", st, err)
-	}
-	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Title 2" {
-		t.Fatalf("post-cancel TitleOf = %q, %v; want Title 2", title, err)
-	}
-}
-
-// Reader must never hold a SQLite connection or OS file handle open between calls: T3's database
-// maintenance (BEGIN EXCLUSIVE / t3 doctor --fix) and Windows file resets/deletes must succeed
-// immediately after the T3 writer closes, without calling Reader.Release or Reader.Close.
-func TestReaderNeverBlocksExclusiveMaintenanceOrDelete(t *testing.T) {
+// Batched reads close SQLite before returning so T3's exclusive database maintenance
+// (PRAGMA busy_timeout=0, PRAGMA main.locking_mode=EXCLUSIVE, BEGIN EXCLUSIVE) and Windows file
+// deletes/resets always succeed immediately after the T3 writer closes.
+func TestBatchedReadsNeverBlockExclusiveMaintenanceOrDelete(t *testing.T) {
 	home := t.TempDir()
 	path := t3.StateDB(home)
 	w := open(t, path)
@@ -605,50 +435,48 @@ func TestReaderNeverBlocksExclusiveMaintenanceOrDelete(t *testing.T) {
 		}
 	}
 
-	r := NewReader()
-	defer r.Close()
 	ctx := context.Background()
-
-	// Populate both caches while WAL writer is active.
-	if st, err := r.StateOf(ctx, "", home, "t1"); err != nil || !st.Busy {
+	if got, errs := StatesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || !got["t1"].Busy {
 		w.Close()
-		t.Fatalf("initial StateOf = %+v, %v", st, err)
+		t.Fatalf("initial StatesOf = %+v, %v", got["t1"], errs["t1"])
 	}
-	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Before maint" {
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "Before maint" {
 		w.Close()
-		t.Fatalf("initial TitleOf = %q, %v", title, err)
+		t.Fatalf("initial TitlesOf = %q, %v", got["t1"], errs["t1"])
 	}
 
-	// Simulate T3 exiting: writer closes, then maintenance runs BEGIN EXCLUSIVE (without calling
-	// r.Release or r.Close).
+	// Simulate T3 exiting, then DatabaseMaintenance taking an immediate exclusive WAL lock.
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
 	maint := open(t, path)
-	if _, err := maint.Exec(`BEGIN EXCLUSIVE`); err != nil {
-		maint.Close()
-		t.Fatalf("BEGIN EXCLUSIVE blocked by idle Reader: %v", err)
-	}
-	if _, err := maint.Exec(`UPDATE orchestration_v2_projection_threads SET title = 'After maint' WHERE thread_id = 't1'`); err != nil {
-		maint.Close()
-		t.Fatal(err)
-	}
-	if _, err := maint.Exec(`COMMIT`); err != nil {
-		maint.Close()
-		t.Fatal(err)
+	for _, q := range []string{
+		`PRAGMA busy_timeout=0`,
+		`PRAGMA main.locking_mode=EXCLUSIVE`,
+		`BEGIN EXCLUSIVE`,
+		`UPDATE orchestration_v2_projection_threads SET title = 'After maint' WHERE thread_id = 't1'`,
+		`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`,
+		`COMMIT`,
+	} {
+		if _, err := maint.Exec(q); err != nil {
+			maint.Close()
+			t.Fatalf("%s failed: %v", q, err)
+		}
 	}
 	if err := maint.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "After maint" {
-		t.Fatalf("post-maintenance TitleOf = %q, %v; want After maint", title, err)
+	if got, errs := StatesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"].Busy {
+		t.Fatalf("post-maintenance StatesOf = %+v, %v; want Busy=false", got["t1"], errs["t1"])
+	}
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "After maint" {
+		t.Fatalf("post-maintenance TitlesOf = %q, %v; want After maint", got["t1"], errs["t1"])
 	}
 
-	// Deleting and recreating the DB file must also succeed immediately (even on Windows) without
-	// calling r.Release or r.Close.
+	// Deleting and recreating the DB file (even with restored mtime) must succeed immediately.
 	if err := os.Remove(path); err != nil {
-		t.Fatalf("os.Remove blocked by idle Reader: %v", err)
+		t.Fatalf("os.Remove blocked after batched read: %v", err)
 	}
 	recreated := open(t, path)
 	for _, s := range []string{
@@ -663,48 +491,7 @@ func TestReaderNeverBlocksExclusiveMaintenanceOrDelete(t *testing.T) {
 	if err := recreated.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if title, err := r.TitleOf(ctx, "", home, "t1"); err != nil || title != "Recreated" {
-		t.Fatalf("post-recreate TitleOf = %q, %v; want Recreated", title, err)
-	}
-}
-
-func TestReaderKeepPrunesUnusedPaths(t *testing.T) {
-	makeDB := func(title string) string {
-		home := t.TempDir()
-		path := t3.StateDB(home)
-		db := open(t, path)
-		for _, s := range []string{
-			stateSchema,
-			`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', '` + title + `', NULL, NULL, '{}')`,
-		} {
-			if _, err := db.Exec(s); err != nil {
-				db.Close()
-				t.Fatal(err)
-			}
-		}
-		db.Close()
-		old := time.Now().Add(-5 * time.Second)
-		_ = os.Chtimes(path, old, old)
-		return home
-	}
-	homeA, homeB := makeDB("A"), makeDB("B")
-	r := NewReader()
-	defer r.Close()
-	ctx := context.Background()
-
-	if got, err := r.TitleOf(ctx, "", homeA, "t1"); err != nil || got != "A" {
-		t.Fatalf("homeA TitleOf = %q, %v", got, err)
-	}
-	if got, err := r.TitleOf(ctx, "", homeB, "t1"); err != nil || got != "B" {
-		t.Fatalf("homeB TitleOf = %q, %v", got, err)
-	}
-	r.Keep([][2]string{{"", homeA}})
-	r.mu.Lock()
-	n := len(r.dbs)
-	_, hasA := r.dbs[t3.StateDB(homeA)]
-	_, hasB := r.dbs[t3.StateDB(homeB)]
-	r.mu.Unlock()
-	if n != 1 || !hasA || hasB {
-		t.Fatalf("after Keep(homeA): len=%d hasA=%v hasB=%v; want 1, true, false", n, hasA, hasB)
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "Recreated" {
+		t.Fatalf("post-recreate TitlesOf = %q, %v; want Recreated", got["t1"], errs["t1"])
 	}
 }
