@@ -7,6 +7,7 @@ package atomicfile
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,6 +45,15 @@ func Write(path string, data []byte, perm os.FileMode) error {
 
 // WriteWith is Write with options.
 func WriteWith(path string, data []byte, perm os.FileMode, o Options) error {
+	return WriteFunc(path, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, perm, o)
+}
+
+// WriteFunc is WriteWith for a file that write puts out piece by piece, so that it is never whole in
+// memory. If write fails, path is left as it was, as after any other failure.
+func WriteFunc(path string, write func(io.Writer) error, perm os.FileMode, o Options) error {
 	if o.KeepMode {
 		if fi, err := os.Stat(path); err == nil {
 			perm = fi.Mode().Perm()
@@ -66,7 +76,7 @@ func WriteWith(path string, data []byte, perm os.FileMode, o Options) error {
 		return err
 	}
 	tmp := f.Name()
-	_, err = f.Write(data)
+	err = write(f)
 	if err == nil {
 		if err = flush(f); unflushable(err) {
 			err = nil

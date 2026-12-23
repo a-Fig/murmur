@@ -4,11 +4,14 @@
 package daemon
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/clones"
@@ -2053,13 +2057,18 @@ func (d *Daemon) saveLocked() {
 	}
 }
 
-// writeJSON writes a file atomically, so a crash never leaves half of one.
+// writeJSON writes a file atomically, so a crash never leaves half of one. The JSON is what
+// json.MarshalIndent makes, but goes to the file as it is made: state.json is rewritten at nearly
+// every event and can be megabytes, and building it in memory first, at several times its size, was
+// nine tenths of everything the daemon allocated (#1580).
 func writeJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, b)
+	return atomicfile.WriteFunc(path, func(w io.Writer) error {
+		b := bufio.NewWriterSize(w, 32<<10)
+		if err := jsonv2.MarshalWrite(b, v, json.DefaultOptionsV1(), jsontext.WithIndent("  ")); err != nil {
+			return err
+		}
+		return b.Flush()
+	}, 0o600, stateFile())
 }
 
 // noteLocked adds a line to the recent-events log that `log` shows. Caller holds mu.

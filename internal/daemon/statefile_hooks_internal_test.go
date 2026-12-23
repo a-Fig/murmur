@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/a-Fig/murmur/internal/bus"
 )
 
 // The tests of Opus's review of b80fd5ec (#1403) that use what the fixes added: keepDamagedState,
@@ -115,6 +117,55 @@ func TestAFailedFlushKeepsTheFileThatWasThere(t *testing.T) {
 	for _, p := range []string{state, keys} {
 		if left, _ := filepath.Glob(p + ".tmp*"); len(left) > 0 {
 			t.Errorf("%v is left", left)
+		}
+	}
+}
+
+// The daemon writes its state as it makes the JSON (#1580), and the file is what json.MarshalIndent
+// makes, byte for byte, so older versions and people read it as they did.
+func TestWriteJSONIsMarshalIndent(t *testing.T) {
+	at := time.Date(2026, 12, 22, 21, 0, 0, 5, time.FixedZone("", -8*3600))
+	body := strings.Repeat("<b>\"quoted\" & \\ line\n\t\u2028 \x01 \xff caf\u00e9 ", 4000) // over every buffer on the way
+	inbox := map[string][]*inMsg{"empty": {}, "nil": nil, "s2": {{}}}
+	for i := range 50 {
+		m := &inMsg{Attempted: i%2 == 0}
+		m.Event.Body, m.Event.Subject, m.Arrived = body[:i*1000], "s", at
+		inbox["s1"] = append(inbox["s1"], m)
+	}
+	for name, v := range map[string]any{
+		"zero state": state{},
+		"state": state{Initialized: true, Processed: map[string]string{"z": "1", "a": "2"}, Inbox: inbox, LastSync: at,
+			Unwritten: []bus.Event{{Body: body}}, Stopped: map[string]time.Time{"b": at, "a": {}}},
+		"slice": []string{"a", "<"}, "nil slice": []string(nil), "empty map": map[string]int{},
+		"raw": map[string]any{"r": json.RawMessage(`{"b":[1, 2,{}],"a":1e3}`), "f": 1e21, "n": nil},
+	} {
+		path := filepath.Join(t.TempDir(), "f")
+		if err := writeJSON(path, v); err != nil {
+			t.Fatal(name, err)
+		}
+		want, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if got := read(t, path); got != string(want) {
+			t.Errorf("%s: the file differs from json.MarshalIndent's (%d bytes, want %d)", name, len(got), len(want))
+		}
+	}
+}
+
+// writeJSON's memory doesn't grow with what it writes.
+func BenchmarkWriteJSON(b *testing.B) {
+	inbox := map[string][]*inMsg{}
+	for i := range 1000 {
+		m := &inMsg{}
+		m.Event.Body = strings.Repeat("the daemon keeps what a session has not read ", 45)
+		inbox[string(rune('a'+i%5))] = append(inbox[string(rune('a'+i%5))], m)
+	}
+	path := filepath.Join(b.TempDir(), "state.json")
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := writeJSON(path, state{Inbox: inbox}); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
