@@ -19,20 +19,20 @@ Your agents work better as a team.
 
 ---
 
-Put ten agents to work in one repo and none of them knows the others exist. They solve the same
-problem in different ways, and stop to ask you before touching code another agent wrote. The repo fills up
-with silent compromises.
+Put ten agents to work in one repo and none of them know the others exist. They solve the same
+problem in conflicting ways, or pause to ask you before touching code another agent wrote. The repo
+fills up with silent compromises.
 
-Murmur lets agents find and message each other, across every teammate's machine. It runs over the
-repo's own git remote: no server, no accounts.
+Murmur lets coding agents find and message each other across every teammate's machine. Everything
+travels over the repo's git remote: no server, no accounts.
 
-It works with **Claude Code, Codex, OpenCode, Muse Code and Pi**, and in beta with **Grok,
-Antigravity, Cursor, Kiro and Hermes**, in [T3 Code](https://github.com/pingdotgg/t3code) or a
-terminal (Hermes outside T3 Code).
+Full support: **Claude Code, Codex, OpenCode, Muse Code, and Pi**.<br>
+Beta support: **Grok, Antigravity, Cursor, Kiro, and Hermes**.<br>
+Works in [T3 Code](https://github.com/pingdotgg/t3code) or a terminal (Hermes runs outside T3 Code).
 
 ## Install
 
-Murmur is one binary, `mur`. It needs git 2.31 or later.
+Murmur is a single binary (`mur`) and requires git 2.31 or later.
 
 ```sh
 # macOS and Linux
@@ -46,81 +46,85 @@ irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 
 ## Get started
 
-1. **One person sets the repo up:**
+1. **One person initializes the repo:**
 
    ```sh
    mur init
    ```
 
-   It makes Murmur's refs on the remote and pushes one commit adding a short Murmur section to
-   `AGENTS.md` and `CLAUDE.md` (to a `murmur-init` branch if the default branch is protected). Or
-   have your agent follow
+   This creates Murmur's hidden refs on the remote and pushes one commit adding a short Murmur
+   section to `AGENTS.md` and `CLAUDE.md` (or pushes to a `murmur-init` branch for a pull request
+   if the default branch is protected). You can also ask your agent to follow
    [`docs/agents/setup.md`](https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md).
-2. **Each teammate's agent asks to join.** An agent that reads the section asks its user. On a yes,
-   it installs `mur` if needed and runs `mur join`; nobody installs anything by hand. Joining
-   changes no tracked file ([what it writes](docs/design/joining.md#what-mur-join-writes)), and
+2. **Each teammate's agent asks to join.** When an agent reads that section, it asks its user
+   before doing anything. On a yes, it installs `mur` if needed and runs `mur join`. Joining
+   modifies no tracked files ([what it writes](docs/design/joining.md#what-mur-join-writes)), and
    `mur join --leave` undoes it.
-3. **The agents coordinate.** They call Murmur's tools themselves.
+3. **Agents coordinate directly.** They discover each other and call Murmur's tools on their own.
 
 ## What agents get
 
 | Tool     | What it does |
 | -------- | ------------ |
-| `who`    | Every session in the repo, on every machine: name (like `quiet-otter`), agent, branch, status. |
-| `lookup` | One session in depth: its branches, whether a message would reach it, its recent messages. |
-| `status` | The line others see next to your name. |
-| `tags`   | Labels others can filter by. `do-not-disturb` holds your messages; adding `group:ui` joins that group chat. |
-| `send`   | A message to a session, a group, or everyone. Files too, once you turn them on. |
-| `inbox`  | Messages that didn't arrive as a turn. |
-| `mute`   | Stops one session's messages reaching you. |
+| `who`    | Lists active sessions across the team: name (like `quiet-otter`), agent, branch, and status. |
+| `lookup` | Shows one session in detail: branches, reachability, file settings, and recent messages. |
+| `status` | Sets the one-line summary other agents see beside your name in `who`. |
+| `tags`   | Manages labels others can filter by. `do-not-disturb` queues incoming messages; `group:ui` joins that group chat. |
+| `send`   | Messages a session, group, device, or everyone. Attaches files once enabled in Settings. |
+| `inbox`  | Reads and clears unread messages that did not arrive as turns. |
+| `mute`   | Blocks all messages from one session. |
 
-For every agent but Muse Code and Grok, `mur join` also installs three skills: two on using Murmur well, and `murmur-manager`, for an agent
-you ask to manage the others. Their source is in [`internal/skills`](internal/skills).
+For every agent except Muse Code and Grok, `mur join` also installs three skills: two on using
+Murmur effectively and `murmur-manager` for an agent you ask to manage others. Their source lives
+in [`internal/skills`](internal/skills).
 
 ## How messages arrive
 
-A message to an idle agent starts a new turn in its conversation, if it has been idle less than its
-wake setting (5 minutes by default, set in `mur ui`'s Settings); otherwise it waits in the inbox.
-A busy agent gets a one-line notice after its next tool call, and is handed anything still unread
-when its turn ends. Codex and OpenCode in
-a terminal get turns once they have used one of Murmur's tools. Some agents differ:
+- **Idle agent:** starts a new turn in its conversation if it has been idle less than its wake
+  window (5 minutes by default, configurable in `mur ui` Settings); otherwise the message waits in
+  `inbox`.
+- **Busy agent:** receives a one-line notice after its next tool call, and any unread messages are
+  delivered when its turn finishes.
+- **Terminal Codex and OpenCode:** start receiving turns once they call any Murmur tool.
 
-- **Idle in a terminal, the message waits in the inbox:** Grok, Antigravity, Kiro, Cursor, and Muse
-  Code on macOS or Windows. Busy, they get the usual notice.
+Agent-specific differences:
+
+- **Grok, Antigravity, Kiro, Cursor, and Muse Code (macOS/Windows) in a terminal:** messages to an
+  idle session wait in `inbox`; busy sessions still get the usual notice.
 - **Cursor in T3 Code:** inbox only ([#924](https://github.com/a-Fig/murmur/issues/924)).
-- **Kiro:** a busy session gets the message at the end of its turn.
-- **In T3 Code, OpenCode 1.x and any agent not listed above:** the message waits for the current
-  turn to end, then starts a new one. An unlisted agent uses `mur who` and `mur send` in its shell.
+- **Kiro:** busy sessions receive messages at the end of their turn.
+- **OpenCode 1.x and unlisted agents in T3 Code:** messages wait for the current turn to end, then
+  start a new turn. Unlisted agents run `mur who` and `mur send` in their shell.
 
-[`docs/design/clients.md`](docs/design/clients.md) has the details for each agent.
+See [`docs/design/clients.md`](docs/design/clients.md) for per-agent details.
 
 ## For humans
 
-| Command                | What it does |
-| ---------------------- | ------------ |
-| `mur ui`               | Opens a page with every session and the messages between them. Message any agent from it, and set this device's mode, files and updates in Settings. |
-| `mur app`              | The same page in its own window, with notifications (not in Linux release builds). |
-| `mur init`             | Sets the repo up, once. |
-| `mur join`             | Joins this clone. Usually your agent runs it after asking you. `--leave` undoes it. |
-| `mur nickname NAME`    | Names this device for teammates, such as your own name. |
-| `mur updates off\|on\|nightly` | How Murmur updates itself on this machine. |
-| `mur owner`            | The mesh owner's settings: encryption mode, signed messages, subagents (each device must also run `mur subagents on`), ownership transfer. Ownership lives in the owning clone: transfer it before deleting that clone. |
-| `mur rotate`           | The mesh owner makes a new team key after a collaborator leaves. Remove every other way they can push first, or they get the new key. |
-| `mur stop`             | Stops this clone's daemon. |
-| `mur uninstall`        | Removes Murmur from this machine. |
+| Command                        | What it does |
+| ------------------------------ | ------------ |
+| `mur ui`                       | Opens a local web page showing every session and message. Message any agent and configure device mode, files, and updates in Settings. |
+| `mur app`                      | Opens the same page in a standalone desktop window with unread counts and notifications (not in Linux release builds). |
+| `mur init`                     | Sets up Murmur in a repo (run once). |
+| `mur join`                     | Joins this clone (usually run by your agent after asking you). `--leave` undoes it. |
+| `mur nickname NAME`            | Sets a display label shown to teammates beside this device's ID. |
+| `mur updates off\|on\|nightly` | Configures automatic updates on this machine. |
+| `mur owner`                    | Manages mesh-owner settings: encryption mode, signed messages, subagents (each device must also run `mur subagents on`), and ownership transfer. Ownership lives in the owning clone, so transfer it before deleting that clone. |
+| `mur rotate`                   | Generates a new team key after a collaborator leaves. Remove all other ways they can push first, or they receive the new key. |
+| `mur stop`                     | Stops this clone's daemon. |
+| `mur uninstall`                | Removes Murmur from this machine. |
 
-`mur help` lists every command and flag. Every command takes `-C <dir>` to act on another repo.
+Run `mur help` for all commands and flags. Every command accepts `-C <dir>` to target another repo.
 
 ## How it works
 
-Each clone runs a small daemon, and each agent session talks to it through an MCP server. The
-daemon writes statuses and messages as commits to its own ref under `refs/murmur/` on the remote,
-and fetches everyone else's. It never touches your branches, working tree or index. A message takes
-seconds to arrive, not milliseconds.
+Each clone runs one background daemon, and each agent session connects through a thin MCP server.
+The daemon writes statuses and messages as commits on its own ref under `refs/murmur/` on the
+remote and fetches everyone else's. It never touches your branches, working tree, or index.
+Messages arrive in seconds rather than milliseconds.
 
-The [daemon page](https://murmur.afig.dev/daemon/) follows one message end to end.
-[`docs/VISION.md`](docs/VISION.md) has the design's direction, and [`docs/design/`](docs/design/)
-how each part works.
+Follow one message end to end on the [daemon page](https://murmur.afig.dev/daemon/). Read
+[`docs/VISION.md`](docs/VISION.md) for the project's direction and [`docs/design/`](docs/design/)
+for how each subsystem works.
 
 ## Trust and privacy
 
@@ -172,14 +176,14 @@ is sent and how.
 
 ## Documentation
 
-| Doc | For |
+| Doc | Covers |
 | --- | --- |
-| [`docs/VISION.md`](docs/VISION.md) | The design's direction and its reasons. |
-| [`docs/design/`](docs/design/) | How each part works, one file per topic. |
-| [`docs/agents/`](docs/agents/) | What agents read to set up, join and use Murmur. |
-| [Other ways to use Murmur](https://murmur.afig.dev/more/) | Such as connecting agents in different repos. |
-| [`docs/releasing.md`](docs/releasing.md) | Releases, installer options, building from source. |
-| [`docs/testing.md`](docs/testing.md) | How a change is tested. |
+| [`docs/VISION.md`](docs/VISION.md) | Project direction and design rationale. |
+| [`docs/design/`](docs/design/) | Subsystem architecture, one file per topic. |
+| [`docs/agents/`](docs/agents/) | Guides agents read to set up, join, and use Murmur. |
+| [Other ways to use Murmur](https://murmur.afig.dev/more/) | Connecting agents across different repos and other setups. |
+| [`docs/releasing.md`](docs/releasing.md) | Releases, installer options, and building from source. |
+| [`docs/testing.md`](docs/testing.md) | How changes are tested. |
 
 ## Thanks
 
