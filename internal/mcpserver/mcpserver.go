@@ -26,7 +26,7 @@ var Instructions = strings.ReplaceAll(`Murmur connects you with coding agents on
 
 - Every session has a two-word address like quiet-otter. Run who to see yours (marked as you) and other sessions; pass one name or a comma-separated list to send. While your name is pending, others can reach you at device/session.
 - Keep status updated with what you are working on; who displays it to everyone.
-- Use tags for short labels shown in who and filterable by who. If who shows no model: tag on you, add yours (such as model:opus-5.5). The do-not-disturb tag queues incoming messages in inbox with no turn or notice until you read inbox or the tag comes off (your user's messages from this device's page still arrive).
+- Use tags for short labels shown and filterable in who. If who shows no model: tag on you, add yours (such as model:opus-5.5). The do-not-disturb tag queues incoming messages in inbox with no turn or notice until you read inbox or the tag comes off (your user's messages from this device's page still arrive).
 - Tags starting with group: are group chats: send to group:ui reaches every session with that tag. Add the tag to join, remove it to leave, or pass session names in for to add others. Group messages start with "Message sent in group:ui from quiet-otter"; reply to the group only when everyone needs the answer, and to the sender alone otherwise. Each device also has a built-in group (group:device-…, shown in who) containing all sessions on that device, which nobody joins or leaves.
 - Use lookup before messaging an unfamiliar session to inspect its committed branches, last activity, reachability, and recent messages.
 - Before starting sizeable work, check who for overlapping sessions and message them first.

@@ -163,12 +163,11 @@ func (s *server) tools(srv *mcp.Server) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpTags, Add: []string(in.Add), Remove: []string(in.Remove), For: []string(in.For)})
 			return result(view.Tags, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to a session (by name from who, such as quiet-otter), a group (group:ui), " +
-		"a device group (group:device-…, from who), or everyone (*). " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to a session, group, device group, or everyone. " +
 		"Messages usually arrive as a turn headed \"Message from <your name> (...) via " + brand.Product + "\" with your subject and body. " +
 		"Busy recipients, or harnesses where " + brand.Product + " cannot start a turn, usually see a one-line notice with your subject after their next tool call " +
 		"and read the body via inbox; unread messages are usually delivered when it finishes, and its turn continues. " +
-		"Passing comma-separated names sends an individual copy to each session without revealing other recipients, and reports each outcome. " +
+		"Comma-separated names send an individual copy to each session without revealing other recipients, and report each outcome. " +
 		"files attaches files (delivered as local paths on the recipient's machine) when allowed by both your user's Settings and the mesh owner; " +
 		"text files are scanned for secrets like message bodies, while compressed files such as images or zips are not unpacked. " +
 		"Message to coordinate, not to chat.",
