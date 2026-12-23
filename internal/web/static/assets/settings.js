@@ -26,10 +26,10 @@ const WAKE_CHOICES = [
 
 // Each wake choice's hover hint, in Settings and under Per session.
 const WAKE_TIPS = {
-  default: "Use the device-wide Wake an idle session choice for this session",
-  always: "Start a new turn for it no matter how long it has been idle",
-  within: "Start a new turn only if it has been idle under the minutes beside it",
-  never: "Never start a turn for it; messages wait in its inbox until it next runs",
+  default: "Use this device's default Wake an idle session setting",
+  always: "Start a new turn no matter how long the session has been idle",
+  within: "Start a new turn only if idle for less than the minutes shown",
+  never: "Never wake this session; messages wait in its inbox until it next runs",
 };
 
 // Minutes being typed are saved once the typing pauses. A choice made meanwhile, such as Never,
@@ -105,9 +105,9 @@ const BUSY_CHOICES = [
 
 // Each busy choice's hover hint, in Settings and under Per session.
 const BUSY_TIPS = {
-  default: "Use the device-wide While a session is working choice for this session",
-  subject: "While it is mid-turn, show it only the arriving message's subject",
-  whole: "While it is mid-turn, show it the arriving message's whole text",
+  default: "Use this device's default While a session is working setting",
+  subject: "While working, show only the incoming message's subject",
+  whole: "While working, show the incoming message's full text",
 };
 
 function busyControl(key, busy, onChange, withDefault, again = false) {
@@ -243,12 +243,12 @@ function colorRow() {
   };
   return settingsRow(
     "color",
-    "Device colour",
-    acct?.colorLost && !pick ? acct.colorLost + " has yours now, so you're on Auto." : "Fills your sessions' faces on everyone's page.",
+    "Device color",
+    acct?.colorLost && !pick ? acct.colorLost + " claimed your color, so you are back on Auto." : "Color used for your sessions' avatars on everyone's page.",
     h(
       "div",
       { class: "swatches" },
-      swatch(0, { class: "swatch-auto", "data-tip": "Let Murmur assign this device a colour no other device has picked" }, "Auto"),
+      swatch(0, { class: "swatch-auto", "data-tip": "Let Murmur pick a color no other device is using" }, "Auto"),
       COLORS.map((name, i) => {
         const who = taken.get(i);
         return swatch(i + 1, { class: "swatch dev-c" + i, "aria-label": who ? name + ", " + who + "'s" : name, title: who ? who + "'s" : name });
@@ -284,9 +284,9 @@ function nickRow() {
   const sourceRepo = prefill ? (offers.find((o) => o.nick === prefill)?.repo || "") : "";
   const nickProblem = !acct?.name && !nick && !prefill ? ((primaryOffer()?.nickProblem || offers.find((o) => o.nickProblem)?.nickProblem) || "") : "";
   const value = ui.nickDraft ?? (nick || prefill);
-  const without = acct?.name ? "Without one, they see your name, " + acct.name + "." : "";
+  const without = acct?.name ? "Without one, teammates see your name (" + acct.name + ")." : "";
   const fromNote = sourceRepo ? "Prefilled from " + sourceRepo + "." : nickProblem;
-  return settingsRow("nick", "Device nickname", ["Shown to teammates beside this device's ID" + (id ? ", " + id : "") + ". Only a label: nothing is sent to it.", without, fromNote].filter(Boolean).join(" "), [
+  return settingsRow("nick", "Device nickname", ["Shown to teammates beside this device's ID" + (id ? " (" + id + ")" : "") + ". Display label only; messages cannot be sent to it.", without, fromNote].filter(Boolean).join(" "), [
     h(
       "span",
       { class: "field account-field" },
@@ -658,11 +658,10 @@ function repoPolicySection() {
       "repo-rotate",
       "Rotate the team key automatically",
       (state.ownsMesh ? "When on, this device" : "When on, the owner's device") +
-        " checks GitHub daily and makes a new team key if someone lost push access." +
-        " The first check only records who can push." +
-        (state.ownsMesh ? " If someone lost access before then, run mur rotate --force." : " For someone who lost access before then, the owner runs mur rotate --force.") +
-        " Each new key pauses reading for teammates until a device that has it syncs. Needs gh signed in." +
-        (mode === "team" ? "" : " Runs only with Team encryption."),
+        " checks GitHub daily and rotates the team key if someone loses push access (first check records the baseline). " +
+        (state.ownsMesh ? "Run mur rotate --force for anyone removed earlier. " : "For anyone removed earlier, the owner runs mur rotate --force. ") +
+        "Teammates pause reading until a device with the new key syncs. Requires gh signed in." +
+        (mode === "team" ? "" : " Applies only in Team mode."),
       state.ownsMesh ? onOffControl("repo-rotate", !!state.autoRotate, (value) => saveRepoPolicy({ autoRotate: value }), null, { disabled: ui.repoPolicyBusy, label: "Rotate the team key automatically" }) : h("span", null, state.autoRotate ? "On" : "Off"),
     ),
     settingsRow(
@@ -681,8 +680,8 @@ function ownerCloneRow() {
   return settingsRow(
     "repo-owner-clone",
     "This clone owns the mesh",
-    "If this clone or its .git/murmur folder is deleted, nobody can change these settings, rotate the team key or hand ownership on. " +
-      "Reading and sending keep working. Before you remove it, run mur owner transfer DEVICE, with another device's ID from mur who.",
+    "Deleting this clone or its .git/murmur folder locks mesh settings, key rotation, and ownership transfer (reading and sending keep working). " +
+      "Before deleting it, run mur owner transfer DEVICE with another device's ID from mur who.",
     null,
   );
 }
@@ -790,10 +789,10 @@ function deviceSettings() {
         settingsRow(
           "wake",
           "Wake an idle session",
-          "When another session's message may start an idle session's turn. A person's direct message wakes it however long it has been idle, unless this says Never.",
+          "Controls when another session's message starts a turn in an idle session. Direct messages from a person always wake it unless set to Never.",
           wakeControl("wake", set.wake, (w) => saveSettings({ ...ui.settings, wake: w || { when: "within" } }, false, "", ["wake"]), false),
         ),
-        settingsRow("busy", "While a session is working", "What it is shown when a message arrives mid-turn.", busyControl("busy", set.busy || "subject", (b) => saveSettings({ ...ui.settings, busy: b }, false, "", ["busy"]), false)),
+        settingsRow("busy", "While a session is working", "What a session sees when a message arrives mid-turn.", busyControl("busy", set.busy || "subject", (b) => saveSettings({ ...ui.settings, busy: b }, false, "", ["busy"]), false)),
         perSessionFold(
           local.map((s) => sessionSettingsRow(s, wakeOver[s.name] || null, busyOver[s.name] || null, saveWake, saveBusy)),
           own,
@@ -840,29 +839,29 @@ function deviceSettings() {
           "send-files",
           "Send files",
           !!set.sendFiles,
-          "You can attach files to what you write here: screenshots, logs, diffs.",
-          "No files go out from this device. Attaching one asks you to turn this on.",
+          "You can attach screenshots, logs, and diffs to messages from this page.",
+          "File sending is off for this device. Attaching a file will prompt you to turn it on.",
           "sendFiles",
           !!set.agentsSendOff,
-          "Your agents here can send files too, only from this repo or the temp folder.",
-          "Only you send files. An agent's message with files isn't sent, and it is told you can turn this on.",
+          "Your agents here can also send files (from this repo or the temp folder only).",
+          "Only you can send files here. Agents' file messages are blocked, and they are told you can enable this.",
           "agentsSendOff",
-          ["Send no files from this device; attaching one asks you to turn this on first", "Let you, and your agents if Agents too is on, attach files to messages from this device"],
-          ["Agents on this device may not send files; a file message from one is not sent and it is told you can turn this on", "Agents on this device may send files, only from this repo or the temp folder"],
+          ["Block file sending from this device; attaching a file will prompt you to turn it on", "Allow you (and your agents, if Agents too is on) to attach files from this device"],
+          ["Block agents on this device from sending files; they are told you can enable it", "Allow agents on this device to send files from this repo or the temp folder"],
         ),
         fileRows(
           "receive-files",
           "Receive files",
           !!set.receiveFiles,
-          "Files other devices send are downloaded into this repo's .git folder and shown here.",
-          "Messages arrive without their files, which aren't downloaded. Senders are told.",
+          "Files sent by other devices are downloaded into this repo's .git folder and shown here.",
+          "Messages arrive without attachments (files are not downloaded, and senders are told).",
           "receiveFiles",
           !!set.agentsReceiveOff,
-          "Your agents here get the files sent to them too.",
-          "Only you get files. Your agents get messages without them, and senders are told.",
+          "Your agents here also receive files sent to them.",
+          "Only you receive files here. Your agents here still get message text, and senders are told files were withheld.",
           "agentsReceiveOff",
-          ["Do not download files sent here; messages arrive without them and senders are told", "Download files sent here into this repo's .git folder and show them on this page"],
-          ["Only you receive files here; agents get the message without its files and senders are told", "Agents on this device receive files sent to them as well as their messages"],
+          ["Do not download files sent here; messages arrive without them and senders are told", "Download files sent here into this repo's .git folder and display them here"],
+          ["Only you receive files here; agents here get messages without attachments and senders are told", "Allow agents on this device to receive attached files along with messages"],
         ),
       ),
     );
@@ -1074,7 +1073,7 @@ function allReposSettings() {
 // switches between repos, each with settings of its own.
 function settingsScope(tab) {
   if (!ui.state) return null;
-  if (tab === "all") return h("p", { class: "settings-scope" }, "Your settings for every repo on this device, and repos you join later. Pick a choice again to undo changes you made in one repo.");
+  if (tab === "all") return h("p", { class: "settings-scope" }, "Applies to every repo on this device and any repo you join later. Click an active choice again to reset per-repo overrides.");
   const showDevice = tab === "device";
   const self = (ui.state.devices || []).find((d) => d.self);
   return h(

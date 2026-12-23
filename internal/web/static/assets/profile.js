@@ -62,7 +62,7 @@ function profilePage() {
     h(
       "div",
       { class: "g-full-grid" },
-      s && section("How it's been", facts(d, s)),
+      s && section("Details", facts(d, s)),
       section(
         "Works with",
         mates.length || groups.length
@@ -121,7 +121,7 @@ function facts(d, s) {
     active && row("Last active", agoEl("span", { title: new Date(active).toLocaleString() }, active)),
     row("Device", d.self ? "This device" : deviceLabel(d), h("span", { class: "g-full-host" }, " " + host(d.id))),
     s.worktree && row("Folder", h("span", { class: "g-full-path", title: s.worktree }, s.worktree)),
-    s.hookOff && row("Hook", h("span", { class: "badge badge-warning" }, "Not running"), " It isn't told of messages while it works."),
+    s.hookOff && row("Hook", h("span", { class: "badge badge-warning" }, "Not running"), " Does not receive message notices while working."),
   );
 }
 

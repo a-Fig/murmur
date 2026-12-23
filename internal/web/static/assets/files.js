@@ -313,10 +313,10 @@ function attach(key, files) {
   let note = "";
   for (const file of files) {
     const total = list.reduce((n, a) => n + a.size, 0);
-    if (list.length >= MAX_FILES) note = "A message takes " + MAX_FILES + " files at most.";
+    if (list.length >= MAX_FILES) note = "A message can include at most " + MAX_FILES + " files.";
     else if (!file.size) note = file.name + " is empty.";
-    else if (file.size > MAX_FILE) note = file.name + " is " + fileSize(file.size) + ". A file can be " + (MAX_FILE >> 20) + " MB at most.";
-    else if (total + file.size > MAX_FILES_TOTAL) note = "A message's files can come to " + (MAX_FILES_TOTAL >> 20) + " MB at most.";
+    else if (file.size > MAX_FILE) note = file.name + " is " + fileSize(file.size) + " (limit is " + (MAX_FILE >> 20) + " MB per file).";
+    else if (total + file.size > MAX_FILES_TOTAL) note = "Attachments exceed the " + (MAX_FILES_TOTAL >> 20) + " MB total limit.";
     else {
       // Shown or saved as a fetched file is: a picture by its name, anything else as bytes,
       // whatever kind the browser took it for.
