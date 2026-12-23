@@ -183,7 +183,7 @@ function recentPage() {
       ? h("div", { class: "g-feed" }, out)
       : filtered
         ? emptyState("clock", "Nothing matches", "Show everything, or pick another session.")
-        : emptyState("clock", "Nothing yet", "Messages between sessions, and what the sessions do, show here as this daemon learns of them."),
+        : emptyState("clock", "Nothing yet", "Messages and session activity appear here as the daemon sees them."),
   );
 }
 

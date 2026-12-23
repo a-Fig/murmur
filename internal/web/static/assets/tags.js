@@ -186,7 +186,7 @@ document.addEventListener("keydown", (e) => {
 // Tags (#198), under an open session's name. Each chip says where the tag came from; a human can
 // take one off or add one. The change goes to the session's own device, which applies it over what
 // the session set, so on another device it shows once that device has read it.
-const TAG_SOURCES = { human: "Set by a human", derived: "Worked out by its daemon" };
+const TAG_SOURCES = { human: "Set by a human", derived: "Set automatically by its daemon" };
 
 function tagsLine(s) {
   const tags = Array.isArray(s.tags) ? s.tags : [];
@@ -510,13 +510,13 @@ function tagMenu() {
   };
   const create = () => {
     if (!validTag(q)) {
-      m.err = "Lowercase letters, digits and . _ : / -, up to 40";
+      m.err = "Use lowercase letters, digits, or . _ : / - (up to 40 characters).";
       return render();
     }
     // These have their own controls (Hide, the conversation header, the session's model), and the
     // menu, which lists only tags to sort by, couldn't show them as on to take them off again.
     if (!sortsBy(q)) {
-      m.err = q + " has a meaning of its own; set it under the session's name";
+      m.err = q + " is a reserved tag; change it under the session's name.";
       return render();
     }
     ui.madeTags.add(q); // sortsBy(q) holds, from above

@@ -138,7 +138,7 @@ function miniSidebar() {
 // Whether the page can reach its daemon. Nothing shows while it can.
 function connBadge(small) {
   if (ui.conn !== "down" || ui.restarting) return null;
-  const tip = "Can't reach the daemon. The page keeps trying; " + COMMAND + " ui starts it again.";
+  const tip = "Cannot reach the daemon. Retrying automatically; run " + COMMAND + " ui to restart it.";
   return small
     ? h("span", { class: "mini-conn", role: "img", title: tip, "aria-label": "Disconnected", "data-announce": tip }, h("span", { class: "dot warn" }))
     : h("span", { class: "conn-badge", title: tip, "data-announce": tip }, h("span", { class: "dot warn" }), "Disconnected");
@@ -222,7 +222,7 @@ function deviceGroup(d) {
         h("span", { class: "dev-host truncate" }, host(d.id)),
       ),
       d.dnd && h("span", { class: "dev-you dev-dnd", title: "Do not disturb: messages to its agents wait" }, icon("bellOff")),
-      d.older && h("span", { class: "dev-you", title: "Older Murmur: what its agents send isn't delivered until it updates" }, "older"),
+      d.older && h("span", { class: "dev-you", title: "Older Murmur version: its agents' messages are not delivered until it updates" }, "older"),
       d.self ? h("span", { class: "dev-you" }, "you") : !d.reachable && h("span", { class: "dev-you" }, "offline"),
       h("span", { class: "menu-count" }, live.length),
     ),
@@ -460,7 +460,7 @@ function versionSection() {
   if (ui.restarting) {
     detail = restartStuck() ? "Run " + COMMAND + " ui again to reopen the page." : "Restarting onto " + (v.latest || "the update") + ".";
   } else if (v.ready) {
-    detail = "Installed. It starts when the daemon restarts.";
+    detail = "Installed and ready. Restart the daemon to switch to it.";
     button = h("button", { class: "btn btn-outline btn-xs", title: "Restart this device's daemon now onto the newer version already installed", "data-key": "version-restart", onclick: restartNow }, "Restart now");
   } else if (v.latest && (v.installing || ui.installing)) {
     detail = "Installing it.";

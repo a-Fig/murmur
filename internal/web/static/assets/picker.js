@@ -331,9 +331,9 @@ function setupDialog() {
       "p",
       { class: "dialog-line" },
       taken
-        ? "The person on " + taken + " chose " + me().name + " first, so messages to that name go to them. Pick another; what was sent to you before still reaches you."
+        ? "The person on " + taken + " chose " + me().name + " first, so messages to that name go to them. Pick another name; earlier messages sent to you still reach you."
         : takenNotice
-          ? takenNotice + " Pick another name below — continuing shares it with this repo's team."
+          ? takenNotice + " Pick another name below. Continuing shares it with this repo's team."
           : hasCrossRepo
             ? "Kept private on your machine. Continue to share your name with this repo's team."
             : "Agents see it, and send to it.",
@@ -580,7 +580,7 @@ function pickerDialog() {
     if (!g.name.trim()) return startGroup(sessions); // the group that is just them, or a new one
     const tag = "group:" + g.name.trim();
     if (!validTag(tag) || !isGroupTag(tag)) {
-      g.err = "A name is lowercase letters, digits and . _ : -, up to " + (40 - 6) + ".";
+      g.err = "Use lowercase letters, digits, or . _ : - (up to " + (40 - 6) + " characters).";
       return render();
     }
     startGroup(sessions, tag);
@@ -593,7 +593,7 @@ function groupFoot(g, back, make) {
   const same = sessions.length ? groupOf(sessions) : null;
   const offered = same ? same.slice(6) : sessions.length ? newGroupTag(sessions.map((s) => s.name)).slice(6) : "";
   const tag = "group:" + (g.name.trim() || offered);
-  const note = g.err || (tag === same ? tag + " has just these sessions; it opens." : g.named && liveGroups().includes(tag) ? tag + " exists; these sessions join it." : "");
+  const note = g.err || (tag === same ? "Opens existing group " + tag + " (same sessions)." : g.named && liveGroups().includes(tag) ? "Adds these sessions to existing group " + tag + "." : "");
   return h(
     "form",
     {

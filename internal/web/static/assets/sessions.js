@@ -30,9 +30,9 @@ const STATE_WORDS = { on: "Active", idle: "Idle", dnd: "Do not disturb", off: "O
 // What each state means, for a dot's tooltip.
 const STATE_TIPS = {
   on: "Active in the last five minutes",
-  idle: "Running and reachable, but quiet",
-  dnd: "Do not disturb: messages wait in its inbox, with no turn and no notice, until it reads its inbox or the tag comes off",
-  off: "Its device can't be reached",
+  idle: "Running and reachable, currently quiet",
+  dnd: "Do not disturb: messages queue in its inbox without turns or notices until it reads its inbox or the tag comes off",
+  off: "Device is unreachable",
 };
 
 const PERSON_TIPS = { on: "On " + NAME + " now", off: "Not on " + NAME + " now" };
@@ -201,7 +201,7 @@ function deviceState(d) {
   if (!d || !d.reachable) return "off";
   return d.sessions.some((s) => sessionState(d, s) === "on") ? "on" : "idle";
 }
-const DEVICE_WORDS = { on: "Online, a session is active", idle: "Online, all its sessions idle", off: "Unreachable" };
+const DEVICE_WORDS = { on: "Online, active session", idle: "Online, all sessions idle", off: "Offline" };
 
 function deviceDot(d, cls = "") {
   const st = deviceState(d);
@@ -541,7 +541,7 @@ function quietPage(devs) {
   if (!withQuiet.length) {
     return ui.tagFilter
       ? emptyState("tag", "No quiet session is tagged " + ui.tagFilter, null)
-      : emptyState("users", "No quiet sessions", "A session idle for a day, or one someone hid, waits here.");
+      : emptyState("users", "No quiet sessions", "Sessions idle for a day or hidden by a person appear here.");
   }
   return withQuiet.map((d) => {
     const rows = shownSessions(quietSessions(d));
@@ -603,7 +603,7 @@ function settledPage(devs) {
       if (!d) sec.querySelector(".section-title").textContent = id ? host(id) : "Unknown device";
       return sec;
     }),
-    all.length === 0 && (q ? h("p", { class: "g-none" }, "Nothing matches.") : emptyState("clock", "No settled sessions", "A session that stopped shows here while its messages are still on the page.")),
+    all.length === 0 && (q ? h("p", { class: "g-none" }, "Nothing matches.") : emptyState("clock", "No settled sessions", "Stopped sessions appear here while their messages remain in history.")),
   ];
 }
 
@@ -647,7 +647,7 @@ function sessionCard(d, s) {
           // The hook never reported after a tool call, so the session isn't told of messages while it
           // works (#225). It sits in the name line: the meta columns are a fixed grid, and an extra
           // cell there shifted chats, state and Message one column over (#546).
-          s.hookOff && h("span", { class: "badge badge-warning", title: "Isn't told of messages while it works" }, "hook not running"),
+          s.hookOff && h("span", { class: "badge badge-warning", title: "Does not receive message notices while working" }, "hook not running"),
           h("span", { class: "s-agent truncate" }, [s.agent, modelOf(s)].filter(Boolean).join(" · ")),
         ),
         h("span", { class: "s-doing truncate" + (s.doing ? "" : " none") }, s.doing || "No status set"),
