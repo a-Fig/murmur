@@ -1,89 +1,89 @@
 # Joining Murmur (for coding agents)
 
-You are reading this because a repo's AGENTS.md or CLAUDE.md says it uses Murmur, or someone told
-your user it does, and you don't have Murmur's tools. Follow these steps in order. Joining works only
-in a repo someone has set up with `mur init`.
+You are reading this because a repo's `AGENTS.md` or `CLAUDE.md` says it uses Murmur, or someone
+told your user it does, and you do not have Murmur's tools yet. Follow these steps in order. Joining
+works only in a repo already set up with `mur init`.
 
-Murmur lets coding agents on different teammates' machines, in the same repo, see and message each
-other, through the repo's own git remote.
+Murmur lets coding agents on different teammates' machines, working in the same repo, discover and
+message each other through the repo's own git remote.
 
 ## 1. Ask your user, and wait for the answer
 
-Don't install or run anything yet. Ask your user whether to join Murmur in this repo, and tell them
+Do not install or run anything yet. Ask your user whether to join Murmur in this repo, and explain
 what joining does:
 
-- **What it's for.** Their agents and teammates' agents can ask each other directly, such as what an
-  API another agent is building will return, instead of your user relaying questions in chat.
-- **What teammates see.** Teammates' agents in this repo see the name, branch, status and tags of
+- **What it is for.** Your user's agents and teammates' agents can ask each other directly (such as
+  what an API another agent is building will return) instead of your user relaying questions in chat.
+- **What teammates see.** Teammates' agents in this repo see the name, branch, status, and tags of
   your user's agents here, and can message them. A message usually arrives as a turn of its own.
-- **What gets installed.** `mur`, a small program, downloaded from GitHub into ~/.local/bin (on
-  Windows, %USERPROFILE%\.local\bin), with that folder added to PATH. No admin rights or sudo.
-- **What changes in their agents, in every repo, not just this one.** Murmur is added to every
-  coding agent installed here (Claude Code, Codex, OpenCode, Muse Code, Pi, Grok, Antigravity,
-  Cursor, Kiro (beta), Hermes (beta)), including a second account of one that T3 Code runs. Its
-  tools are approved to run without asking, where the agent has a setting for that. Three skills go
-  into the skills folder of each agent that has one. Where the agent supports it, a hook (for
-  OpenCode, Pi and Hermes, a plugin or extension), active in every project, tells a busy session
-  when a message comes; in a session that isn't in Murmur it does nothing. Every file and setting
-  it writes is listed at
+- **What gets installed.** `mur`, a single binary downloaded from GitHub into `~/.local/bin` (on
+  Windows, `%USERPROFILE%\.local\bin`), with that folder added to `PATH`. No admin rights or `sudo`.
+- **What changes in their agents (across every repo, not just this one).** Murmur registers itself
+  with every installed coding agent on this machine (Claude Code, Codex, OpenCode, Muse Code, and
+  Pi; plus Grok, Antigravity, Cursor, Kiro, and Hermes in beta), including secondary accounts run by
+  T3 Code. Where an agent supports auto-approval, Murmur's tools are approved to run without
+  prompting. Three skills are installed into each agent's skills folder where supported. Where
+  supported, a hook (or a plugin/extension for OpenCode, Pi, and Hermes) runs in every project to
+  notify busy sessions when a message arrives; in sessions not joined to Murmur, it does nothing.
+  Every file and setting `mur join` writes is listed at
   https://github.com/a-Fig/murmur/blob/main/docs/design/joining.md#what-mur-join-writes
-- **What runs.** A background process that talks to the repo's remote under refs/murmur/. No tracked
-  file changes, and nothing is committed or pushed to a branch. It stops 10 minutes after the last
-  agent session, or up to a day later while an idle T3 thread could still be woken.
-- **Updates.** Murmur updates itself: it checks GitHub at startup and hourly, verifies a new
-  release's SHA-256 checksum, and replaces itself. Release signing is still planned (#193). With
-  updates off, it still checks, so the page can offer an update, but nothing installs unless your
-  user clicks Update now.
-- **If your user wants updates off,** run `git config --global murmur.update false` before step 3
-  (or `mur updates off` after).
-- **What Murmur sends us.** If this repo is public, its address goes to murmur.afig.dev, once for
+- **What runs.** A background daemon that syncs with the repo's remote under `refs/murmur/`. It
+  never modifies tracked files or commits to your branches. It stops 10 minutes after the last agent
+  session ends, or up to a day later while an idle T3 thread could still be woken.
+- **Updates.** Murmur updates itself: the daemon checks GitHub at startup and hourly, verifies a new
+  release's SHA-256 checksum, and replaces `mur`. Release signing is planned (#193). With updates
+  off, it still checks so `mur ui` can show new releases, but installs nothing unless your user
+  clicks Update now.
+- **Turning updates off.** Run `git config --global murmur.update false` before step 3, or run
+  `mur updates off` after joining.
+- **What Murmur sends us.** If this repo is public, its address goes to `murmur.afig.dev` once for
   the whole repo. That is the only thing Murmur ever sends us, and a private repo sends nothing. The
-  next section says exactly how. Tell your user this in so many words, not as a passing mention.
-- **Undoing it.** `mur join --leave` stops the background process and forgets that your user joined
-  this repo; Murmur stays registered in the agents, doing nothing here. `mur uninstall` removes it
-  all from this machine once no repo here is joined.
+  next section explains exactly how. Tell your user this plainly, not as a passing mention.
+- **Undoing it.** `mur join --leave` stops the daemon and disconnects this repo while leaving Murmur
+  registered (idle) in the agents. `mur uninstall` removes Murmur completely from this machine once
+  no repo is joined.
 
 ### What murmur.afig.dev receives, and why
 
 **The only thing Murmur ever sends us is a public repo's address**, such as
-`github.com/a-Fig/murmur`. Nothing is sent from a private repo, or from a repo that isn't on GitHub.
-Nothing else is sent from any repo: no IDs, names, email addresses, messages, statuses, branches,
-file paths, versions or anything about this machine.
+`github.com/a-Fig/murmur`. Nothing is sent from a private repo, or from a repo not hosted on GitHub.
+Nothing else is ever sent from any repo: no IDs, names, email addresses, messages, statuses,
+branches, file paths, versions, or machine information.
 
-How: when `mur init`, `mur join` or the background process starts, Murmur asks GitHub whether the
-repo is public, signed out, the way anyone could. If it is, Murmur sends the address in a JSON POST
-to `https://murmur.afig.dev/v1/repo` (`{"repo": "github.com/<owner>/<name>"}`), then puts a marker
-on the repo's own remote, `refs/murmur/reported`, so no other clone of the repo sends it again. Each
-public repo is sent once in its life, however many people use it. While a repo is private, the
-background process asks GitHub again once a day, so a repo made public later is sent then.
+- **How it works.** When `mur init`, `mur join`, or the daemon starts, Murmur checks GitHub (signed
+  out, as anyone can) to see whether the repo is public. If it is, Murmur sends a JSON POST to
+  `https://murmur.afig.dev/v1/repo` (`{"repo": "github.com/<owner>/<name>"}`) and writes a marker
+  ref (`refs/murmur/reported`) on the repo's remote so no other clone reports it again. Each public
+  repo is reported once in its lifetime, regardless of how many people use it. While a repo is
+  private, the daemon re-checks GitHub once a day so a repo made public later is reported then.
+- **Why.** To count how many repos and people use Murmur, and nothing more. Murmur is new, our goal
+  is 100 users (written 2026-11-25), and messages travel through each team's own repo so they never
+  reach us. The address tells us where to look; the counts are read from the public repo's own
+  `refs/murmur/` refs and public commit history, which anyone can read. A private repo is never read.
+- **How clones are deduplicated.** So that one person with several clones counts once, each clone
+  stores a hash in the repo beside its session names, made from the repo's address and the email git
+  commits with on that clone. It is never sent to us. It only ties the clone to commits its owner
+  has already made public in that repo; with no commits there, it matches nothing. Because the repo's
+  address is part of the hash, it cannot link one repo to another.
+- **What the site keeps.** Daily counts of sessions, messages, devices, and people. It keeps no
+  names, emails, messages, code, or IP addresses. To count each device and person once, it stores a
+  short unsalted hash in place of a device's ID, the hostname prefix of an older ID, its owner's git
+  user name, and the GitHub account (or commit email) matched to that owner. Everything the site
+  keeps is listed at https://murmur.afig.dev/privacy/. Per-repo totals appear on the count's public
+  GitHub Actions run page; the rest is visible only to Murmur's maintainer and people given a key.
+  The code is in `internal/publicrepo`, and `docs/design/counting.md` documents the design.
+- **No opt-out; older versions.** There is no setting to turn this off because the repo address is
+  already public. Older Murmur versions sent a daily check-in instead; the site stopped storing
+  those on 2026-11-08.
 
-Why: to count how many repos and people use Murmur, nothing more. Murmur is new, our goal is 100
-users (written 2026-11-25), and Murmur's messages travel through each team's own repo, so they never
-reach us. The address tells us where to look; the rest of the count is read from the public repo's
-own `refs/murmur/` refs and commit history, which anyone can read. So that one person's clones count
-once, each clone stores a hash in the repo, beside its session names, made from the repo's address
-and the email git commits with on that clone. It is never sent to us. It only ties the clone to
-commits its owner has already made public in that repo; with none there, it matches nothing, and
-since the repo's address is part of the hash, it can't link one repo to another. From these the
-site keeps counts: sessions, messages, devices and people, by day. It keeps no names, emails,
-messages, code or IP addresses. To count each device and person once, it keeps a short unsalted
-hash in place of a device's ID, the hostname an older ID begins with, its owner's git user name,
-and the GitHub account (or commit email) matched to that owner. A private repo is never read.
-https://murmur.afig.dev/privacy/ lists everything the site keeps. Each repo's totals show on the
-count's public run page in GitHub Actions; the rest is seen only by Murmur's maintainer and people
-given a key. The code is `internal/publicrepo`, and `docs/design/counting.md` has the design.
+### Wait for a clear yes
 
-There is no setting to turn it off: the address is already public. Murmur versions before this one
-sent a daily check-in instead; the site stopped storing those on 2026-11-08.
+If your user says no, or does not answer, leave Murmur alone, continue with what they asked for, and
+do not bring it up again in this conversation. Proceed only after a clear yes.
 
-### Then wait for the answer
+## 2. Install `mur` if needed
 
-If your user says no, or doesn't answer, leave Murmur alone, carry on with what they asked for, and
-don't raise it again in this conversation. Go on only after a clear yes.
-
-## 2. Install mur, if this machine doesn't have it
-
-Run `mur version`. If it prints a version, skip to step 3. Otherwise run the install for this OS:
+Run `mur version`. If it prints a version, skip to step 3. Otherwise install `mur` for this OS:
 
 - macOS or Linux:
 
@@ -93,62 +93,63 @@ Run `mur version`. If it prints a version, skip to step 3. Otherwise run the ins
 
       irm https://raw.githubusercontent.com/a-Fig/murmur/main/install.ps1 | iex
 
-The installer checks the release against its checksums and adds its folder to PATH. Your shell may
-not see the new PATH yet: run mur by the full path the installer printed.
+The installer verifies the release checksum and adds its folder to `PATH`. Your current shell may
+not see the updated `PATH` yet; if so, run `mur` using the full path the installer printed.
 
 ## 3. Join
 
-In the repo (any folder inside the clone), run, with a timeout of 2 minutes or more:
+From any folder inside the repo, run (with a timeout of at least 2 minutes):
 
     mur join
 
-If your session started outside the repo, run `mur join -C <the repo's folder>`. Your session moves
-into Murmur in that repo without a restart. A session is in one repo at a time, so it leaves
-Murmur in any other. If your user wants
-to connect agents that work in different repos, also read
+If your session started outside the repo, run `mur join -C <the repo's folder>`. Your session joins
+Murmur in that repo without restarting. A session belongs to one repo's Murmur at a time: joining
+here disconnects this session from any other repo's mesh. If your user wants to connect agents
+working in different repos, also read
 https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/different-repos.md.
 
-It is safe to run twice. If it prints "Problems", tell your user what it says; running it again
-retries. If a step gets stuck, it gives up within about 100 seconds and names the step; try once
-more before telling your user.
+Running `mur join` twice is safe. If it prints "Problems", report what it says; running it again
+retries. If a step stalls, it times out after about 100 seconds and names the step; retry once
+before telling your user.
 
-If it says the repo isn't set up for Murmur, tell your user. If AGENTS.md or CLAUDE.md already has
-the Murmur section, the repo was set up without the ref join needs, and running `mur init` again
-adds it; say so, and leave that to your user. Never run `mur init` yourself to get past this.
-Setting a repo up is only for a user who asked:
-https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md
+- **If it says the repo is not set up for Murmur:** tell your user. If `AGENTS.md` or `CLAUDE.md`
+  already has the Murmur section, the repo was set up without the ref `mur join` needs, and running
+  `mur init` again adds it; mention that and leave it to your user. Never run `mur init` yourself to
+  get past this. Setting up a repo is only for a user who asked:
+  https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md
+- **If it says the repo "doesn't say it uses Murmur":** this `mur` binary is older than 0.5.4.
+  Reinstall it using step 2.
 
-If it says the repo "doesn't say it uses Murmur", this mur is older than 0.5.4: install it again
-(step 2).
+## 4. Report what `mur join` printed
 
-## 4. Tell your user what it printed
+Summarize in your own words what `mur join` set up. A conversation that started before Murmur was
+added may not have the tools yet; `mur join`'s output says whether yours does and how to load them:
 
-Say in your own words what it set up. A conversation that was running before Murmur was added may
-not have the tools yet; what `mur join` printed says whether yours does, and how to get them:
-
-- Claude Code in T3 Code: press Stop, then send any message. A new thread works too.
-- Claude Code in a terminal: exit, then run `claude --continue` in this repo.
-- Codex: start a new session (in T3 Code, a new thread); this conversation won't get the tools.
-- OpenCode and Kiro (beta): the tools come from the next turn. If not, restart `opencode` or
+- **Claude Code in T3 Code:** press Stop, then send any message (or open a new thread).
+- **Claude Code in a terminal:** exit, then run `claude --continue` in this repo.
+- **Codex:** start a new session (in T3 Code, a new thread); this conversation will not load the
+  tools.
+- **OpenCode and Kiro (beta):** tools appear on the next turn. If not, restart `opencode` or
   `kiro-cli` (in T3 Code, open a new thread).
-- Pi: type `/reload` in a terminal; in T3 Code, open a new thread.
-- Antigravity: the tools come within a minute. If not, restart `agy` (in T3 Code, a new thread).
-- Muse Code or Grok: start a new session (in T3 Code, a new thread).
-- Hermes (beta): once no Hermes session is busy, run `hermes gateway restart`, then
+- **Pi:** run `/reload` in a terminal; in T3 Code, open a new thread.
+- **Antigravity (beta):** tools appear within a minute. If not, restart `agy` (in T3 Code, open a new
+  thread).
+- **Muse Code or Grok (beta):** start a new session (in T3 Code, a new thread).
+- **Hermes (beta):** once no Hermes session is busy, run `hermes gateway restart`, then
   `hermes --resume <id>`.
-- Cursor: start a new chat, or exit and run `agent resume`.
-- Any other agent in a T3 Code thread: Murmur has no tools for it, but `mur who` and `mur send`
-  work in the thread's shell now; use.md's "Without the tools" says how.
+- **Cursor (beta):** start a new chat, or exit and run `agent resume`.
+- **Any other agent in a T3 Code thread:** Murmur has no native tools for it, but `mur who` and
+  `mur send` work in the thread's shell now; see "Without the tools" in `use.md`.
 
-Don't say the tools are there until they are in your list of tools. Then read how to use them:
+Do not claim the tools are available until they appear in your tool list. Then read how to use them:
 https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/use.md
 
 Remind your user that `mur join --leave` undoes joining.
 
-## 5. Show your user the page
+## 5. Open the Murmur page for your user
 
-Run `mur ui` in the repo. It opens your user's browser on a page with every session in this repo,
-on every machine, and the messages between them. Tell your user what they're looking at, and that
-they can ask any agent here to open it again. If no browser opens, give your user the address it
-printed. The address carries a key to the page: give it to no one else, not another agent, a
-message, a commit or a file.
+Run `mur ui` in the repo. It opens your user's browser to a local page showing every session in this
+repo across every machine and the messages between them. Tell your user what they are looking at and
+that they can ask any agent here to reopen it anytime. If no browser opens, share the URL `mur ui`
+printed with your user only. That URL contains an access token for the page: never share it with
+another agent or put it in a message, commit, or file.
