@@ -24,6 +24,7 @@ type sleepyView struct {
 	fail      bool
 	uncovered int
 	plained   int
+	packed    int
 	during    func() // what the UI thread does while the web view is being made
 	colour    [3]byte
 }
@@ -35,6 +36,7 @@ func (v *sleepyView) onActivate(func())   {}
 func (v *sleepyView) onSight(func())      {}
 func (v *sleepyView) uncover()            { v.uncovered++ }
 func (v *sleepyView) plain()              { v.plained++ }
+func (v *sleepyView) pack()               { v.packed++ }
 func (v *sleepyView) lastPage() string    { return v.navigate[len(v.navigate)-1] }
 func (v *sleepyView) asked() (n int) {
 	for _, js := range v.evals {
@@ -83,7 +85,8 @@ type sleepyNative struct {
 	hidden bool
 }
 
-func (n *sleepyNative) unseen() bool { return n.hidden }
+func (n *sleepyNative) unseen() bool   { return n.hidden }
+func (n *sleepyNative) lowMemory(bool) {}
 
 // unreadDaemon answers GET /api/unread with body, or with status alone when that is set.
 type unreadDaemon struct {
@@ -167,6 +170,19 @@ func TestThePageIsAskedOnceTheWindowIsOutOfSight(t *testing.T) {
 	a.ticks(sleepAfter)
 	if v.asked() != 2 {
 		t.Fatalf("asked %d times, want 2", v.asked())
+	}
+}
+
+// A window that stays behind, in sight or not, has its picture take less memory, once.
+func TestThePictureIsPackedBehind(t *testing.T) {
+	a, v, _ := sleepy()
+	a.ticks(lightAfter - 1)
+	if v.packed != 0 {
+		t.Error("packed too soon")
+	}
+	a.ticks(2 * lightAfter)
+	if v.packed != 1 {
+		t.Errorf("packed %d times, want 1", v.packed)
 	}
 }
 
@@ -391,6 +407,48 @@ func TestAMessageThatComesAsThePageWakes(t *testing.T) {
 	}
 }
 
+// The app asks for another repo as it brings the window up, so the page of the last one may be on its
+// way by then: its picture goes too, and the new page says when it is drawn.
+func TestAWindowThatIsWakingMoves(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	n.hidden = false
+	a.ticks(1)
+	v.runOne(t)
+	a.goTo("http://127.0.0.1:7/#token=theirs", false)
+	v.run()
+	if want := "http://127.0.0.1:7/#token=theirs&kept="; v.plained != 1 || v.lastPage() != want {
+		t.Errorf("the picture went %d times, and the page is %s, want %s", v.plained, v.lastPage(), want)
+	}
+	a.ticks(drawnWithin)
+	a.goTo("http://127.0.0.1:8/#token=other", false)
+	v.run()
+	if want := "http://127.0.0.1:8/#token=other"; v.plained != 1 || v.lastPage() != want {
+		t.Errorf("once it is awake: the picture went %d times, and the page is %s, want %s", v.plained, v.lastPage(), want)
+	}
+}
+
+// An answer that comes once the page is back is left to the page, which finds the same messages.
+func TestAnAnswerThatComesAfterThePage(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	d.unread("m1")
+	n.hidden = false
+	a.ticks(1)
+	late := <-v.queue
+	a.openPage()
+	opened := v.woken
+	late()
+	select {
+	case got := <-n.notes:
+		t.Errorf("told %q", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if v.woken != opened {
+		t.Error("the page was made again")
+	}
+}
+
 // A daemon that is down leaves the page asleep, as follow starts it again; one that refuses the
 // token brings the page back, which says what is wrong.
 func TestADaemonThatDoesNotAnswer(t *testing.T) {
@@ -462,8 +520,15 @@ func TestAWindowWithoutItsPageMoves(t *testing.T) {
 		t.Errorf("told %q", got)
 	}
 
+	if v.plained != 0 {
+		t.Error("the picture went, with the same page to come")
+	}
+
 	a.goTo("http://"+d.host()+"/#token=tok", false)
 	v.run()
+	if v.plained != 1 {
+		t.Error("the picture of the other repo stayed")
+	}
 	d.unread("theirs")
 	a.ticks(askEvery)
 	v.runOne(t)

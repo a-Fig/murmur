@@ -173,7 +173,7 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 				}
 			} else {
 				if h.WebView != nil && h.lid == 0 {
-					h.last = nil // the page is about to change
+					h.show(nil) // the page is about to change
 				}
 				h.hold(false) // or the web view can't take the focus once it is made
 				if h.activated != nil {
@@ -367,6 +367,14 @@ func (h *hostWindow) plain() {
 	h.redraw()
 }
 
+// pack is for a window that stays behind: its picture is 4 MB at the window's first size, and 33 MB
+// on a whole 4K screen.
+func (h *hostWindow) pack() {
+	h.last.pack()
+	h.dropBrush()
+	debug.FreeOSMemory()
+}
+
 func (h *hostWindow) redraw() {
 	procRedrawWindow.Call(uintptr(h.hwnd), 0, 0, rdwInvalidate|rdwErase|rdwEraseNow|rdwAllChildren)
 }
@@ -390,7 +398,8 @@ func (h *hostWindow) hold(on bool) {
 func (h *hostWindow) cover() {
 	class, _ := windows.UTF16PtrFromString("Static")
 	const child, visible, clipSiblings, larger = 0x40000000, 0x10000000, 0x04000000, 1 << 14 // than any window: it isn't resized with this one
-	h.lid, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(class)), 0, child|visible|clipSiblings, 0, 0, larger, larger, uintptr(h.hwnd), 0, 0, 0)
+	const notify = 0x100                                                                     // it takes the clicks, which go to the page under it otherwise
+	h.lid, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(class)), 0, child|visible|clipSiblings|notify, 0, 0, larger, larger, uintptr(h.hwnd), 0, 0, 0)
 	procUpdateWindow.Call(h.lid)
 }
 

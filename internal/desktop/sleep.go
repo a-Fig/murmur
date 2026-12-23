@@ -44,6 +44,7 @@ type sleeper interface {
 	wake() error
 	uncover() // shows a web view made by wake, which hides until then under a picture of the last one
 	plain()   // the picture goes
+	pack()    // the picture takes less memory
 	onSight(func())
 	setColour([3]byte)
 	onActivate(func())
@@ -193,7 +194,8 @@ func (r *rest) goTo(page string, sameClone bool) {
 	if err != nil {
 		return
 	}
-	r.host, r.token = u.Host, strings.TrimPrefix(u.Fragment, "token=")
+	token, _, _ := strings.Cut(strings.TrimPrefix(u.Fragment, "token="), "&")
+	r.host, r.token = u.Host, token
 	if !sameClone {
 		r.kept, r.known = "", nil
 	}
@@ -212,10 +214,10 @@ func (a *app) checkUnread() {
 
 func (a *app) gotUnread(r *rest, host string, list []web.UnreadMessage, err error) {
 	r.asking = false
-	if r.host != host {
-		return // the page has moved since
+	if a.rest != r || r.host != host {
+		return // the page is back, and tells of them itself, or it has moved
 	}
-	if errors.Is(err, errRefused) && a.rest == r {
+	if errors.Is(err, errRefused) {
 		a.openPage() // the page says what is wrong
 		return
 	}
@@ -234,11 +236,9 @@ func (a *app) gotUnread(r *rest, host string, list []web.UnreadMessage, err erro
 	if len(notes) > 3 { // as the page sums them up (appNotes)
 		notes = []note{{Title: brand.Product, Body: strconv.Itoa(len(notes)) + " new messages"}}
 	}
-	if a.rest != r || r.wanted > 0 { // the count is the page's to give
+	if r.wanted > 0 { // the count is the page's to give
 		a.notify(notes, false)
-		if a.rest == r {
-			a.openPage()
-		}
+		a.openPage()
 		return
 	}
 	title := brand.Product

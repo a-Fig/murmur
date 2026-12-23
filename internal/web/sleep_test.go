@@ -103,9 +103,9 @@ func TestThePageIsLetGoAndCarriesOn(t *testing.T) {
 		"none let go",
 		`hidden drawn 1 #messages quiet-otter true m1 group:ui laptop {"key":"quiet-otter","top":120,"atEnd":false,"first":"m0"} 40 7`,
 		`shown drawn 0 #messages  false     0 0`, // in a browser
-		`shown drawn 0 #messages  false     0 0`,
-		`shown drawn 0 #messages  false     0 0`,
-		`shown drawn 0 #messages  false     0 0`,
+		`hidden drawn 1 #messages  false     0 0`,
+		`hidden drawn 1 #messages  false     0 0`,
+		`hidden drawn 1 #messages  false     0 0`,
 		"m2 | m1,m2 | no news | no news", // the last in a browser
 	})
 }

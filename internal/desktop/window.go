@@ -183,6 +183,11 @@ func (a *app) goTo(page string, sameClone bool) {
 	a.host = hostOf(page)
 	a.mu.Unlock()
 	a.w.Dispatch(func() {
+		page := page
+		if !sameClone && a.sleeper != nil && (a.rest != nil || a.awake < drawnWithin) {
+			a.sleeper.plain() // the picture is of the other repo
+			page += "&kept="  // so the page says when it is drawn
+		}
 		if a.rest != nil {
 			a.rest.goTo(page, sameClone)
 			return
@@ -325,6 +330,9 @@ func (a *app) keepMemory(front bool) {
 	}
 	if a.behind++; a.behind == lightAfter {
 		n.lowMemory(true)
+		if a.sleeper != nil {
+			a.sleeper.pack()
+		}
 	}
 }
 

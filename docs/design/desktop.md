@@ -73,11 +73,12 @@ the app keeps an engine only while someone could be looking at it.
 - *The switch to the live page:* a small window with the picture goes on before the web view is made
   and comes off once the engine says its first frame is on the screen (`largest-contentful-paint`).
   Each end was a visible flicker otherwise: the engine's own blank for 20 ms, then 60 ms of nothing.
-- *The picture* is only ever in memory, compressed, and costs about 0.7 MB. It is taken as the
+- *The picture* is only ever in memory and costs about 0.7 MB, compressed. Until the window has been
+  behind for half a minute it isn't compressed: 4 MB, or 33 MB for a whole 4K screen. It is taken as the
   window goes to sleep. A minimized window has none to take, so one is taken just before it is
   minimized, and as the person goes to another window, for Win+D, which Windows doesn't announce.
   With none, as when the window has changed size since, it is the plain colour of the page's
-  background.
+  background. A window that wakes on another repo is that colour too.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
 - *When the daemon is down* as the window comes back, the picture goes after 3 seconds, as one that

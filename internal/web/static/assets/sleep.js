@@ -62,13 +62,14 @@ function takeKept() {
   const part = (name) => location.hash.slice(1).split("&").find((p) => p.startsWith(name))?.slice(name.length);
   const ids = part("told=");
   if (ids != null) told = new Set(ids.split(","));
+  const at = part("kept=");
+  if (at == null) return;
+  // Nothing shows until there is something to show: an empty page would flash up each time.
+  root.style.visibility = "hidden";
+  setTimeout(unveil, 2000);
   try {
-    const got = JSON.parse(decodeURIComponent(part("kept=").replaceAll("+", " ")));
-    if (!got.ui || !got.sets) return;
-    kept = got;
-    // Nothing shows until there is something to show: an empty page would flash up each time.
-    root.style.visibility = "hidden";
-    setTimeout(unveil, 2000);
+    const got = JSON.parse(decodeURIComponent(at.replaceAll("+", " ")));
+    if (got.ui && got.sets) kept = got;
   } catch {}
 }
 
