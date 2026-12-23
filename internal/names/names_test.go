@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,6 +25,9 @@ func checkList(t *testing.T, kind string, words []string) {
 	if len(words) < 1000 {
 		t.Errorf("%s: %d words, want at least 1000", kind, len(words))
 	}
+	if !slices.IsSorted(words) {
+		t.Errorf("%s: not in alphabetical order, which Valid's search needs", kind)
+	}
 	seen := make(map[string]bool, len(words))
 	for _, w := range words {
 		if !wordPattern.MatchString(w) {
@@ -37,17 +41,17 @@ func checkList(t *testing.T, kind string, words []string) {
 }
 
 func TestLists(t *testing.T) {
-	checkList(t, "adjectives", adjectives)
-	checkList(t, "nouns", nouns)
-	for _, w := range adjectives {
-		if _, ok := nounSet[w]; ok {
+	checkList(t, "adjectives", adjectives())
+	checkList(t, "nouns", nouns())
+	for _, w := range adjectives() {
+		if listed(nouns(), w) {
 			t.Errorf("%q is in both lists", w)
 		}
 	}
 	if Count() < 1_000_000 {
 		t.Errorf("Count() = %d, want at least 1,000,000", Count())
 	}
-	if want := len(adjectives) * len(nouns); Count() != want {
+	if want := len(adjectives()) * len(nouns()); Count() != want {
 		t.Errorf("Count() = %d, want %d", Count(), want)
 	}
 }
@@ -78,10 +82,10 @@ func TestGenerateIsValid(t *testing.T) {
 func TestGenerateMapsBytesToWords(t *testing.T) {
 	// Index 0 of each list, then index 1 of each list, as big-endian 32-bit draws.
 	r := bytes.NewReader([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1})
-	if got, want := mustGenerate(t, r), adjectives[0]+"-"+nouns[0]; got != want {
+	if got, want := mustGenerate(t, r), adjectives()[0]+"-"+nouns()[0]; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got, want := mustGenerate(t, r), adjectives[1]+"-"+nouns[1]; got != want {
+	if got, want := mustGenerate(t, r), adjectives()[1]+"-"+nouns()[1]; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -121,8 +125,8 @@ type errReader struct{ err error }
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func TestValid(t *testing.T) {
-	adj, noun := adjectives[0], nouns[0]
-	for _, name := range []string{adj + "-" + noun, adjectives[len(adjectives)-1] + "-" + nouns[len(nouns)-1]} {
+	adj, noun := adjectives()[0], nouns()[0]
+	for _, name := range []string{adj + "-" + noun, adjectives()[len(adjectives())-1] + "-" + nouns()[len(nouns())-1]} {
 		if !Valid(name) {
 			t.Errorf("Valid(%q) = false", name)
 		}
@@ -213,8 +217,8 @@ func TestGenerateUniform(t *testing.T) {
 			}
 		}
 	}
-	check("adjective", adjectives, adjCounts)
-	check("noun", nouns, nounCounts)
+	check("adjective", adjectives(), adjCounts)
+	check("noun", nouns(), nounCounts)
 }
 
 // A list checked out with CRLF line endings must give the same words as one with LF.

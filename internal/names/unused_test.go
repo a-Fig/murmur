@@ -5,7 +5,7 @@ import "testing"
 // With nearly every name used, random draws miss, and Unused still finds the one name left. With
 // none left it says so, rather than failing as a reader would.
 func TestUnusedFindsTheLastFreeName(t *testing.T) {
-	free := adjectives[len(adjectives)/2] + "-" + nouns[7]
+	free := adjectives()[len(adjectives())/2] + "-" + nouns()[7]
 	got, err := Unused(seeded(1), 1000, func(name string) bool { return name != free })
 	if err != nil || got != free {
 		t.Errorf("Unused = %q, %v; want %q", got, err, free)

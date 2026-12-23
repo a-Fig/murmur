@@ -14,7 +14,7 @@ import (
 func TestEveryCommandHasItsHelp(t *testing.T) {
 	entry := regexp.MustCompile(`(?m)^  mur ([a-z]+)`)
 	var names []string
-	for _, m := range entry.FindAllStringSubmatch(usage, -1) {
+	for _, m := range entry.FindAllStringSubmatch(usage(), -1) {
 		names = append(names, m[1])
 	}
 	if len(names) < 15 {
@@ -48,13 +48,13 @@ func TestUsageListsTheTools(t *testing.T) {
 	}
 	for _, tool := range tools {
 		line := ""
-		for _, l := range strings.Split(usage, "\n") {
+		for _, l := range strings.Split(usage(), "\n") {
 			if strings.HasPrefix(l, "  "+tool.Name+" ") && strings.Contains(l, tool.Summary) {
 				line = l
 			}
 		}
 		if line == "" {
-			t.Errorf("usage has no line for tool %s: %s", tool.Name, usage)
+			t.Errorf("usage has no line for tool %s: %s", tool.Name, usage())
 			continue
 		}
 		isCommand := commandHelp(tool.Name) != ""
@@ -76,11 +76,11 @@ func TestUsageListsTheTools(t *testing.T) {
 			t.Errorf("toolOnly(%s) = %q", tool.Name, hint)
 		}
 	}
-	if !strings.Contains(usage, "mcp__"+brand.MCPServer+"__who") {
-		t.Errorf("usage doesn't give Claude Code's name for a tool:\n%s", usage)
+	if !strings.Contains(usage(), "mcp__"+brand.MCPServer+"__who") {
+		t.Errorf("usage doesn't give Claude Code's name for a tool:\n%s", usage())
 	}
-	if strings.Contains(usage, "{") {
-		t.Errorf("usage has an unfilled placeholder:\n%s", usage)
+	if strings.Contains(usage(), "{") {
+		t.Errorf("usage has an unfilled placeholder:\n%s", usage())
 	}
 	// A tool that is a command too gets both entries, the command's first.
 	var out bytes.Buffer
