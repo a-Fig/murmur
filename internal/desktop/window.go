@@ -187,6 +187,7 @@ func (a *app) goTo(page string, sameClone bool) {
 		if !sameClone && a.sleeper != nil && (a.rest != nil || a.awake < drawnWithin) {
 			a.sleeper.plain() // the picture is of the other repo
 			page += "&kept="  // so the page says when it is drawn
+			a.awake = 0       // and has as long for it as any
 		}
 		if a.rest != nil {
 			a.rest.goTo(page, sameClone)

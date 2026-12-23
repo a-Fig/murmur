@@ -415,8 +415,14 @@ func TestAWindowThatIsWakingMoves(t *testing.T) {
 	n.hidden = false
 	a.ticks(1)
 	v.runOne(t)
+	a.ticks(drawnWithin - 1)
 	a.goTo("http://127.0.0.1:7/#token=theirs", false)
 	v.run()
+	before := v.uncovered
+	a.ticks(drawnWithin - 1)
+	if v.uncovered != before {
+		t.Error("the new page was shown too soon")
+	}
 	if want := "http://127.0.0.1:7/#token=theirs&kept="; v.plained != 1 || v.lastPage() != want {
 		t.Errorf("the picture went %d times, and the page is %s, want %s", v.plained, v.lastPage(), want)
 	}
