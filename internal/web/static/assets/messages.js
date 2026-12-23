@@ -555,11 +555,13 @@ let threadOf = null; // the conversation drawn
 let threadTop = null; // the ID of the earliest message drawn
 let threadAtEnd = true; // whether it was at its end when the render began
 
-// Where drawing starts. A conversation being read further up keeps what it has drawn.
+// Where drawing starts. A conversation being read further up keeps what it has drawn, from its first
+// message if the earliest drawn is one the page has let go of (trimMessages).
 function threadStart(c) {
   const newest = Math.max(0, c.messages.length - THREAD_STEP);
-  const at = threadAtEnd ? -1 : c.messages.findIndex((m) => m.id === threadTop);
-  const start = at < 0 ? newest : Math.min(at, newest);
+  let at = threadAtEnd ? newest : c.messages.findIndex((m) => m.id === threadTop);
+  if (at < 0) at = threadOf?.key === c.key ? 0 : newest;
+  const start = Math.min(at, newest);
   threadOf = c;
   threadTop = c.messages[start]?.id;
   return start;
@@ -574,14 +576,14 @@ function drawEarlier() {
   const first = thread.querySelector("[data-id]");
   if (at <= 0 || first?.dataset.id !== threadTop) return false;
   const start = Math.max(0, at - THREAD_STEP);
-  const rows = chatMessages(threadOf, start, at + 1);
   const below = thread.scrollHeight - thread.scrollTop;
   if (first.contains(document.activeElement) || document.getSelection()?.containsNode(first, true)) {
     // The message in use stays as it is, with the day and the name it was given for being first,
-    // until the next render.
-    rows.pop();
-    thread.prepend(...rows);
+    // until the next render. It isn't built again even to be thrown away: a picture has one element,
+    // which the copy would take.
+    thread.prepend(...chatMessages(threadOf, start, at));
   } else {
+    const rows = chatMessages(threadOf, start, at + 1);
     while (thread.firstChild !== first) thread.firstChild.remove();
     first.replaceWith(...rows);
   }

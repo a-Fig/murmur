@@ -26,11 +26,12 @@ const thread = {
     this.rows.splice(at, n, ...rows);
   },
 };
+const built = [];
 const document = { activeElement: null, getSelection: () => null };
 const ctx = {
   document, h: el, when: (t) => t, orderedAt: (m) => m.at, dayLabel: (t) => "day " + new Date(t).getUTCDate(),
   ui: { newMark: null }, fromName: (m) => m.from, myName: () => "me", me: () => null,
-  chatMessage: (m, from, at, head) => el("article", { "data-id": m.id, head }),
+  chatMessage: (m, from, at, head) => { built.push(m.id); return el("article", { "data-id": m.id, head }); },
   pendingIn: () => [{ status: "sending" }], pendingMessage: () => el("article", { pending: true }),
   root: { querySelector: (sel) => (sel === ".chat-thread" ? thread : null) },
 };
@@ -39,7 +40,8 @@ vm.runInContext(src + "\nlet chatMoved = false, toEnd = false, threadOf = null, 
 
 const T = Date.UTC(2026, 10, 29, 12);
 const c = { key: "k", messages: [] };
-const add = (n) => { for (let i = 0; i < n; i++) c.messages.push({ id: "m" + c.messages.length, from: "a", at: T + c.messages.length * 1000 }); };
+let made = 0;
+const add = (n) => { for (let i = 0; i < n; i++, made++) c.messages.push({ id: "m" + made, from: "a", at: T + made * 1000 }); };
 const render = () => {
   const was = ctx.chatScroll();
   thread.rows = [];
@@ -67,13 +69,19 @@ render();
 show("one arrives below");
 thread.scrollTop = 0;
 document.activeElement = thread.rows.find((r) => r.dataset.id);
+built.length = 0;
 ctx.drawEarlier();
 show("with the focus on the earliest");
-console.log("the focused one is still there: " + thread.rows.includes(document.activeElement));
+console.log("the focused one is still there: " + thread.rows.includes(document.activeElement) + ", built again: " + built.includes("m21"));
 thread.scrollTop = 0;
 console.log("at the start draws: " + ctx.drawEarlier());
 render();
 show("rendered");
+c.messages.shift();
+add(1);
+thread.scrollTop = 300;
+render();
+show("the first is let go of");
 thread.scrollTop = thread.scrollHeight;
 render();
 show("back at the end");
@@ -95,10 +103,11 @@ func TestLongConversationDrawsEarlierMessagesAsItIsScrolled(t *testing.T) {
 		"scrolled up: m21 to m120, 100 of 100, days 1, heads 1, sending 1, at the top m90",
 		"one arrives below: m21 to m121, 101 of 101, days 1, heads 1, sending 1, at the top m90",
 		"with the focus on the earliest: m0 to m121, 122 of 122, days 2, heads 2, sending 1, at the top a day",
-		"the focused one is still there: true",
+		"the focused one is still there: true, built again: false",
 		"at the start draws: false",
 		"rendered: m0 to m121, 122 of 122, days 1, heads 1, sending 1, at the top a day",
-		"back at the end: m72 to m121, 50 of 50, days 1, heads 1, sending 1, at the top m103",
-		"in a tall window: m0 to m121, 122 of 122, days 1, heads 1, sending 1, at the top m33",
+		"the first is let go of: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
+		"back at the end: m73 to m122, 50 of 50, days 1, heads 1, sending 1, at the top m104",
+		"in a tall window: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m34",
 	})
 }
