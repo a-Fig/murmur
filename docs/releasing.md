@@ -43,9 +43,9 @@ git push origin v0.1.0
   nothing for it and get the same patch.
   - *A new Go whose file differs* fails the build, in the pull request that raises Go. The script's
     header says what to do.
-  - *FIPS 140-3 mode.* Only `GODEBUG=fips140=on` uses the buffer, and it still works: the first
-    random read allocates it. No mur binary was ever a validated FIPS build, which needs
-    `GOFIPS140` naming a frozen module at build time.
+  - *FIPS 140-3 mode* (`GODEBUG=fips140=on`, `only` or `debug`) is what uses the buffer, and it still
+    works: the first random read allocates it. No mur binary was ever a validated FIPS build, which
+    needs `GOFIPS140` naming a frozen module at build time.
   - *Built on a laptop*, the script needs the Go in `go.mod` installed as itself. Go refuses an
     overlay for a toolchain it downloaded into its module cache. A plain `go build` has no patch.
 - **To undo a release** (a bad build, or a test tag): `gh release delete <tag> --cleanup-tag --yes`.
