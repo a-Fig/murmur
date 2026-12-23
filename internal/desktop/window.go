@@ -138,6 +138,7 @@ type app struct {
 	sleeper sleeper // the window, if it can be without its page (sleep.go)
 	rest    *rest   // what the app keeps for the page while it has none; nil, it has one
 	unseen  int     // the checks in a row that found the window out of sight
+	awake   int     // the checks since the web view was made
 	asked   bool    // the page has been asked whether it can be let go
 	waking  bool    // the web view is being made
 	retry   int     // the checks to wait before trying to make it again
@@ -232,6 +233,9 @@ func (a *app) fromPage(n pageNote) {
 	a.dark = &n.Dark
 	a.mu.Unlock()
 	a.w.Dispatch(func() {
+		if a.sleeper != nil {
+			a.sleeper.uncover()
+		}
 		if n.Title != "" {
 			a.w.SetTitle(n.Title)
 		}

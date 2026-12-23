@@ -27,16 +27,19 @@ import (
 // docs/design/desktop.md has the reasons and the figures.
 
 const (
-	sleepAfter = 60 // the checks in a row (frontEvery) that find the window out of sight before the page is asked, and asked again
-	askEvery   = 15 // the checks between asking the daemon for unread messages: as often as a hidden page does
-	retryAfter = 5  // the checks before trying again to make a web view that couldn't be made
-	maxKept    = 64 << 10
+	sleepAfter  = 60 // the checks in a row (frontEvery) that find the window out of sight before the page is asked, and asked again
+	askEvery    = 15 // the checks between asking the daemon for unread messages: as often as a hidden page does
+	retryAfter  = 5  // the checks before trying again to make a web view that couldn't be made
+	drawnWithin = 3  // the checks after which a new page shows even if it hasn't said it has loaded
+	downFor     = 15 // the checks to wait for a daemon that is down before the page is opened without it: follow starts it again in 10
+	maxKept     = 64 << 10
 )
 
 // sleeper is a window that can be without its web view: hostWindow, on Windows. On the UI thread.
 type sleeper interface {
 	sleep()
 	wake() error
+	uncover() // shows a web view made by wake, which hides until then
 	setColour([3]byte)
 	onActivate(func())
 }
@@ -47,6 +50,8 @@ type rest struct {
 	kept        string          // where the page was, as it wrote it for itself
 	known       map[string]bool // the unread messages the person has been told of; nil, not yet asked
 	checks      int
+	wanted      int  // the checks in a row that found the window in sight, with no page yet
+	asking      bool // the daemon has been asked for the unread messages and hasn't answered
 }
 
 // restNote is the page's answer to being asked whether it can be let go (sleep.js), which it gives
@@ -69,10 +74,16 @@ func (a *app) minded() bool {
 	if a.rest != nil {
 		if !unseen {
 			a.wake()
-		} else if a.rest.checks++; a.rest.checks%askEvery == 0 {
+			return true
+		}
+		a.rest.wanted = 0
+		if a.rest.checks++; a.rest.checks%askEvery == 0 {
 			a.checkUnread()
 		}
 		return true
+	}
+	if a.awake++; a.awake == drawnWithin {
+		a.sleeper.uncover()
 	}
 	if !unseen {
 		a.unseen, a.asked = 0, false
@@ -110,8 +121,8 @@ func onLoopback(host string) bool {
 	return err == nil && (name == "127.0.0.1" || name == "localhost")
 }
 
-// wake makes the web view again and sends it to the page. Making it handles the window's messages
-// meanwhile, checks among them. On the UI thread.
+// wake opens the page again once its daemon answers. A page opened on one that is down would be the
+// browser's own error, with where the page was lost. On the UI thread.
 func (a *app) wake() {
 	if a.waking {
 		return
@@ -120,7 +131,19 @@ func (a *app) wake() {
 		a.retry--
 		return
 	}
-	a.checkUnread() // what the page finds as it loads is history to it, and brings no notification
+	if a.rest.wanted++; a.rest.wanted > downFor {
+		a.openPage()
+	} else if !a.rest.asking {
+		a.checkUnread() // what the page finds as it loads is history to it, and brings no notification
+	}
+}
+
+// openPage makes the web view again and sends it to the page. Making it handles the window's
+// messages meanwhile, checks among them. On the UI thread.
+func (a *app) openPage() {
+	if a.waking {
+		return
+	}
 	a.waking = true
 	err := a.sleeper.wake()
 	a.waking = false
@@ -130,7 +153,7 @@ func (a *app) wake() {
 		return
 	}
 	page := a.rest.page()
-	a.rest, a.behind, a.unseen, a.asked = nil, 0, 0, false
+	a.rest, a.behind, a.unseen, a.awake, a.asked = nil, 0, 0, 0, false
 	a.w.Navigate(page)
 }
 
@@ -156,6 +179,7 @@ func (r *rest) goTo(page string, sameClone bool) {
 // thread, which doesn't wait for the answer.
 func (a *app) checkUnread() {
 	r, host, token := a.rest, a.rest.host, a.rest.token
+	r.asking = true
 	go func() {
 		list, err := askUnread(host, token)
 		a.w.Dispatch(func() { a.gotUnread(r, host, list, err) })
@@ -163,11 +187,12 @@ func (a *app) checkUnread() {
 }
 
 func (a *app) gotUnread(r *rest, host string, list []web.UnreadMessage, err error) {
+	r.asking = false
 	if r.host != host {
 		return // the page has moved since
 	}
 	if errors.Is(err, errRefused) && a.rest == r {
-		a.wake() // the page says what is wrong
+		a.openPage() // the page says what is wrong
 		return
 	}
 	if err != nil {
@@ -185,8 +210,11 @@ func (a *app) gotUnread(r *rest, host string, list []web.UnreadMessage, err erro
 	if len(notes) > 3 { // as the page sums them up (appNotes)
 		notes = []note{{Title: brand.Product, Body: strconv.Itoa(len(notes)) + " new messages"}}
 	}
-	if a.rest != r { // awake again: the count is the page's to give
+	if a.rest != r || r.wanted > 0 { // the count is the page's to give
 		a.notify(notes, false)
+		if a.rest == r {
+			a.openPage()
+		}
 		return
 	}
 	title := brand.Product

@@ -18,18 +18,20 @@ import (
 // queued, as the UI thread would between two messages.
 type sleepyView struct {
 	fakeView
-	queue  chan func()
-	slept  int
-	woken  int
-	fail   bool
-	during func() // what the UI thread does while the web view is being made
-	colour [3]byte
+	queue     chan func()
+	slept     int
+	woken     int
+	fail      bool
+	uncovered int
+	during    func() // what the UI thread does while the web view is being made
+	colour    [3]byte
 }
 
 func (v *sleepyView) Dispatch(f func())   { v.queue <- f }
 func (v *sleepyView) sleep()              { v.slept++ }
 func (v *sleepyView) setColour(c [3]byte) { v.colour = c }
 func (v *sleepyView) onActivate(func())   {}
+func (v *sleepyView) uncover()            { v.uncovered++ }
 func (v *sleepyView) lastPage() string    { return v.navigate[len(v.navigate)-1] }
 func (v *sleepyView) asked() (n int) {
 	for _, js := range v.evals {
@@ -198,6 +200,34 @@ func TestThePageIsLetGoOnlyWhenAskedAndUnseen(t *testing.T) {
 
 // In sight again, the web view is made again, once, with the page where it was, and the page is
 // told afresh whether the window is in front.
+// A web view made again shows once its page has loaded, or after a while if the page never says so.
+func TestTheNewPageShowsOnceItHasLoaded(t *testing.T) {
+	d := newUnreadDaemon(t)
+	for name, c := range map[string]struct {
+		says  bool
+		after int
+	}{"says it has loaded": {true, 0}, "says nothing": {false, drawnWithin}} {
+		a, v, n := asleepAt(t, d.host())
+		n.hidden = false
+		a.ticks(1)
+		v.runOne(t)
+		before := v.uncovered
+		if c.says {
+			a.fromPage(pageNote{Host: d.host(), Title: "Murmur"})
+			v.run()
+		} else {
+			a.ticks(c.after - 1)
+			if v.uncovered != before {
+				t.Errorf("%s: shown too soon", name)
+			}
+			a.ticks(1)
+		}
+		if v.uncovered != before+1 {
+			t.Errorf("%s: shown %d times, want 1", name, v.uncovered-before)
+		}
+	}
+}
+
 func TestThePageComesBackWhereItWas(t *testing.T) {
 	d := newUnreadDaemon(t)
 	a, v, n := asleepAt(t, d.host())
@@ -211,6 +241,7 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 	n.hidden = false
 	v.during = func() { a.ticks(2) } // making it handles the window's messages, checks among them
 	a.ticks(1)
+	v.runOne(t) // the daemon's answer
 	if want := "http://" + d.host() + "/#token=tok&kept=%7B%22hash%22%3A%22%23recent%26x%22%7D"; v.woken != 1 || v.lastPage() != want {
 		t.Fatalf("woken %d times, at %s, want %s", v.woken, v.lastPage(), want)
 	}
@@ -230,12 +261,15 @@ func TestAWebViewThatFailsIsTriedAgain(t *testing.T) {
 	d := newUnreadDaemon(t)
 	a, v, n := asleepAt(t, d.host())
 	n.hidden, v.fail = false, true
-	a.ticks(1 + retryAfter)
+	a.ticks(1)
+	v.runOne(t)
+	a.ticks(retryAfter)
 	if v.woken != 1 || a.rest == nil {
 		t.Fatalf("tried %d times, rest %v", v.woken, a.rest)
 	}
 	v.fail = false
 	a.ticks(1)
+	v.runOne(t)
 	if v.woken != 2 || a.rest != nil {
 		t.Fatalf("tried %d times, rest %v", v.woken, a.rest)
 	}
@@ -329,6 +363,43 @@ func TestADaemonThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// A window brought up while its daemon is down waits for it, so the page opens where it was and not
+// on the browser's own error; one that stays down brings the page back without it.
+func TestThePageWaitsForItsDaemon(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	d.status.Store(http.StatusInternalServerError)
+	n.hidden = false
+	for range 3 {
+		a.ticks(1)
+		v.runOne(t)
+	}
+	if v.woken != 0 {
+		t.Fatal("opened with the daemon down")
+	}
+	d.status.Store(0)
+	a.ticks(1)
+	v.runOne(t)
+	if v.woken != 1 || !strings.Contains(v.lastPage(), "recent") {
+		t.Fatalf("woken %d times, at %s", v.woken, v.lastPage())
+	}
+
+	a, v, n = asleepAt(t, d.host())
+	d.status.Store(http.StatusInternalServerError)
+	n.hidden = false
+	for range downFor {
+		a.ticks(1)
+		v.runOne(t)
+	}
+	if v.woken != 0 {
+		t.Fatal("opened too soon")
+	}
+	a.ticks(1)
+	if v.woken != 1 {
+		t.Fatal("not opened")
+	}
+}
+
 // follow and a repo switch move a window without its page too: to the same clone's daemon on
 // another port, where the page goes on where it was, or to another clone's, where it starts afresh.
 func TestAWindowWithoutItsPageMoves(t *testing.T) {
@@ -357,6 +428,7 @@ func TestAWindowWithoutItsPageMoves(t *testing.T) {
 	}
 	n.hidden = false
 	a.ticks(1)
+	v.runOne(t)
 	if got := v.lastPage(); got != "http://"+d.host()+"/#token=tok&kept=" {
 		t.Errorf("opened %s", got)
 	}

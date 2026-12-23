@@ -8,7 +8,7 @@ import { AuthError, api } from "./api.js";
 import { deny, tokenEra } from "./sync.js";
 import { render } from "./render.js";
 
-export { THEMES, theme, loadPreferences, refreshPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded, starHidden, setStarHidden };
+export { THEMES, theme, loadPreferences, refreshPreferences, setTheme, onlyMine, setOnlyMine, tagsFolded, setTagsFolded, starHidden, setStarHidden, savingPreference };
 
 // The theme is chosen in Settings. style.css reads it from <html data-theme>.
 const THEMES = [
@@ -101,6 +101,9 @@ async function refreshPreferences() {
 let preferenceWrites = Promise.resolve();
 let pendingWrites = 0;
 let savesStarted = 0;
+function savingPreference() {
+  return pendingWrites > 0;
+}
 function savePreference(field, value) {
   const era = tokenEra;
   pendingWrites++;

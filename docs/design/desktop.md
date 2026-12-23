@@ -50,20 +50,25 @@ Added 2026-12-23. Nearly all of the app's memory is the browser engine's, whatev
 the app keeps an engine only while someone could be looking at it.
 
 - *When:* once no part of the window has been in sight for a minute: minimized, on another virtual
-  desktop, or wholly under other windows. A window that shows at the edge stays awake.
+  desktop, or wholly under other windows. A window that shows at the edge stays awake, and one under
+  an overlay, which can be clear where it draws nothing, counts as in sight.
 - *What goes:* the web view and its five processes. The window is the app's own (`hostWindow`), with
   the web view embedded, because glaze's own window goes with its web view. Asleep, it is the plain
   colour of the page's background.
 - *What the page has to say first:* it holds nothing that would be lost, such as a draft, a choice
-  half made or a change the daemon hasn't answered. If it does, the window asks again a minute later.
-  Otherwise it writes down where it was (view, conversation, filters, scroll), which the window gives
-  the next page in its address, after the `#`, so it never reaches a server or a log.
+  half made, a change the daemon hasn't answered, a failure it shows or a file on its way. If it
+  does, the window asks again a minute later. Otherwise it writes down where it was (view,
+  conversation, filters, scroll), which the window gives the next page in its address, after the
+  `#`, so it never reaches a server or a log.
 - *Meanwhile* the app asks the daemon `GET /api/unread` every 15 seconds, as often as a hidden page
   polls, and keeps the count and the notifications going itself. The call counts as the app's, so
   the daemon stays (Keeping its daemon, below).
 - *Waking:* at once when the window is brought up, within a second when another window moves off it.
-  The page is drawn about 0.8 seconds after the window is restored, and about a second after another
-  window leaves it.
+  The page is drawn about 0.7 seconds after the window is restored, and about a second after another
+  window leaves it. Until then the window stays its plain colour: a small window over the web view
+  hides the engine's own near black first frame, and the page shows nothing before its first poll.
+- *When the daemon is down* as the window comes back, it stays plain until the daemon answers, for up
+  to 15 seconds: the engine would show its own error page and lose the place.
 - *Not taking the focus:* glaze moves the focus into each web view it makes, which brought the window
   in front of the one the person was typing in. So a window that isn't in front is disabled until its
   web view is made; a click on it in that time brings it up. The page in it reads nothing until the

@@ -51,9 +51,13 @@ func (n *winNative) unseen() bool {
 // opaque says whether nothing shows through a window that is on the screen.
 func opaque(w uintptr) bool {
 	const (
-		exStyle         = ^uintptr(19) // GWL_EXSTYLE, -20
-		wsExTransparent = 0x20
-		wsExLayered     = 0x80000
+		style                   = ^uintptr(15) // GWL_STYLE, -16
+		exStyle                 = ^uintptr(19) // GWL_EXSTYLE, -20
+		wsCaption               = 0xC00000
+		wsExTransparent         = 0x20
+		wsExToolWindow          = 0x80
+		wsExLayered             = 0x80000
+		wsExNoRedirectionBitmap = 0x200000
 	)
 	if visible, _, _ := procIsWindowVisible.Call(w); visible == 0 {
 		return false
@@ -61,7 +65,13 @@ func opaque(w uintptr) bool {
 	if iconic, _, _ := procIsIconic.Call(w); iconic != 0 {
 		return false
 	}
-	if style, _, _ := procGetWindowLongW.Call(w, exStyle); style&(wsExTransparent|wsExLayered) != 0 {
+	// An overlay can be larger than what it draws. One without a redirection bitmap can be clear
+	// anywhere, but so is Windows Terminal made, which an ordinary window's title bar tells apart.
+	ex, _, _ := procGetWindowLongW.Call(w, exStyle)
+	if ex&(wsExTransparent|wsExLayered|wsExToolWindow) != 0 {
+		return false
+	}
+	if st, _, _ := procGetWindowLongW.Call(w, style); ex&wsExNoRedirectionBitmap != 0 && st&wsCaption != wsCaption {
 		return false
 	}
 	var box rect

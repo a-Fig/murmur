@@ -21,7 +21,7 @@ import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } f
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
 import { loadUpdates } from "./updates.js";
-import { takeKept, carryOn, scrollBack } from "./sleep.js";
+import { takeKept, carryOn, scrollBack, unveil } from "./sleep.js";
 
 export {
   deliver, waitingSends, settingsSaving, settingsAt, queueSettings, saveSettings, loadSettings, deny, tokenEra,
@@ -400,6 +400,7 @@ async function poll() {
   const first = !polled;
   polled = true;
   if (loaded) scrollBack();
+  unveil();
   timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : first ? 1200 : POLL_MS);
 }
 
