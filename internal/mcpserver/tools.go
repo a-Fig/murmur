@@ -150,7 +150,7 @@ func (s *server) tools(srv *mcp.Server) {
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "tags", Description: "Add or remove session tags shown in who and lookup and filterable in who. " +
 		"Use model:<name> to advertise your model (one per session). " +
-		"Use do-not-disturb to queue incoming messages in your inbox without turns or notices until you read inbox or remove the tag " +
+		"Use do-not-disturb to queue incoming messages in your inbox without turns or notices until you read inbox or the tag comes off " +
 		"(messages from your user on this device's page still arrive). " +
 		"Tags starting with group: are group chats addressed by send: add one to join, remove it to leave, or pass session names in for to add others. " +
 		"Tags set by a human on the page take precedence over yours, except you can always leave a group.",
@@ -167,7 +167,7 @@ func (s *server) tools(srv *mcp.Server) {
 		"a device group (group:device-…, from who), or everyone (*). " +
 		"Messages usually arrive as a turn headed \"Message from <your name> (...) via " + brand.Product + "\" with your subject and body. " +
 		"Busy recipients, or harnesses where " + brand.Product + " cannot start a turn, usually see a one-line notice with your subject after their next tool call " +
-		"and read the body via inbox; unread messages are usually delivered when their turn finishes. " +
+		"and read the body via inbox; unread messages are usually delivered when it finishes, and its turn continues. " +
 		"Passing comma-separated names sends an individual copy to each session without revealing other recipients, and reports each outcome. " +
 		"files attaches files (delivered as local paths on the recipient's machine) when allowed by both your user's Settings and the mesh owner; " +
 		"text files are scanned for secrets like message bodies, while compressed files such as images or zips are not unpacked. " +
