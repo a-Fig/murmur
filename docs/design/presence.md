@@ -52,9 +52,9 @@ session made a commit, so the daemon watches tool calls.
 
 - **Bracketing a call.** On `PreToolUse` the daemon snapshots the worktree where the call will run
   (`attrib.Head`: HEAD, branch, every ref tip, every worktree's detached HEAD). At the call's end it
-  snapshots again and credits the commits between the two to the sessions the hook speaks for. A
-  commit made there meanwhile by someone else is credited too: git can't say who made it, and this
-  is accepted. A tip that isn't an object in the clone is skipped (#540).
+  looks where HEAD is (`attrib.Position`) and credits the commits between the two to the sessions
+  the hook speaks for. A commit made there meanwhile by someone else is credited too: git can't say
+  who made it, and this is accepted. A tip that isn't an object in the clone is skipped (#540).
 - **Pairing.** The two ends of a call share an ID. Claude Code reports a failure in
   `PostToolUseFailure`; Antigravity puts an error in `PostToolUse`. Commits made before a failed
   push still count. A snapshot expires after an hour; the oldest is dropped past 128.
@@ -63,8 +63,11 @@ session made a commit, so the daemon watches tool calls.
   `cd ../other && git commit` and `git -C ../other commit` aren't credited. A subagent's hooks carry
   the parent's session ID, so its commits are the parent's.
 - **What it costs.** A call that cannot run a command (`Read`, `Edit` and the like, named in
-  `internal/hook`) isn't bracketed. The start is one `git` process, and the call must wait for it,
-  or a commit made before the snapshot would count as old history; the end is answered at once.
+  `internal/hook`) isn't bracketed. The call must wait for its start, or a commit made before the
+  snapshot would count as old history; the end is answered at once. Both read git's own files, and
+  `git` runs only where HEAD moved to a commit no ref had: in a clone with 3,972 refs, 1,937 of them
+  loose, a start takes 45 ms where `git for-each-ref` took 290 (Windows, 2026-12-22). A reftable
+  repository, or a ref file that isn't what git writes, is left to `git`.
 - **It never stops a call.** `PreToolUse` waits at most 5 s for the daemon. Claude Code's hook
   prints nothing and Antigravity's returns `{"decision":"allow"}`.
 - **Where it is kept.** Each session's latest 100 credited commits are in `state.json` only, for 24

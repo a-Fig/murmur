@@ -15,7 +15,7 @@ import (
 )
 
 // Head reads HEAD from the worktree's git directory where it can, and asks git where it can't.
-// Both ways must give the same Ref.
+// Both ways must give the same Ref, and Position the same place.
 
 func hgit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -49,6 +49,9 @@ func sameHead(t *testing.T, what, dir string) Ref {
 	if fast.SHA != slow.SHA || fast.Branch != slow.Branch || !reflect.DeepEqual(fast.tips, slow.tips) {
 		t.Errorf("%s: Head = %q on %q with %d tips, git says %q on %q with %d tips", what,
 			fast.SHA, fast.Branch, len(fast.tips), slow.SHA, slow.Branch, len(slow.tips))
+	}
+	if at, err := Position(context.Background(), dir); err != nil || at.SHA != slow.SHA || at.Branch != slow.Branch {
+		t.Errorf("%s: Position = %q on %q, %v, git says %q on %q", what, at.SHA, at.Branch, err, slow.SHA, slow.Branch)
 	}
 	return fast
 }
@@ -140,39 +143,201 @@ func gitStarts(t *testing.T, trace string) int {
 	return strings.Count(string(b), `"event":"start"`)
 }
 
-// Head runs one git process where it reads HEAD itself, and finding the commits after it one more:
-// a tool call that could commit waits for the first before it runs, and on Windows a git process
-// costs a tenth to a third of a second (#21).
-func TestHeadRunsOneGitProcess(t *testing.T) {
+// Where the refs are files, Head and Position run no git, and finding the commits of a call takes
+// one process if HEAD moved to a new commit and none if it didn't: a tool call that could commit
+// waits for Head before it runs, and on Windows a git process costs a tenth to a third of a second
+// (#21).
+func TestACallRunsGitOnlyForNewCommits(t *testing.T) {
 	dir := t.TempDir()
 	hgit(t, dir, "init", "-q", "-b", "main")
 	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "root")
+	hgit(t, dir, "branch", "packed")
+	hgit(t, dir, "pack-refs", "--all")
+	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "loose")
 	linked := filepath.Join(t.TempDir(), "wt")
 	hgit(t, dir, "worktree", "add", "-q", "-b", "linked", linked)
 	trace := filepath.Join(t.TempDir(), "trace.json")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
 	for _, wt := range []string{dir, linked} {
-		os.Remove(trace)
-		before, err := Head(context.Background(), wt)
-		if err != nil {
+		for _, c := range []struct {
+			name         string
+			call         []string
+			commits, git int
+		}{
+			{"a call that commits", []string{"commit", "-q", "--allow-empty", "-m", "during in " + filepath.Base(wt)}, 1, 1},
+			{"a call that does nothing", []string{"status"}, 0, 0},
+			{"a branch switch", []string{"switch", "-q", "packed"}, 0, 0},
+		} {
+			os.Remove(trace)
+			before, err := Head(context.Background(), wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := gitStarts(t, trace); n != 0 {
+				t.Errorf("%s in %s: Head ran %d git processes, want none", c.name, wt, n)
+			}
+			hgit(t, wt, c.call...)
+			os.Remove(trace)
+			after, err := Position(context.Background(), wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			commits, err := NewCommits(context.Background(), wt, before, after)
+			if err != nil || len(commits) != c.commits {
+				t.Fatalf("%s in %s: NewCommits = %v, %v, want %d; before %+v after %+v", c.name, wt, commits, err, c.commits, before, after)
+			}
+			if n := gitStarts(t, trace); n != c.git {
+				t.Errorf("%s in %s ran %d git processes afterwards, want %d", c.name, wt, n, c.git)
+			}
+		}
+		hgit(t, wt, "switch", "-q", "--detach") // packed is free for the next worktree
+	}
+}
+
+// Position has no tips, so as the start of a call it would credit the whole history.
+func TestPositionIsNoBefore(t *testing.T) {
+	dir := t.TempDir()
+	hgit(t, dir, "init", "-q", "-b", "main")
+	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "root")
+	at, err := Position(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NewCommits(context.Background(), dir, at, at); err == nil {
+		t.Errorf("NewCommits from a Position = %v, want an error", got)
+	}
+}
+
+// The refs read from their files are the ones git lists, wherever and however they are kept. Where
+// a file can't be read as git would read it, git is asked.
+func TestTipsAreTheOnesGitLists(t *testing.T) {
+	dir := t.TempDir()
+	hgit(t, dir, "init", "-q", "-b", "main")
+	commit := func(wt, subject string) string {
+		hgit(t, wt, "commit", "-q", "--allow-empty", "-m", subject)
+		return hgit(t, wt, "rev-parse", "HEAD")
+	}
+	commit(dir, "root")
+	linked := filepath.Join(t.TempDir(), "linked")
+	hgit(t, dir, "worktree", "add", "-q", "-b", "linked", linked)
+	common := filepath.Join(dir, ".git")
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(common, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if n := gitStarts(t, trace); n != 1 {
-			t.Errorf("Head in %s ran %d git processes, want 1", wt, n)
-		}
-		hgit(t, wt, "commit", "-q", "--allow-empty", "-m", "during in "+filepath.Base(wt))
-		os.Remove(trace)
-		after, err := Head(context.Background(), wt)
-		if err != nil {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		commits, err := NewCommits(context.Background(), wt, before, after)
-		if err != nil || len(commits) != 1 {
-			t.Fatalf("NewCommits = %v, %v; before %+v after %+v", commits, err, before, after)
+	}
+	// check compares both worktrees with git, and says whether the files were enough.
+	check := func(what string, files bool) {
+		t.Helper()
+		for _, wt := range []string{dir, linked} {
+			sameHead(t, what+", in "+filepath.Base(wt), wt)
+			gitDir := common
+			if wt == linked {
+				gitDir = filepath.Join(common, "worktrees", "linked")
+			}
+			if _, ok := readTips(context.Background(), gitDir, common); ok != files {
+				t.Errorf("%s, in %s: the files could be read: %t, want %t", what, filepath.Base(wt), ok, files)
+			}
 		}
-		if n := gitStarts(t, trace); n != 2 {
-			t.Errorf("Head and NewCommits after a call in %s ran %d git processes, want 2", wt, n)
+	}
+
+	for i := range 3 * fileReaders { // more folders and files than are read at once
+		hgit(t, dir, "update-ref", fmt.Sprintf("refs/t3/checkpoints/%d/turn/%d", i, i), commit(dir, "checkpoint "+strconv.Itoa(i)))
+	}
+	hgit(t, dir, "tag", "-a", "-m", "annotated", "v1")
+	hgit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD~2")
+	hgit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	check("loose", true)
+
+	hgit(t, dir, "pack-refs", "--all")
+	check("packed", true)
+	commit(dir, "past the packed one")
+	hgit(t, dir, "update-ref", "-d", "refs/t3/checkpoints/3/turn/3")
+	check("some packed, one of those moved and one deleted", true)
+
+	// Each worktree has its own of these, and git lists only its own.
+	hgit(t, dir, "update-ref", "refs/worktree/mine", commit(dir, "main worktree's"))
+	hgit(t, linked, "update-ref", "refs/worktree/mine", commit(linked, "linked worktree's"))
+	hgit(t, linked, "update-ref", "refs/bisect/deep/bad", commit(linked, "linked worktree's bisect"))
+	hgit(t, linked, "reset", "-q", "--hard", "HEAD~2")
+	hgit(t, dir, "reset", "-q", "--hard", "HEAD~1")
+	check("refs of one worktree", true)
+
+	// A folder can be left where a packed branch's file would be.
+	hgit(t, dir, "pack-refs", "--all")
+	for _, branch := range []string{"main", "linked"} {
+		if err := os.MkdirAll(filepath.Join(common, "refs", "heads", branch), 0o755); err != nil {
+			t.Fatal(err)
 		}
+	}
+	check("a folder named like HEAD's branch", true)
+
+	write("refs/heads/being-written.lock", "")
+	write("refs/heads/.hidden", "not a ref")
+	check("a lock file and a hidden one", true)
+	write("refs/remotes/gone/HEAD", "ref: refs/remotes/gone/main\n")
+	check("a symbolic ref to nothing", true)
+
+	for name, text := range map[string]string{
+		"an empty file":           "",
+		"text":                    "desktop settings\n",
+		"no commit":               strings.Repeat("0", 40) + "\n",
+		"a symbolic ref to HEAD":  "ref: HEAD\n",
+		"more than a ref's worth": strings.Repeat("x", 5000),
+	} {
+		write("refs/custom/odd", text)
+		check(name, false)
+	}
+	os.Remove(filepath.Join(common, "refs", "custom", "odd"))
+	check("the odd file gone", true)
+}
+
+// Agents run git in every worktree of a clone while the refs are read. Reading them must not stop
+// git writing them, and a ref that is moved or packed meanwhile must be found all the same.
+func TestTipsWhileGitWritesRefs(t *testing.T) {
+	dir := t.TempDir()
+	hgit(t, dir, "init", "-q", "-b", "main")
+	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "one")
+	one := hgit(t, dir, "rev-parse", "HEAD")
+	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "two")
+	two := hgit(t, dir, "rev-parse", "HEAD")
+	hgit(t, dir, "commit", "-q", "--allow-empty", "-m", "three")
+	hgit(t, dir, "update-ref", "refs/heads/moving", one)
+	common := filepath.Join(dir, ".git")
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	reads := 0
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			// Not ok is no fault: the file was in git's hands, and Head would ask git.
+			if ids, ok := readTips(context.Background(), common, common); ok {
+				reads++
+				if !slices.Contains(ids, one) && !slices.Contains(ids, two) {
+					t.Errorf("the branch being moved is missing from %v", ids)
+					return
+				}
+			}
+		}
+	}()
+	for range 8 {
+		hgit(t, dir, "update-ref", "refs/heads/moving", two) // hgit fails the test if git does
+		hgit(t, dir, "pack-refs", "--all")
+		hgit(t, dir, "update-ref", "refs/heads/moving", one)
+	}
+	close(stop)
+	<-stopped
+	if reads == 0 {
+		t.Error("the refs could never be read")
 	}
 }
 
@@ -410,7 +575,7 @@ func TestDetachedHeadFilesReadsEveryEntry(t *testing.T) {
 	main := strings.Repeat("a", 40)
 	write(filepath.Join(common, "HEAD"), main+"\n")
 	want := []string{main}
-	for i := range 3*headReaders + 1 {
+	for i := range 3*fileReaders + 1 {
 		dir := filepath.Join(common, "worktrees", "w"+strconv.Itoa(i))
 		switch i % 4 {
 		case 0:

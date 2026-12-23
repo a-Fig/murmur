@@ -62,8 +62,9 @@ type commitRec struct {
 	Own bool `json:"own,omitempty"`
 }
 
-// snapshot is attrib.Head, which a test can slow down.
-var snapshot = attrib.Head
+// snapshot looks at a worktree when a call ends, which a test can slow down. Only a start needs the
+// refs (attrib.Head).
+var snapshot = attrib.Position
 
 // snapshotLimit is how long a snapshot may take: the option, or its default where it isn't set.
 func (d *Daemon) snapshotLimit() time.Duration {
