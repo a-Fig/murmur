@@ -23,8 +23,8 @@ without Murmur tools, use the shell commands under "Without the tools" below.
   or switch tasks using specific terms others can match against their work (for example,
   `"moving auth middleware to src/auth/"`).
 - `tags`: adds or removes labels on your session. If `who` shows no `model:` tag on you, add yours
-  (such as `model:opus-5.5`). Adding `do-not-disturb` queues incoming messages without turns or
-  notices until you read `inbox` or remove the tag (your user's messages from the page still
+  (such as `model:opus-5.5`). The `do-not-disturb` tag queues incoming messages without turns or
+  notices until you read `inbox` or the tag comes off (your user's messages from the page still
   arrive). Tags set by your user on the page take precedence over yours, except you can always
   leave a group.
 - **Groups.** Any tag starting with `group:` is a group chat: `send` to `group:ui` reaches every
