@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	// listingLimit is how long the server has to answer a listing before git is asked instead.
-	listingLimit = 5 * time.Second
+	// listingLimit is how long the server has to answer a listing before git is asked instead. An
+	// answer takes 60 to 350 ms. It is short because git still has to list in the time the caller
+	// has left: the daemon's first sync has 10 s for everything.
+	listingLimit = 2 * time.Second
 	// settingsFor is how long the remote's address and git's settings are gone by before they are
 	// read again. A change to the clone's own config is seen at the next listing.
 	settingsFor = 10 * time.Minute
@@ -44,6 +46,7 @@ const (
 type lister struct {
 	repo   *Repo
 	client *http.Client
+	log    func(format string, args ...any)
 
 	mu      sync.Mutex
 	url     string    // where to ask, "" for git
@@ -53,9 +56,10 @@ type lister struct {
 }
 
 // KeepConnection has ListRemote ask the server itself over a connection that stays open, where it
-// can (lister). Call it before the Repo is used, and Close when done with it.
-func (r *Repo) KeepConnection() {
-	r.lister = &lister{repo: r, client: &http.Client{
+// can (lister). log is told when the server's answer was no listing and git takes over. Call it
+// before the Repo is used, and Close when done with it.
+func (r *Repo) KeepConnection(log func(format string, args ...any)) {
+	r.lister = &lister{repo: r, log: log, client: &http.Client{
 		Transport: &http.Transport{
 			// HTTP/1.1, where a request that runs out of time closes its connection. One HTTP/2
 			// connection is kept for the next request, dead or not.
@@ -64,6 +68,9 @@ func (r *Repo) KeepConnection() {
 			// GitHub closes an idle connection first, after 15 to 30 s (2026-12-22). A daemon that
 			// asks every 15 s keeps its connection; a quiet one, at 30 s, connects each time.
 			IdleConnTimeout: time.Minute,
+			// A request that gives up leaves its connection being made, and one that never is would
+			// count against MaxConnsPerHost for good.
+			TLSHandshakeTimeout: listingLimit,
 		},
 		// git keeps to the address it was sent to, for requests after its first.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -97,6 +104,7 @@ func (l *lister) list(ctx context.Context) (refs map[string]string, ok bool) {
 		l.mu.Lock()
 		l.pauseTo = time.Now().Add(wait)
 		l.mu.Unlock()
+		l.log("git lists the remote's refs for the next %s: %v", wait, err)
 	}
 	return nil, false
 }

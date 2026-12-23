@@ -28,6 +28,7 @@ type listed struct {
 	answer        func(http.ResponseWriter, *http.Request)
 	requests      atomic.Int32
 	connections   atomic.Int32
+	said          atomic.Int32 // the times it logged that git takes over
 }
 
 func lgit(t *testing.T, dir string, args ...string) string {
@@ -77,7 +78,7 @@ func newListed(t *testing.T) *listed {
 	t.Cleanup(srv.Close)
 	lgit(t, f.clone, "remote", "add", "origin", srv.URL+"/remote.git")
 	f.repo = &Repo{Git: gitx.Git{Dir: filepath.Join(f.clone, ".git")}, Remote: "origin"}
-	f.repo.KeepConnection()
+	f.repo.KeepConnection(func(format string, args ...any) { f.said.Add(1); t.Logf(format, args...) })
 	t.Cleanup(f.repo.Close)
 	f.repo.lister.client.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 	return f
@@ -141,6 +142,8 @@ func TestAnswersThatAreNoListing(t *testing.T) {
 		{"a redirect", "text/html", "", 301, false, afterFailure},
 		{"too many requests", "text/plain", "", 429, false, afterFailure},
 		{"a private repository", "text/plain", "Repository not found.", 401, false, afterRefusal},
+		{"forbidden", "text/plain", "", 403, false, afterRefusal},
+		{"no such repository", "text/plain", "", 404, false, afterRefusal},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newListed(t)
@@ -162,6 +165,9 @@ func TestAnswersThatAreNoListing(t *testing.T) {
 			}
 			if paused := f.repo.lister.pauseTo.Sub(began); paused < c.pause || paused > c.pause+time.Minute {
 				t.Errorf("git lists for %s, want %s", paused, c.pause)
+			}
+			if n := f.said.Load(); n != 1 {
+				t.Errorf("logged %d times that git takes over, want once", n)
 			}
 			f.repo.lister.list(context.Background())
 			if n := f.requests.Load(); n != 1 {
@@ -289,5 +295,33 @@ func TestListingOnAConnectionJustClosed(t *testing.T) {
 	}
 	if keyed.Load() {
 		t.Error("the server was sent an Idempotency-Key header, which git doesn't send")
+	}
+}
+
+// A server that stops answering, before its answer or partway through, is given up on in time for git
+// to list, whatever of the listing it had sent.
+func TestListingFromAServerThatStalls(t *testing.T) {
+	for _, sends := range []string{"", pktLine(strings.Repeat("a", 40) + " " + brand.MeshPrefix + "x-0001\n")} {
+		f := newListed(t)
+		over := make(chan struct{})
+		t.Cleanup(func() { close(over) }) // before the server's own Close, which waits for the answer
+		f.answer = func(w http.ResponseWriter, r *http.Request) {
+			if sends != "" {
+				w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+				_, _ = w.Write([]byte(sends))
+				_ = http.NewResponseController(w).Flush()
+			}
+			<-over
+		}
+		began := time.Now()
+		if refs, ok := f.repo.lister.list(context.Background()); ok {
+			t.Errorf("after %q and no more, listed %v", sends, refs)
+		}
+		if took := time.Since(began); took > listingLimit+3*time.Second {
+			t.Errorf("gave up on the server after %s, want %s", took, listingLimit)
+		}
+		if f.requests.Load() != 1 || f.said.Load() != 1 {
+			t.Errorf("%d requests and %d log lines, want one of each", f.requests.Load(), f.said.Load())
+		}
 	}
 }
