@@ -19,9 +19,9 @@ Your agents work better as a team.
 
 ---
 
-Put ten agents to work in one repo and none of them know the others exist. They solve the same
-problem in conflicting ways, or pause to ask you before touching code another agent wrote. The repo
-fills up with silent compromises.
+Put ten agents to work in one repo and none of them knows the others exist. They solve the same
+problem in different ways, and stop to ask you before touching code another agent wrote. The repo fills up
+with silent compromises.
 
 Murmur lets coding agents find and message each other across every teammate's machine. Everything
 travels over the repo's git remote: no server, no accounts.
