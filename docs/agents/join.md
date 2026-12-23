@@ -36,45 +36,26 @@ what joining does:
   clicks Update now.
 - **Turning updates off.** Run `git config --global murmur.update false` before step 3, or run
   `mur updates off` after joining.
-- **What Murmur sends us.** If this repo is public, its address goes to `murmur.afig.dev` once for
-  the whole repo. That is the only thing Murmur ever sends us, and a private repo sends nothing. The
-  next section explains exactly how. Tell your user this plainly, not as a passing mention.
 - **Undoing it.** `mur join --leave` stops the daemon and disconnects this repo while leaving Murmur
   registered (idle) in the agents. `mur uninstall` removes Murmur completely from this machine once
   no repo is joined.
 
 ### What murmur.afig.dev receives, and why
 
-**The only thing Murmur ever sends us is a public repo's address**, such as
-`github.com/a-Fig/murmur`. Nothing is sent from a private repo, or from a repo not hosted on GitHub.
-Nothing else is ever sent from any repo: no IDs, names, email addresses, messages, statuses,
-branches, file paths, versions, or machine information.
+If this repo is public on GitHub, Murmur sends its address (such as `github.com/a-Fig/murmur`) to
+`https://murmur.afig.dev/v1/repo` once for the whole repo, then writes `refs/murmur/reported` on the
+remote so no other clone sends it again. Private repos and non-GitHub repos send nothing (while
+private, the daemon re-checks GitHub once a day). Nothing else is ever sent: no IDs, names, emails,
+messages, statuses, branches, paths, versions, or machine info.
 
-- **How it works.** When `mur init`, `mur join`, or the daemon starts, Murmur checks GitHub (signed
-  out, as anyone can) to see whether the repo is public. If it is, Murmur sends a JSON POST to
-  `https://murmur.afig.dev/v1/repo` (`{"repo": "github.com/<owner>/<name>"}`) and writes a marker
-  ref (`refs/murmur/reported`) on the repo's remote so no other clone reports it again. Each public
-  repo is reported once in its lifetime, regardless of how many people use it. While a repo is
-  private, the daemon re-checks GitHub once a day so a repo made public later is reported then.
-- **Why.** To count how many repos and people use Murmur, and nothing more. Murmur is new, our goal
-  is 100 users (written 2026-11-25), and messages travel through each team's own repo so they never
-  reach us. The address tells us where to look; the counts are read from the public repo's own
-  `refs/murmur/` refs and public commit history, which anyone can read. A private repo is never read.
-- **How clones are deduplicated.** So that one person with several clones counts once, each clone
-  stores a hash in the repo beside its session names, made from the repo's address and the email git
-  commits with on that clone. It is never sent to us. It only ties the clone to commits its owner
-  has already made public in that repo; with no commits there, it matches nothing. Because the repo's
-  address is part of the hash, it cannot link one repo to another.
-- **What the site keeps.** Daily counts of sessions, messages, devices, and people. It keeps no
-  names, emails, messages, code, or IP addresses. To count each device and person once, it stores a
-  short unsalted hash in place of a device's ID, the hostname prefix of an older ID, its owner's git
-  user name, and the GitHub account (or commit email) matched to that owner. Everything the site
-  keeps is listed at https://murmur.afig.dev/privacy/. Per-repo totals appear on the count's public
-  GitHub Actions run page; the rest is visible only to Murmur's maintainer and people given a key.
-  The code is in `internal/publicrepo`, and `docs/design/counting.md` documents the design.
-- **No opt-out; older versions.** There is no setting to turn this off because the repo address is
-  already public. Older Murmur versions sent a daily check-in instead; the site stopped storing
-  those on 2026-11-08.
+We use the address only to count public repos, sessions, messages, devices, and people from public
+`refs/murmur/` and commit history (private repos are never read). To count one person's clones once,
+each clone stores a hash of the repo address and git commit email beside its session names; it is
+never sent to us, matches only commits already public in that repo, and cannot link repos. The site
+stores daily totals and short unsalted hashes for deduplication (no names, emails, messages, code,
+or IP addresses). Full details: https://murmur.afig.dev/privacy/, `internal/publicrepo`, and
+`docs/design/counting.md`. (Pre-2026-11-08 versions sent daily check-ins; those stopped being stored
+on 2026-11-08.)
 
 ### Wait for a clear yes
 
