@@ -22,10 +22,11 @@ a turn.
 2. **Check before sizeable work.** Before a refactor, rename, dependency bump, migration, or change
    to shared code, run `who`. If another session's status or branch overlaps yours, send it one
    message before starting. If nothing overlaps, proceed without announcing anything.
-3. **Ask instead of guessing.** When your work depends on something another session is building
-   (an API shape, field name, or unit), ask how it plans to build it instead of guessing or asking
-   your user to check with a teammate. You can read finished code, but you have to ask about work
-   still in progress. Propose a concrete shape and ask a yes/no question when you can.
+3. **Ask instead of guessing.** When your work depends on something another session is building or
+   about to write (an API shape, field name, or unit), ask how it plans to build it instead of
+   guessing or asking your user to check with a teammate. You can read finished code, but you have
+   to ask about work still planned or in progress. Propose a concrete shape and ask a yes/no
+   question when you can.
 
 ## When a message arrives
 

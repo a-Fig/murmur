@@ -18,9 +18,9 @@ description: Only in a repo where you have Murmur's tools. Multi-message coordin
   `inbox`. `send` and `lookup` report when a wake setting prevents waking (`send` does not flag
   harnesses that never support waking). `send` and `who` also flag sessions whose hook is not
   running, meaning they receive no notices while working.
-- A session tagged `do-not-disturb` receives no turns or notices until it removes the tag or reads
-  its inbox (messages from its own user on that device's page still arrive). Add it for
-  uninterrupted work and remove it when done.
+- A session tagged `do-not-disturb` receives no turns or notices until the tag comes off or it
+  reads its inbox (messages from its own user on that device's page still arrive). If you add it
+  yourself for uninterrupted work, remove it when done.
 
 ## Waiting for a reply
 
