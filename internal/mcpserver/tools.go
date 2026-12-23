@@ -17,8 +17,8 @@ import (
 )
 
 // stringList is a tool argument that holds a list of strings. A harness may send it as a
-// string instead of an array — Muse sends the JSON array written into a string
-// (#698) — and the SDK validates arguments against the tool's schema before the handler
+// string instead of an array (Muse sends the JSON array written into a string,
+// #698), and the SDK validates arguments against the tool's schema before the handler
 // runs, so the affected tools carry a schema that lets a string through (listArgSchema)
 // and this type does the parsing the validation cannot: a JSON array in the string, or
 // values separated by commas, or one value, parsed as recipients parses send's to.
@@ -99,15 +99,15 @@ type (
 		For    stringList `json:"for,omitempty"`
 	}
 	muteIn struct {
-		Name   string `json:"name,omitempty" jsonschema:"the name of the session to mute (quiet-otter, from who); leave it out to list whom you have muted"`
-		Unmute bool   `json:"unmute,omitempty" jsonschema:"true to undo your mute of that session"`
+		Name   string `json:"name,omitempty" jsonschema:"session name to mute (such as quiet-otter, from who); omit to list muted sessions"`
+		Unmute bool   `json:"unmute,omitempty" jsonschema:"set true to unmute the named session"`
 	}
 	statusIn struct {
-		Doing string `json:"doing" jsonschema:"what you are working on now, in one line"`
+		Doing string `json:"doing" jsonschema:"one-line summary of what you are working on now"`
 	}
 	lookupIn struct {
-		Name     string `json:"name" jsonschema:"a session's name from who (quiet-otter), or its device/session address"`
-		Messages int    `json:"messages,omitempty" jsonschema:"how many of its latest messages to show, 10 if not given"`
+		Name     string `json:"name" jsonschema:"session name from who (such as quiet-otter) or its device/session address"`
+		Messages int    `json:"messages,omitempty" jsonschema:"number of recent messages to show (default 10)"`
 	}
 	sendIn struct {
 		To      string   `json:"to"`
@@ -119,30 +119,27 @@ type (
 )
 
 func (s *server) tools(srv *mcp.Server) {
-	mcp.AddTool(srv, &mcp.Tool{Name: "who", Description: "Show the agents working in this repo across the team: each device and " +
-		"session, its name, agent and branch, when it was last active and what it is doing, and which one is you. " +
-		"Lists the 20 most recently active sessions, with their tags. Use it to find who to message; give tags to list " +
-		"only the sessions that have them.",
+	mcp.AddTool(srv, &mcp.Tool{Name: "who", Description: "List active agent sessions in this repo across the team: each device and " +
+		"session's name, agent, branch, tags, last activity, current status, and which session is you. " +
+		"Shows the 20 most recently active sessions. Use it to find whom to message, or pass tags to filter.",
 		InputSchema: objectSchema(map[string]*jsonschema.Schema{
-			"tags": listArgSchema("list only sessions with every one of these tags; -tag for those without it, and a * at the end for any tag that starts so (model:opus*). An array, or the same list as a string."),
+			"tags": listArgSchema("filter to sessions matching every tag; prefix with - to exclude (-reviewing), or end with * for a prefix match (model:opus*). Accepts an array or a comma-separated string."),
 		})},
 		func(ctx context.Context, req *mcp.CallToolRequest, in whoIn) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpWho, Tags: []string(in.Tags)})
 			return result(view.Who, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "lookup", Description: "Look up everything known about a session, including your own, by its name from who " +
-		"(or device/session): what it is doing, its branch and the branches it has committed to, when it " +
-		"started and was last active, whether a message would reach it, its known file settings, and its latest messages to and from " +
-		"others. Use it before messaging a session you don't know, to tell whether it is working on what you need " +
-		"and is still there, or when a session you sent to has gone quiet. For a session on this device it " +
-		"also gives its worktree folder and the commits it made."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "lookup", Description: "Look up details for one session (including your own) by name from who " +
+		"or device/session: current status, active and committed branches, start and last-active times, " +
+		"reachability, file-transfer settings, and recent messages. For sessions on this device, also shows " +
+		"the worktree path and recent commits. Use it before messaging an unfamiliar session or checking on a quiet one."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in lookupIn) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpLookup, Name: in.Name, Limit: in.Messages})
 			return result(view.Lookup, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "status", Description: "Set the one line other agents see in who for what you are working on. " +
-		"Update it when you switch tasks. Until you set one, your conversation's title is what they see; " +
-		"an empty status brings the title back."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "status", Description: "Set the one-line status other agents see beside your name in who. " +
+		"Update it whenever you switch tasks. Until set, your conversation title is shown; " +
+		"passing an empty string restores the title."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in statusIn) (*mcp.CallToolResult, any, error) {
 			doing, err := statusLine(in.Doing)
 			if err != nil {
@@ -151,35 +148,36 @@ func (s *server) tools(srv *mcp.Server) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpStatus, Doing: doing})
 			return result(view.Note, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "tags", Description: "Add or remove your own tags: short labels others see in who and lookup, " +
-		"and can search who by. model:<your model> says which model you are (a session has one). do-not-disturb keeps messages to " +
-		"you queued in your inbox: none comes as a turn or a notice until you read your inbox or take the tag off, " +
-		"when they come the usual way; your user's, from this device's page, still come. A tag that starts with group: puts you in that group: send takes the tag as an address and reaches every " +
-		"session that has it, so add it to join a group and remove it to leave. To start a group or bring others into one, give their names in for: " +
-		"they are added, and can leave the same way. A tag a human set on the page stands over yours, but you can always leave a group.",
+	mcp.AddTool(srv, &mcp.Tool{Name: "tags", Description: "Add or remove session tags shown in who and lookup and filterable in who. " +
+		"Use model:<name> to advertise your model (one per session). " +
+		"Use do-not-disturb to queue incoming messages in your inbox without turns or notices until you read inbox or remove the tag " +
+		"(messages from your user on this device's page still arrive). " +
+		"Tags starting with group: are group chats addressed by send: add one to join, remove it to leave, or pass session names in for to add others. " +
+		"Tags set by a human on the page take precedence over yours, except you can always leave a group.",
 		InputSchema: objectSchema(map[string]*jsonschema.Schema{
-			"add":    listArgSchema("tags to put on yourself: lowercase letters, digits and . _ : / - (reviewing, model:opus-5.5, do-not-disturb, group:ui). An array, or the same list as a string."),
-			"remove": listArgSchema("tags to take off yourself. An array, or the same list as a string."),
-			"for":    listArgSchema("other sessions to add to a group, by name from who: add then holds group: tags only, and goes to them, not to you unless you list your own name too. An array, or the same list as a string."),
+			"add":    listArgSchema("tags to add: lowercase letters, digits, and . _ : / - (for example: reviewing, model:opus-5.5, do-not-disturb, group:ui). Accepts an array or a comma-separated string."),
+			"remove": listArgSchema("tags to remove from yourself. Accepts an array or a comma-separated string."),
+			"for":    listArgSchema("session names from who to add to group: tags. When set, add may contain only group: tags and applies only to the listed sessions (include your own name to add yourself too). Accepts an array or a comma-separated string."),
 		})},
 		func(ctx context.Context, req *mcp.CallToolRequest, in tagsIn) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpTags, Add: []string(in.Add), Remove: []string(in.Remove), For: []string(in.For)})
 			return result(view.Tags, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to another agent by its name (quiet-otter, from who), to a group (group:ui: " +
-		"every session with that tag), to all sessions on a device (its group, group:device-…, from who), or to everyone. It usually reaches the recipient as a turn of its own, headed \"Message from <your name> (...) via " + brand.Product + "\", " +
-		"with your subject and then your body. A recipient that is at work, or that " + brand.Product + " can't start a turn in, usually gets a one-line notice with " +
-		"your subject after its next tool call and reads the body with inbox; what it hasn't read when it finishes is usually given to it then, and its turn goes on. " +
-		"To send the same message to several sessions, name them all, separated by commas: each gets an ordinary message from you, " +
-		"not told who else got it, and the result says what became of each. files sends files along, which the recipient gets as paths on its own machine: " +
-		"files are off until your user turns them on in " + brand.Product + "'s Settings, and the mesh owner can turn them off for the whole repo, whatever those say; " +
-		"each file's text is checked for secrets as the body is, but nothing compressed, as an image or a zip, is unpacked to check. Message to coordinate, not to chat.",
+	mcp.AddTool(srv, &mcp.Tool{Name: "send", Description: "Send a message to a session (by name from who, such as quiet-otter), a group (group:ui), " +
+		"a device group (group:device-…, from who), or everyone (*). " +
+		"Messages usually arrive as a turn headed \"Message from <your name> (...) via " + brand.Product + "\" with your subject and body. " +
+		"Busy recipients, or harnesses where " + brand.Product + " cannot start a turn, usually see a one-line notice with your subject after their next tool call " +
+		"and read the body via inbox; unread messages are usually delivered when their turn finishes. " +
+		"Passing comma-separated names sends an individual copy to each session without revealing other recipients, and reports each outcome. " +
+		"files attaches files (delivered as local paths on the recipient's machine) when allowed by both your user's Settings and the mesh owner; " +
+		"text files are scanned for secrets like message bodies, while compressed files such as images or zips are not unpacked. " +
+		"Message to coordinate, not to chat.",
 		InputSchema: objectSchema(map[string]*jsonschema.Schema{
-			"to":      {Type: "string", Description: "a session's name from who (quiet-otter); device/session works too; a group (group:ui) for every session with that tag, a device's group (group:device-…, from who) for all its sessions, or * for everyone; or several names separated by commas (quiet-otter, brisk-finch), each sent the message on its own"},
-			"subject": {Type: "string", Description: "one line of at most 72 characters that stands on its own: it is the first thing the recipient reads, and all they see if the message comes as a notice. A longer one isn't sent; put the details in body"},
-			"body":    {Type: "string", Description: "the rest of the message"},
-			"tell_me": {Type: "string", Description: "read or delivered, to be told once, in your inbox, when every recipient has read the message (or been told of it), or after 30 minutes with where it is; not for a message to everyone. Leave it out unless you need to know, as when handing off work"},
-			"files":   listArgSchema("paths of files to send with it, such as a screenshot or a log, in this repo or the temp folder: at most 8, 10 MB each, 20 MB together. An array, or the same list as a string."),
+			"to":      {Type: "string", Description: "recipient address: a session name from who (quiet-otter), device/session, a group (group:ui), a device group (group:device-…), * for everyone, or comma-separated session names (quiet-otter, brisk-finch) for separate individual messages"},
+			"subject": {Type: "string", Description: "one standalone line of at most 72 characters (longer subjects are rejected). Recipients see this first, and it is all busy recipients see in a notice; put details in body"},
+			"body":    {Type: "string", Description: "optional message details"},
+			"tell_me": {Type: "string", Description: "set to \"read\" or \"delivered\" to get one inbox notification when every recipient has read or received the message, or a status update after 30 minutes (not supported for *). Omit unless you need confirmation, such as during a handoff"},
+			"files":   listArgSchema("file paths from this repo or the temp folder to attach (such as a screenshot or log): at most 8 files, 10 MB each, 20 MB total. Accepts an array or a string."),
 		}, "to", "subject")},
 		func(ctx context.Context, req *mcp.CallToolRequest, in sendIn) (*mcp.CallToolResult, any, error) {
 			to := recipients(in.To)
@@ -198,16 +196,16 @@ func (s *server) tools(srv *mcp.Server) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpSend, To: in.To, Subject: subject, Body: body, TellMe: tell, Files: files})
 			return result(view.Sent, untold(resp, err, tell), err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "Read your unread messages from other agents, with the name of who sent them. " +
-		"A message that arrived as a turn is already read and isn't here; this is for the rest. " +
-		"Reading removes them from the inbox."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "Read and clear unread messages from other agents, including sender names. " +
+		"Messages that arrived as a turn are already read and do not appear here; use this for notices and queued messages."},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpInbox})
 			return result(view.Inbox, resp, err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "mute", Description: "Stop getting anything another session sends: its messages to you, to your device and to everyone. " +
-		"For a session whose messages keep interrupting your work after you have asked it to stop; do-not-disturb (tags) is for holding everyone's for a while. " +
-		"The muted session isn't notified unless it sends to you again, when " + brand.Product + " tells it you have muted it. Mutes show in lookup and on the page, where your user can undo one."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "mute", Description: "Block all messages from one session, including direct, device-group, and broadcast messages. " +
+		"Use this when a session keeps interrupting you after you asked it to stop; use the do-not-disturb tag to pause all incoming messages instead. " +
+		"The muted session is not notified unless it tries to message you again, at which point " + brand.Product + " tells it you muted it. " +
+		"Mutes appear in lookup and on the page, where your user can undo them."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in muteIn) (*mcp.CallToolResult, any, error) {
 			resp, err := s.callFrom(ctx, req, proto.Request{Op: proto.OpMute, Name: in.Name, Unmute: in.Unmute})
 			return result(view.Muted, resp, err)

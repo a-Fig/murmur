@@ -17,13 +17,13 @@ type ToolInfo struct{ Name, Summary string }
 // what the server offers, so a tool added without a line here fails; `mur help` is built from it, so
 // the line is all a new tool needs to appear there (#1103).
 var toolList = []ToolInfo{
-	{"who", "list the sessions in this repo and what each is doing"},
-	{"lookup", "everything known about one session: its work, branches and messages"},
-	{"status", "set the line others see in who for what you are working on"},
-	{"tags", "add or remove your tags, and join or leave a group"},
-	{"send", "message a session, a group, a device or everyone"},
-	{"inbox", "read the messages that came as notices"},
-	{"mute", "stop getting one session's messages"},
+	{"who", "list active sessions in this repo and what each is doing"},
+	{"lookup", "inspect one session's status, branches, reachability, and recent messages"},
+	{"status", "set the one-line status others see beside your name in who"},
+	{"tags", "manage your tags and join, leave, or populate a group"},
+	{"send", "message a session, group, device, or everyone"},
+	{"inbox", "read and clear unread messages that did not arrive as turns"},
+	{"mute", "block all messages from one session"},
 }
 
 // toolNames are the tools tools lists, for taking them away again.
