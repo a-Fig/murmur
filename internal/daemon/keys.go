@@ -278,7 +278,12 @@ func parseKeys(b []byte) (ed25519.PrivateKey, *ecdh.PrivateKey, bool) {
 // short: a reader holds the file for milliseconds, and a file held longer fails this save, as it
 // did before it was tried again at all; the next save puts the state down whole.
 func writeFileAtomic(path string, b []byte) error {
-	return atomicfile.WriteWith(path, b, 0o600, atomicfile.Options{Sync: syncFile, RenameFor: saveWait})
+	return atomicfile.WriteWith(path, b, 0o600, stateFile())
+}
+
+// stateFile is how writeFileAtomic and writeJSON write.
+func stateFile() atomicfile.Options {
+	return atomicfile.Options{Sync: syncFile, RenameFor: saveWait}
 }
 
 // saveWait is how long writeFileAtomic waits for a file another process has open.

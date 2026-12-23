@@ -2,6 +2,7 @@ package atomicfile
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,6 +25,12 @@ func TestWriteIsWholeOrNothing(t *testing.T) {
 	failed := errors.New("flush failed")
 	if err := WriteWith(path, []byte("three"), 0o600, Options{Sync: func(*os.File) error { return failed }}); !errors.Is(err, failed) {
 		t.Errorf("a failed flush: %v, want its error", err)
+	}
+	if err := WriteFunc(path, func(w io.Writer) error {
+		io.WriteString(w, "fo")
+		return failed
+	}, 0o600, Options{}); !errors.Is(err, failed) {
+		t.Errorf("a write that stopped halfway: %v, want its error", err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "two" {
 		t.Errorf("the file holds %q, want the last whole write", b)

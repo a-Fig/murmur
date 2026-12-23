@@ -352,6 +352,12 @@ func runMCP(ctx context.Context, args []string) error {
 }
 
 func runDaemon(ctx context.Context, args []string) error {
+	// The daemon waits on git, sockets and timers all day, and never has work for every processor.
+	// Go keeps stacks, allocator caches and collector threads for each one it may use, and lets the
+	// heap double before it collects, so left alone it holds far more than it needs: with these two,
+	// about a quarter less under load, and as quick (#1580). GOGC=50 lets the heap grow by half.
+	runtime.GOMAXPROCS(min(2, runtime.GOMAXPROCS(0)))
+	debug.SetGCPercent(50)
 	return runDaemonWith(ctx, args, daemon.Run, client.StartDaemon)
 }
 
