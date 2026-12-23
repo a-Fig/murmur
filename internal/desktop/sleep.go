@@ -1,0 +1,235 @@
+//go:build windows || darwin || (linux && desktop)
+
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/a-Fig/murmur/internal/brand"
+	"github.com/a-Fig/murmur/internal/web"
+)
+
+// Nearly all of the app's memory is its web view's, whatever page it shows. So once nobody has been
+// able to see the window for a while, the page is asked whether it can be let go, and if it holds
+// nothing that would be lost, the web view goes. The app then asks the daemon for unread messages
+// itself, and makes the web view again when the window can be seen, with the page where it was.
+// docs/design/desktop.md has the reasons and the figures.
+
+const (
+	sleepAfter = 60 // the checks in a row (frontEvery) that find the window out of sight before the page is asked, and asked again
+	askEvery   = 15 // the checks between asking the daemon for unread messages: as often as a hidden page does
+	retryAfter = 5  // the checks before trying again to make a web view that couldn't be made
+	maxKept    = 64 << 10
+)
+
+// sleeper is a window that can be without its web view: hostWindow, on Windows. On the UI thread.
+type sleeper interface {
+	sleep()
+	wake() error
+	setColour([3]byte)
+	onActivate(func())
+}
+
+// rest is what the app keeps for the page while there is none.
+type rest struct {
+	host, token string
+	kept        string          // where the page was, as it wrote it for itself
+	known       map[string]bool // the unread messages the person has been told of; nil, not yet asked
+	checks      int
+}
+
+// restNote is the page's answer to being asked whether it can be let go (sleep.js), which it gives
+// only when it can.
+type restNote struct {
+	Host   string   `json:"host"`
+	Token  string   `json:"token"`
+	Kept   string   `json:"kept"`
+	Unread []string `json:"unread"`
+	Colour [3]int   `json:"colour"` // the page's ground: red, green and blue
+}
+
+// minded sees to whether the window has its page, once each check, and says whether it is without
+// one. On the UI thread.
+func (a *app) minded() bool {
+	if a.sleeper == nil {
+		return false
+	}
+	unseen := a.native.(interface{ unseen() bool }).unseen()
+	if a.rest != nil {
+		if !unseen {
+			a.wake()
+		} else if a.rest.checks++; a.rest.checks%askEvery == 0 {
+			a.checkUnread()
+		}
+		return true
+	}
+	if !unseen {
+		a.unseen, a.asked = 0, false
+		return false
+	}
+	if a.unseen++; a.unseen%sleepAfter == 0 {
+		a.asked = true
+		a.w.Eval("window.murmurSleep && window.murmurSleep()")
+	}
+	return false
+}
+
+// pageSleeps lets the page go, once it has said it can be. Any page in the window can call it, so it
+// counts only as an answer, and only for a page on this machine. Any goroutine.
+func (a *app) pageSleeps(n restNote) {
+	a.w.Dispatch(func() {
+		if !a.asked || a.rest != nil || !onLoopback(n.Host) || len(n.Kept) > maxKept {
+			return
+		}
+		a.asked = false
+		if !a.native.(interface{ unseen() bool }).unseen() {
+			return
+		}
+		a.rest = &rest{host: n.Host, token: n.Token, kept: n.Kept, known: map[string]bool{}}
+		for _, id := range n.Unread {
+			a.rest.known[id] = true
+		}
+		a.sleeper.setColour([3]byte{byte(n.Colour[0]), byte(n.Colour[1]), byte(n.Colour[2])})
+		a.sleeper.sleep()
+	})
+}
+
+func onLoopback(host string) bool {
+	name, _, err := net.SplitHostPort(host)
+	return err == nil && (name == "127.0.0.1" || name == "localhost")
+}
+
+// wake makes the web view again and sends it to the page. Making it handles the window's messages
+// meanwhile, checks among them. On the UI thread.
+func (a *app) wake() {
+	if a.waking {
+		return
+	}
+	if a.retry > 0 {
+		a.retry--
+		return
+	}
+	a.checkUnread() // what the page finds as it loads is history to it, and brings no notification
+	a.waking = true
+	err := a.sleeper.wake()
+	a.waking = false
+	if err != nil {
+		log.Printf("the web view, made again: %v", err)
+		a.retry = retryAfter
+		return
+	}
+	page := a.rest.page()
+	a.rest, a.behind, a.unseen, a.asked = nil, 0, 0, false
+	a.w.Navigate(page)
+}
+
+// page is the address that opens the page where it was.
+func (r *rest) page() string {
+	return "http://" + r.host + "/#token=" + url.QueryEscape(r.token) + "&kept=" + url.QueryEscape(r.kept)
+}
+
+// goTo has the window open page when it wakes. The clone's own page, back on another port, opens
+// where it was; another clone's starts afresh, and what is unread there already isn't news.
+func (r *rest) goTo(page string, sameClone bool) {
+	u, err := url.Parse(page)
+	if err != nil {
+		return
+	}
+	r.host, r.token = u.Host, strings.TrimPrefix(u.Fragment, "token=")
+	if !sameClone {
+		r.kept, r.known = "", nil
+	}
+}
+
+// checkUnread asks the daemon for the unread messages, and tells the person of new ones. On the UI
+// thread, which doesn't wait for the answer.
+func (a *app) checkUnread() {
+	r, host, token := a.rest, a.rest.host, a.rest.token
+	go func() {
+		list, err := askUnread(host, token)
+		a.w.Dispatch(func() { a.gotUnread(r, host, list, err) })
+	}()
+}
+
+func (a *app) gotUnread(r *rest, host string, list []web.UnreadMessage, err error) {
+	if r.host != host {
+		return // the page has moved since
+	}
+	if errors.Is(err, errRefused) && a.rest == r {
+		a.wake() // the page says what is wrong
+		return
+	}
+	if err != nil {
+		return // the daemon is down: follow starts it again
+	}
+	var notes []note
+	known := map[string]bool{}
+	for _, m := range list {
+		known[m.ID] = true
+		if r.known != nil && !r.known[m.ID] {
+			notes = append(notes, note{Title: m.From, Body: m.Subject})
+		}
+	}
+	r.known = known
+	if len(notes) > 3 { // as the page sums them up (appNotes)
+		notes = []note{{Title: brand.Product, Body: strconv.Itoa(len(notes)) + " new messages"}}
+	}
+	if a.rest != r { // awake again: the count is the page's to give
+		a.notify(notes, false)
+		return
+	}
+	title := brand.Product
+	if len(list) > 0 {
+		title = fmt.Sprintf("(%d) %s", len(list), title)
+	}
+	a.mu.Lock()
+	dark := a.dark == nil || *a.dark
+	a.mu.Unlock()
+	a.fromPage(pageNote{Title: title, Unread: len(list), Notes: notes, Dark: dark})
+}
+
+// errRefused is a daemon that is there and won't answer: the token isn't its own any more, or it is
+// a version that has no such call.
+var errRefused = errors.New("refused")
+
+var unreadClient = &http.Client{
+	Timeout:       10 * time.Second,
+	Transport:     &http.Transport{DisableKeepAlives: true}, // no proxy: it is this machine's
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func askUnread(host, token string) ([]web.UnreadMessage, error) {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+host+"/api/unread", nil)
+	if err != nil {
+		return nil, err
+	}
+	web.MarkApp(req, token)
+	res, err := unreadClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusNotFound:
+		return nil, errRefused
+	default:
+		return nil, errors.New(res.Status)
+	}
+	var got struct {
+		Unread []web.UnreadMessage `json:"unread"`
+	}
+	err = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(&got)
+	return got.Unread, err
+}

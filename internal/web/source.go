@@ -17,6 +17,8 @@ type Source interface {
 	// Messages returns the messages after cursor, oldest first, and the cursor to pass next
 	// time. An empty cursor asks for the most recent ones, as many as the source keeps.
 	Messages(ctx context.Context, cursor string) (msgs []Message, next string, groups []string, err error)
+	// Unread returns the messages the page would show the person as unread, oldest first.
+	Unread(ctx context.Context) ([]UnreadMessage, error)
 	// Activity returns what sessions did, other than send messages, after cursor, oldest first,
 	// and the cursor to pass next time (#448). An empty cursor asks for as much as the source keeps.
 	Activity(ctx context.Context, cursor string) (acts []Activity, next string, err error)
@@ -259,6 +261,14 @@ type Session struct {
 	// HookOff says Murmur's hook doesn't run for the session, so it isn't told of messages while
 	// it works (#225).
 	HookOff bool `json:"hookOff,omitempty"`
+}
+
+// UnreadMessage is a message to the person that they haven't opened, as much of it as a
+// notification shows.
+type UnreadMessage struct {
+	ID      string `json:"id"`
+	From    string `json:"from"` // the sender's name
+	Subject string `json:"subject"`
 }
 
 // Message is one message between sessions.

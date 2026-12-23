@@ -21,10 +21,11 @@ import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } f
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
 import { loadUpdates } from "./updates.js";
+import { takeKept, carryOn, scrollBack } from "./sleep.js";
 
 export {
   deliver, waitingSends, settingsSaving, settingsAt, queueSettings, saveSettings, loadSettings, deny, tokenEra,
-  stateAskedAt, poll, inApp, tellApp, start,
+  stateAskedAt, poll, inApp, tellApp, start, unsettled,
 };
 
 async function deliver(item) {
@@ -288,6 +289,11 @@ function hasUnsent() {
   return ui.outbox.length > 0 || attached.size > 0 || [...composers.values()].some((el) => el.value.trim());
 }
 
+// Whether the page has something of the person's that no daemon has yet, or no messages yet.
+function unsettled() {
+  return !loaded || hasUnsent();
+}
+
 // The state as far as the page shows it, for poll's signature. This device's lastSeen and its
 // person's lastActive move on every poll, so with them in the signature the page rebuilt on every
 // poll, with nothing on it changed (#618). Neither kind of time is shown as a time, on any device:
@@ -321,7 +327,10 @@ async function poll() {
     if (era !== tokenEra) return;
     const arrived = loaded ? ui.messages.filter((m) => !heldIds.has(m.id)) : []; // the first fetch brings the history
     heldIds = null;
-    if (!loaded) loadedAt = Date.now();
+    if (!loaded) {
+      loadedAt = Date.now();
+      carryOn();
+    }
     loaded = true;
     // Another daemon is serving: it restarted onto an update, or a reinstall of the same version,
     // and serves this page at the same address and token. Its page may differ too, so load that.
@@ -382,7 +391,7 @@ async function poll() {
   const inComposer = document.activeElement?.tagName === "TEXTAREA";
   const typing = document.activeElement?.tagName === "INPUT" || composing || (inComposer && NARROW.matches);
   const selecting = document.getSelection()?.isCollapsed === false;
-  const scrolling = Date.now() - scrolledAt < 1000;
+  const scrolling = polled && Date.now() - scrolledAt < 1000; // the first draws over nothing, and putting back a list's place counts as a scroll
   if (sig !== last && !typing && !selecting && !scrolling) {
     last = sig;
     render();
@@ -390,6 +399,7 @@ async function poll() {
   // The first state starts the PR lookups; ask again soon, so their answers show without a wait.
   const first = !polled;
   polled = true;
+  if (loaded) scrollBack();
   timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : first ? 1200 : POLL_MS);
 }
 
@@ -417,7 +427,7 @@ function inApp() {
 
 let toldApp = "";
 function tellApp(notes = []) {
-  if (!inApp()) return;
+  if (!inApp() || (ui.carriedOn && ui.conn === "connecting")) return; // it has the count from the page before
   const unread = unreadCount();
   const title = (unread ? "(" + unread + ") " : "") + NAME;
   // The window's frame follows the theme's color scheme.
@@ -440,6 +450,7 @@ function appNotes(list) {
 // A fresh link pasted into a tab already showing the page changes only the fragment, so the
 // page takes the new token here and starts over with it.
 async function start() {
+  takeKept();
   await takeKey();
   const token = takeToken();
   if (token !== ui.token) {
@@ -470,6 +481,7 @@ async function start() {
     if (token) await loadPreferences(era);
     if (era !== tokenEra) return;
   }
+  carryOn();
   ui.view = viewOf(location.hash);
   render();
   if (!ui.token) return;

@@ -38,9 +38,12 @@ const Supported = true
 // Run shows the window and returns when it is closed. It must be called from the main goroutine:
 // every platform's UI belongs to the thread that made it.
 func Run(ctx context.Context, opts Options) error {
-	after := beforeWindow()
 	var a *app
-	w, err := glaze.NewWithOptions(glaze.Options{
+	var ground [3]byte
+	if opts.LightFrame {
+		ground = [3]byte{255, 255, 255}
+	}
+	w, err := newWebView(glaze.Options{
 		Debug:             opts.Debug,
 		HideUntilLoaded:   true,
 		FrameAutosaveName: brand.Product,
@@ -58,8 +61,7 @@ func Run(ctx context.Context, opts Options) error {
 			}
 			return path
 		},
-	})
-	after()
+	}, ground)
 	if err != nil {
 		return err
 	}
@@ -81,6 +83,13 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if err := w.Bind("murmurHere", a.here); err != nil {
 		return err
+	}
+	if s, ok := w.(sleeper); ok && !opts.Debug { // letting the page go would close the developer tools
+		if err := w.Bind("murmurSleeps", a.pageSleeps); err != nil {
+			return err
+		}
+		a.sleeper = s
+		s.onActivate(a.tellFront)
 	}
 	w.Init(initScript)
 	w.Navigate(opts.Page)
@@ -124,7 +133,14 @@ type app struct {
 	dark   *bool // the frame's theme, once the page has said
 	front  *bool // what the page was last told of whether the window is in front; nil, not yet
 
-	behind int // the checks in a row that found the window behind; the UI thread's
+	// The UI thread's:
+	behind  int     // the checks in a row that found the window behind
+	sleeper sleeper // the window, if it can be without its page (sleep.go)
+	rest    *rest   // what the app keeps for the page while it has none; nil, it has one
+	unseen  int     // the checks in a row that found the window out of sight
+	asked   bool    // the page has been asked whether it can be let go
+	waking  bool    // the web view is being made
+	retry   int     // the checks to wait before trying to make it again
 }
 
 // show brings the window forward, asked by a later `mur app`, and moves it to the repo at gitDir
@@ -152,11 +168,22 @@ func (a *app) switchTo(ctx context.Context, gitDir string, to func(context.Conte
 		if page == "" || ctx.Err() != nil {
 			return
 		}
-		a.mu.Lock()
-		a.host = hostOf(page)
-		a.mu.Unlock()
-		a.w.Dispatch(func() { a.w.Navigate(page) })
+		a.goTo(page, false)
 	}()
+}
+
+// goTo sends the window to page, the same clone's or another's. Any goroutine.
+func (a *app) goTo(page string, sameClone bool) {
+	a.mu.Lock()
+	a.host = hostOf(page)
+	a.mu.Unlock()
+	a.w.Dispatch(func() {
+		if a.rest != nil {
+			a.rest.goTo(page, sameClone)
+			return
+		}
+		a.w.Navigate(page)
+	})
 }
 
 // raise brings the window forward. On the UI thread.
@@ -214,18 +241,23 @@ func (a *app) fromPage(n pageNote) {
 		if themed {
 			a.native.frame(n.Dark)
 		}
-		if len(n.Notes) == 0 || a.native.inFront(n.Seen) {
-			return
-		}
-		notes := n.Notes[:min(len(n.Notes), 3)] // a burst is the page's to sum up
-		go func() {
-			for _, m := range notes {
-				if err := a.native.notify(clip(m.Title, 100), clip(m.Body, 300)); err != nil {
-					log.Printf("notification: %v", err)
-				}
-			}
-		}()
+		a.notify(n.Notes, n.Seen)
 	})
+}
+
+// notify shows the notes unless the window is in front. On the UI thread.
+func (a *app) notify(notes []note, seen bool) {
+	if len(notes) == 0 || a.native.inFront(seen) {
+		return
+	}
+	notes = notes[:min(len(notes), 3)] // a burst is summed up in one
+	go func() {
+		for _, m := range notes {
+			if err := a.native.notify(clip(m.Title, 100), clip(m.Body, 300)); err != nil {
+				log.Printf("notification: %v", err)
+			}
+		}
+	}()
 }
 
 // here takes the host of each document the window loads, whatever page it is: follow then sends a
@@ -256,8 +288,11 @@ func (a *app) watchFront(ctx context.Context) {
 }
 
 // tellFront tells the page whether the window is in front, if that isn't what it was last told.
-// On the UI thread.
+// With no page to tell, it sees to when there is one again. On the UI thread.
 func (a *app) tellFront() {
+	if a.minded() {
+		return
+	}
 	front := a.native.inFront(true)
 	a.keepMemory(front)
 	a.mu.Lock()
@@ -320,10 +355,7 @@ func (a *app) follow(ctx context.Context, follow func(context.Context, string) s
 		if page == "" || ctx.Err() != nil {
 			continue
 		}
-		a.mu.Lock()
-		a.host = hostOf(page)
-		a.mu.Unlock()
-		a.w.Dispatch(func() { a.w.Navigate(page) })
+		a.goTo(page, true)
 	}
 }
 

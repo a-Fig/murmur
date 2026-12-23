@@ -121,6 +121,7 @@ func NewWithGitHub(src Source, token string, prs LookupPRs, events LookupGitHub)
 	}))
 	s.mux.HandleFunc("GET /api/state", s.getState)
 	s.mux.HandleFunc("GET /api/messages", s.getMessages)
+	s.mux.HandleFunc("GET /api/unread", s.getUnread)
 	s.mux.HandleFunc("GET /api/activity", s.getActivity)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.putSettings)
@@ -223,6 +224,14 @@ func Watched(ctx context.Context) bool {
 	return !hidden
 }
 
+// MarkApp makes r a call by the desktop app itself, on behalf of its page while that is let go: one
+// nobody is looking at, which keeps the daemon running.
+func MarkApp(r *http.Request, token string) {
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set(hiddenHeader, "1")
+	r.Header.Set(appHeader, "1")
+}
+
 // refreshesGitHub says whether a call may start a gh listing: one from a page someone can see, or
 // from the desktop app's, whose person is waiting for it even with its window hidden. A tab nobody
 // can see still polls, to be current when it is looked at, and gets what is cached (#1378).
@@ -321,6 +330,23 @@ func (s *Server) getMessages(w http.ResponseWriter, r *http.Request) {
 		msgs = []Message{}
 	}
 	writeJSON(w, messagesResponse{Messages: msgs, Cursor: next, Groups: groups})
+}
+
+type unreadResponse struct {
+	Unread []UnreadMessage `json:"unread"`
+}
+
+// getUnread is for the desktop app while its page is let go (docs/design/desktop.md): it says what
+// is unread, at a fraction of what the page's own calls send.
+func (s *Server) getUnread(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), sourceTimeout)
+	defer cancel()
+	list, err := s.src.Unread(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, unreadResponse{Unread: list})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

@@ -14,6 +14,7 @@ import { closeTagMenu, closeProfile } from "./tags.js";
 import { markOpenRead } from "./messages.js";
 import { closeViewer, attach } from "./files.js";
 import { refreshPreferences } from "./preferences.js";
+import { sleep } from "./sleep.js";
 
 // A file dropped anywhere on the page goes with the open conversation's next message. Left to the
 // browser, a dropped file opens in place of the page.
@@ -72,7 +73,12 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => {
   if (ui.token && ui.conn !== "denied") markOpenRead();
 });
-window.murmurFront = appSaysFront; // what the desktop app's window calls
+// What the desktop app's window calls.
+window.murmurFront = (front) => {
+  appSaysFront(front);
+  if (ui.token && ui.conn !== "denied") markOpenRead();
+};
+window.murmurSleep = sleep; // once nobody has been able to see it for a while
 window.addEventListener("blur", markOpenRead); // nobody is looking now, so what comes next is new
 
 NARROW.addEventListener("change", () => {

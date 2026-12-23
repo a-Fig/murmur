@@ -878,6 +878,18 @@ func (f *fixtures) touch(name string) {
 	}
 }
 
+func (f *fixtures) Unread(ctx context.Context) ([]web.UnreadMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []web.UnreadMessage
+	for _, m := range f.messages {
+		if slices.Contains(f.account.Unread, m.ID) {
+			out = append(out, web.UnreadMessage{ID: m.ID, From: m.From, Subject: m.Subject})
+		}
+	}
+	return out, nil
+}
+
 func (f *fixtures) MarkRead(ctx context.Context, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

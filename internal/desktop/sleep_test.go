@@ -1,0 +1,363 @@
+//go:build windows || darwin || (linux && desktop)
+
+package desktop
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// sleepyView is a fakeView that can be without its page. Dispatch only queues, and run runs what is
+// queued, as the UI thread would between two messages.
+type sleepyView struct {
+	fakeView
+	queue  chan func()
+	slept  int
+	woken  int
+	fail   bool
+	during func() // what the UI thread does while the web view is being made
+	colour [3]byte
+}
+
+func (v *sleepyView) Dispatch(f func())   { v.queue <- f }
+func (v *sleepyView) sleep()              { v.slept++ }
+func (v *sleepyView) setColour(c [3]byte) { v.colour = c }
+func (v *sleepyView) onActivate(func())   {}
+func (v *sleepyView) lastPage() string    { return v.navigate[len(v.navigate)-1] }
+func (v *sleepyView) asked() (n int) {
+	for _, js := range v.evals {
+		if strings.Contains(js, "murmurSleep") {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *sleepyView) wake() error {
+	v.woken++
+	if v.during != nil {
+		v.during()
+	}
+	if v.fail {
+		return errors.New("no web view")
+	}
+	return nil
+}
+
+func (v *sleepyView) run() {
+	for {
+		select {
+		case f := <-v.queue:
+			f()
+		default:
+			return
+		}
+	}
+}
+
+// runOne waits for one thing to be queued, such as a daemon's answer, and runs it.
+func (v *sleepyView) runOne(t *testing.T) {
+	t.Helper()
+	select {
+	case f := <-v.queue:
+		f()
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was dispatched")
+	}
+}
+
+type sleepyNative struct {
+	fakeNative
+	hidden bool
+}
+
+func (n *sleepyNative) unseen() bool { return n.hidden }
+
+// unreadDaemon answers GET /api/unread with body, or with status alone when that is set.
+type unreadDaemon struct {
+	*httptest.Server
+	body   atomic.Value
+	status atomic.Int32
+	asked  atomic.Int32
+}
+
+func newUnreadDaemon(t *testing.T) *unreadDaemon {
+	d := &unreadDaemon{}
+	d.body.Store(`{"unread":null}`)
+	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d.asked.Add(1)
+		if r.URL.Path != "/api/unread" || r.Header.Get("Authorization") != "Bearer tok" || r.Header.Get("X-Page-App") != "1" || r.Header.Get("X-Page-Hidden") != "1" {
+			t.Errorf("asked %s with %v", r.URL, r.Header)
+		}
+		if s := d.status.Load(); s != 0 {
+			w.WriteHeader(int(s))
+			return
+		}
+		fmt.Fprint(w, d.body.Load())
+	}))
+	t.Cleanup(d.Close)
+	return d
+}
+
+func (d *unreadDaemon) host() string { return strings.TrimPrefix(d.URL, "http://") }
+
+func (d *unreadDaemon) unread(ids ...string) {
+	var list []string
+	for _, id := range ids {
+		list = append(list, fmt.Sprintf(`{"id":%q,"from":"quiet-otter","subject":"about %s"}`, id, id))
+	}
+	d.body.Store(`{"unread":[` + strings.Join(list, ",") + `]}`)
+}
+
+func sleepy() (*app, *sleepyView, *sleepyNative) {
+	v := &sleepyView{queue: make(chan func(), 100)}
+	n := &sleepyNative{fakeNative: fakeNative{notes: make(chan [2]string, 10)}}
+	return &app{w: v, native: n, sleeper: v}, v, n
+}
+
+func (a *app) ticks(n int) {
+	for range n {
+		a.tellFront()
+	}
+}
+
+func asleepAt(t *testing.T, host string, unread ...string) (*app, *sleepyView, *sleepyNative) {
+	t.Helper()
+	a, v, n := sleepy()
+	n.hidden = true
+	a.ticks(sleepAfter)
+	a.pageSleeps(restNote{Host: host, Token: "tok", Kept: `{"hash":"#recent&x"}`, Unread: unread, Colour: [3]int{1, 2, 3}})
+	v.run()
+	if v.slept != 1 || a.rest == nil {
+		t.Fatalf("slept %d times, rest %v", v.slept, a.rest)
+	}
+	return a, v, n
+}
+
+// Out of sight for a minute, the page is asked whether it can be let go, and asked again a minute
+// later if it didn't answer; a look at the window starts the minute again.
+func TestThePageIsAskedOnceTheWindowIsOutOfSight(t *testing.T) {
+	a, v, n := sleepy()
+	a.ticks(3 * sleepAfter) // behind, but in sight
+	n.hidden = true
+	a.ticks(sleepAfter - 1)
+	n.hidden = false
+	a.ticks(1)
+	n.hidden = true
+	a.ticks(sleepAfter - 1)
+	if v.asked() != 0 {
+		t.Fatal("asked too soon")
+	}
+	a.ticks(1)
+	if v.asked() != 1 {
+		t.Fatalf("asked %d times, want 1", v.asked())
+	}
+	a.ticks(sleepAfter)
+	if v.asked() != 2 {
+		t.Fatalf("asked %d times, want 2", v.asked())
+	}
+}
+
+// The page's word counts only as an answer, while the window is still out of sight, and only from a
+// page on this machine.
+func TestThePageIsLetGoOnlyWhenAskedAndUnseen(t *testing.T) {
+	good := restNote{Host: "127.0.0.1:9", Token: "tok"}
+	for name, c := range map[string]struct {
+		ask, seen bool
+		note      restNote
+		want      int
+	}{
+		"asked":           {ask: true, note: good, want: 1},
+		"not asked":       {note: good},
+		"seen since":      {ask: true, seen: true, note: good},
+		"another machine": {ask: true, note: restNote{Host: "example.com:80", Token: "tok"}},
+		"no host":         {ask: true, note: restNote{Token: "tok"}},
+		"too much kept":   {ask: true, note: restNote{Host: "127.0.0.1:9", Kept: strings.Repeat("x", maxKept+1)}},
+	} {
+		a, v, n := sleepy()
+		n.hidden = true
+		if c.ask {
+			a.ticks(sleepAfter)
+		}
+		n.hidden = !c.seen
+		a.pageSleeps(c.note)
+		a.pageSleeps(c.note) // a second word changes nothing
+		v.run()
+		if v.slept != c.want {
+			t.Errorf("%s: slept %d times, want %d", name, v.slept, c.want)
+		}
+	}
+}
+
+// In sight again, the web view is made again, once, with the page where it was, and the page is
+// told afresh whether the window is in front.
+func TestThePageComesBackWhereItWas(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	if v.colour != [3]byte{1, 2, 3} {
+		t.Errorf("colour %v", v.colour)
+	}
+	a.ticks(3)
+	if v.woken != 0 {
+		t.Fatal("woken out of sight")
+	}
+	n.hidden = false
+	v.during = func() { a.ticks(2) } // making it handles the window's messages, checks among them
+	a.ticks(1)
+	if want := "http://" + d.host() + "/#token=tok&kept=%7B%22hash%22%3A%22%23recent%26x%22%7D"; v.woken != 1 || v.lastPage() != want {
+		t.Fatalf("woken %d times, at %s, want %s", v.woken, v.lastPage(), want)
+	}
+	if a.rest != nil || a.unseen != 0 {
+		t.Errorf("still at rest: %v, %d", a.rest, a.unseen)
+	}
+	a.here(d.host())
+	before := len(v.evals)
+	a.ticks(1)
+	if len(v.evals) != before+1 {
+		t.Error("the page made again wasn't told whether the window is in front")
+	}
+}
+
+// A web view that can't be made is tried again a few checks later, not on every one.
+func TestAWebViewThatFailsIsTriedAgain(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	n.hidden, v.fail = false, true
+	a.ticks(1 + retryAfter)
+	if v.woken != 1 || a.rest == nil {
+		t.Fatalf("tried %d times, rest %v", v.woken, a.rest)
+	}
+	v.fail = false
+	a.ticks(1)
+	if v.woken != 2 || a.rest != nil {
+		t.Fatalf("tried %d times, rest %v", v.woken, a.rest)
+	}
+}
+
+// While there is no page, the app asks the daemon what is unread, keeps the count, and tells the
+// person of each new message once.
+func TestTheAppTellsOfMessagesWithNoPage(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host(), "old")
+	ask := func(ids ...string) {
+		t.Helper()
+		d.unread(ids...)
+		a.ticks(askEvery)
+		v.runOne(t) // the answer
+		v.run()     // and what it changes in the window
+	}
+	told := func(want ...string) {
+		t.Helper()
+		for _, w := range want {
+			select {
+			case got := <-n.notes:
+				if got[0]+": "+got[1] != w {
+					t.Errorf("told %q, want %q", got, w)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("not told %q", w)
+			}
+		}
+	}
+	ask("old")
+	ask("old", "m1")
+	told("quiet-otter: about m1")
+	ask("old", "m1")
+	ask("m1", "a", "b", "c", "d")
+	told("Murmur: 4 new messages")
+	ask()
+	if got := d.asked.Load(); got != 5 {
+		t.Errorf("asked the daemon %d times, want 5", got)
+	}
+	select {
+	case extra := <-n.notes:
+		t.Errorf("told of %q as well", extra)
+	default:
+	}
+	if want := []int{1, 2, 5, 0}; !slices.Equal(n.badges, want) {
+		t.Errorf("counts %v, want %v", n.badges, want)
+	}
+	if got := v.titles[len(v.titles)-2:]; !slices.Equal(got, []string{"(5) Murmur", "Murmur"}) {
+		t.Errorf("titles %q", got)
+	}
+	if v.woken != 0 || a.rest == nil {
+		t.Error("the page was made again for it")
+	}
+}
+
+// A message found as the page is made again is history to the page, so the app tells of it, and
+// leaves the count to the page.
+func TestAMessageThatComesAsThePageWakes(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	d.unread("m1")
+	n.hidden = false
+	a.ticks(1)
+	titles := len(v.titles)
+	v.runOne(t)
+	if got := <-n.notes; got[1] != "about m1" {
+		t.Errorf("told %q", got)
+	}
+	if v.run(); len(v.titles) != titles || len(n.badges) != 0 {
+		t.Errorf("the app set titles %q and counts %v with the page there", v.titles, n.badges)
+	}
+}
+
+// A daemon that is down leaves the page asleep, as follow starts it again; one that refuses the
+// token brings the page back, which says what is wrong.
+func TestADaemonThatDoesNotAnswer(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, _ := asleepAt(t, d.host())
+	d.status.Store(http.StatusInternalServerError)
+	a.ticks(askEvery)
+	v.runOne(t)
+	if v.woken != 0 {
+		t.Fatal("woken by a daemon in trouble")
+	}
+	d.status.Store(http.StatusUnauthorized)
+	a.ticks(askEvery)
+	v.runOne(t)
+	if v.woken != 1 || a.rest != nil {
+		t.Fatalf("woken %d times by a daemon that refused, want 1", v.woken)
+	}
+}
+
+// follow and a repo switch move a window without its page too: to the same clone's daemon on
+// another port, where the page goes on where it was, or to another clone's, where it starts afresh.
+func TestAWindowWithoutItsPageMoves(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, "127.0.0.1:9", "old")
+	a.goTo("http://"+d.host()+"/#token=tok", true)
+	v.run()
+	d.unread("old", "m1")
+	a.ticks(askEvery)
+	v.runOne(t)
+	v.run()
+	if got := <-n.notes; got[1] != "about m1" {
+		t.Errorf("told %q", got)
+	}
+
+	a.goTo("http://"+d.host()+"/#token=tok", false)
+	v.run()
+	d.unread("theirs")
+	a.ticks(askEvery)
+	v.runOne(t)
+	v.run()
+	select {
+	case got := <-n.notes:
+		t.Errorf("told %q, which was unread in the other repo already", got)
+	default:
+	}
+	n.hidden = false
+	a.ticks(1)
+	if got := v.lastPage(); got != "http://"+d.host()+"/#token=tok&kept=" {
+		t.Errorf("opened %s", got)
+	}
+}

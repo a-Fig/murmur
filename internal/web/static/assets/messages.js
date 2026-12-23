@@ -24,7 +24,7 @@ import { focusComposer, pendingIn, paneFoot, waitLine } from "./composer.js";
 
 export {
   messageDetail, conversationOf, groupConversation, conversations, dmKey, groupName,
-  conversationsPage, scrollToEnd, chatScroll, restoreChatScroll, markOpenRead, headMeta,
+  conversationsPage, scrollToEnd, chatScroll, restoreChatScroll, readingPlace, readFrom, markOpenRead, headMeta,
 };
 
 // Messages.
@@ -592,10 +592,28 @@ function drawEarlier() {
   return true;
 }
 
+// Where a conversation is being read further up, for the page made after this one is let go
+// (sleep.js), and there, where to go on reading; null at its end.
+let readAt = null;
+function readingPlace() {
+  const was = chatScroll();
+  return was.atEnd ? null : { ...was, first: threadTop };
+}
+function readFrom(place) {
+  readAt = place;
+}
+
 // A render builds the panes anew. The list keeps its place. So does a conversation being read
 // further up; one that is open at its end, or just opened, shows its newest message.
 function chatScroll() {
   const thread = root.querySelector(".chat-thread");
+  if (!thread && readAt) {
+    threadOf = { key: readAt.key, messages: [] };
+    threadTop = readAt.first;
+    threadAtEnd = false;
+    return readAt;
+  }
+  readAt = null;
   threadAtEnd = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
   return {
     key: thread?.dataset.conversation,
@@ -628,7 +646,7 @@ function yourConversationCount() {
 // background reads nothing. What was unread when they came to it stays marked "New" until they
 // leave. What arrives while they are reading it is just the next message.
 function markOpenRead() {
-  const looking = ui.view === "messages" && !!ui.conversation && !document.hidden && document.hasFocus();
+  const looking = ui.view === "messages" && !!ui.conversation && !document.hidden && ui.appFront !== false && document.hasFocus();
   const arriving = looking && ui.reading !== ui.conversation;
   ui.reading = looking ? ui.conversation : null;
   if (!looking) return;

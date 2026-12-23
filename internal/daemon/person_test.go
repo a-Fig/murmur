@@ -232,6 +232,10 @@ func TestAPersonsMessageBecomesATurnAndTheAnswerReachesThePage(t *testing.T) {
 	if got := pa.state().Account.Unread; len(got) != 1 {
 		t.Errorf("a broadcast counts as unread: %v", got)
 	}
+	// The desktop app asks for the same while its page is let go.
+	if _, body := pa.call("GET", "/api/unread", pa.token, ""); strings.TrimSpace(body) != fmt.Sprintf(`{"unread":[{"id":%q,"from":%q,"subject":"Looking at it"}]}`, m.ID, bobName) {
+		t.Errorf("the app is told %s", body)
+	}
 
 	// Opening the conversation reads it.
 	b2, _ := json.Marshal(map[string][]string{"ids": {m.ID}})
