@@ -104,6 +104,7 @@ func TestHelpForOneCommand(t *testing.T) {
 // A tool with no command, when there is one, says so as a command, and where its description is
 // (#813). Every tool is a command now (#1118), so a made-up one stands in.
 func TestAToolWithNoCommandSaysSo(t *testing.T) {
+	usage() // made once and kept, so made here before the made-up tool is there
 	was := allTools
 	allTools = func() []mcpserver.ToolInfo {
 		return append(was(), mcpserver.ToolInfo{Name: "frobnicate", Summary: "does a thing"})
