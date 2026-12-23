@@ -13,7 +13,7 @@ func TestValidPerson(t *testing.T) {
 	}
 	bad := []string{
 		"", "a", "Ada", "ada lovelace", "ada_lovelace", "-ada", "ada-", "ada--lovelace", "zoë", "ada/x", "*",
-		strings.Repeat("a", MaxPerson+1), "human", "everyone", "you", "cli", adjectives[0] + "-" + nouns[0],
+		strings.Repeat("a", MaxPerson+1), "human", "everyone", "you", "cli", adjectives()[0] + "-" + nouns()[0],
 	}
 	for _, name := range bad {
 		if ValidPerson(name) {

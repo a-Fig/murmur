@@ -11,7 +11,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed adjectives.txt
@@ -20,12 +22,11 @@ var adjectiveText string
 //go:embed nouns.txt
 var nounText string
 
+// The lists, in the order of their files, which is alphabetical. They are split when first used: most
+// of mur's processes, such as the one each open session keeps, never look at a name (#1580).
 var (
-	adjectives = parse(adjectiveText)
-	nouns      = parse(nounText)
-
-	adjectiveSet = set(adjectives)
-	nounSet      = set(nouns)
+	adjectives = sync.OnceValue(func() []string { return parse(adjectiveText) })
+	nouns      = sync.OnceValue(func() []string { return parse(nounText) })
 )
 
 // parse splits a list file into words. It tolerates CRLF, because a checkout with autocrlf
@@ -40,29 +41,21 @@ func parse(text string) []string {
 	return words
 }
 
-func set(words []string) map[string]struct{} {
-	m := make(map[string]struct{}, len(words))
-	for _, w := range words {
-		m[w] = struct{}{}
-	}
-	return m
-}
-
 // Count returns how many distinct names Generate can produce.
-func Count() int { return len(adjectives) * len(nouns) }
+func Count() int { return len(adjectives()) * len(nouns()) }
 
 // Generate returns a name of the form adjective-noun, each word chosen uniformly using bytes read
 // from r (crypto/rand.Reader in production). It returns r's error if r cannot supply them.
 func Generate(r io.Reader) (string, error) {
-	a, err := pick(r, len(adjectives))
+	a, err := pick(r, len(adjectives()))
 	if err != nil {
 		return "", fmt.Errorf("names: choosing adjective: %w", err)
 	}
-	n, err := pick(r, len(nouns))
+	n, err := pick(r, len(nouns()))
 	if err != nil {
 		return "", fmt.Errorf("names: choosing noun: %w", err)
 	}
-	return adjectives[a] + "-" + nouns[n], nil
+	return adjectives()[a] + "-" + nouns()[n], nil
 }
 
 // Unused returns a name used says is free: one drawn as Generate draws it, or, once tries draws have
@@ -85,7 +78,7 @@ func Unused(r io.Reader, tries int, used func(string) bool) (string, error) {
 	}
 	for i := range Count() {
 		j := (start + i) % Count()
-		if name := adjectives[j/len(nouns)] + "-" + nouns[j%len(nouns)]; !used(name) {
+		if name := adjectives()[j/len(nouns())] + "-" + nouns()[j%len(nouns())]; !used(name) {
 			return name, nil
 		}
 	}
@@ -98,10 +91,11 @@ func Valid(name string) bool {
 	if !ok {
 		return false
 	}
-	if _, ok := adjectiveSet[adj]; !ok {
-		return false
-	}
-	_, ok = nounSet[noun]
+	return listed(adjectives(), adj) && listed(nouns(), noun)
+}
+
+func listed(words []string, w string) bool {
+	_, ok := slices.BinarySearch(words, w)
 	return ok
 }
 

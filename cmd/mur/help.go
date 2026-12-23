@@ -15,7 +15,7 @@ import (
 func runHelp(args []string, out io.Writer) error {
 	switch len(args) {
 	case 0:
-		fmt.Fprint(out, usage)
+		fmt.Fprint(out, usage())
 		return nil
 	case 1:
 		entry := commandHelp(args[0])
@@ -36,7 +36,7 @@ func runHelp(args []string, out io.Writer) error {
 }
 
 // commandHelp is name's entries in usage, with the lines that carry each one on, or "".
-func commandHelp(name string) string { return entryIn(usage, name) }
+func commandHelp(name string) string { return entryIn(usage(), name) }
 
 // entryIn is name's entries in text, a usage. An entry starts a line with two spaces and the
 // command's name; the lines after it that start with more spaces carry it on.
