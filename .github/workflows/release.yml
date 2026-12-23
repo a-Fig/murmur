@@ -58,8 +58,8 @@ jobs:
             arch=${target#*/}
             ext=''
             if [ "$os" = windows ]; then ext=.exe; fi
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
-              go build -trimpath -ldflags "-X main.version=$version" -o "dist/mur-$os-$arch$ext" ./cmd/mur
+            GOOS=$os GOARCH=$arch \
+              sh scripts/build-release.sh "dist/mur-$os-$arch$ext" -ldflags "-X main.version=$version"
           done
           # The runner's own binary must report the tag's version, or `-X` missed its variable.
           out=$(dist/mur-$(go env GOHOSTOS)-$(go env GOHOSTARCH) version)

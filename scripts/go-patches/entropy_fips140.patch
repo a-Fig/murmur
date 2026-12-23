@@ -1,0 +1,47 @@
+--- a/src/crypto/internal/fips140/drbg/entropy_fips140.go
++++ b/src/crypto/internal/fips140/drbg/entropy_fips140.go
+@@ -13,7 +13,10 @@
+ 
+ package drbg
+ 
+-import entropy "crypto/internal/entropy/v1.0.0"
++import (
++	entropy "crypto/internal/entropy/v1.0.0"
++	"sync"
++)
+ 
+ // memory is a scratch buffer that is accessed between samples by the entropy
+ // source to expose it to memory access timings.
+@@ -22,14 +25,18 @@
+ // cost of zeroing a new allocation every time. The entropy source accesses it
+ // using atomics (and doesn't care about its contents).
+ //
+-// It should end up in the .noptrbss section, and become backed by physical pages
+-// at first use. This ensures that programs that do not use the FIPS 140-3 module
+-// do not incur any memory use or initialization penalties.
+-var memory entropy.ScratchBuffer
++// Murmur's change: the buffer is allocated at the first Seed, which happens only
++// in FIPS 140-3 mode. As a package variable it is 32 MB of the image's writable
++// data, and Windows charges every process for that at start, used or not.
++var scratch struct {
++	once   sync.Once
++	memory *entropy.ScratchBuffer
++}
+ 
+ func getEntropy() *[SeedSize]byte {
++	scratch.once.Do(func() { scratch.memory = new(entropy.ScratchBuffer) })
+ 	var retries int
+-	seed, err := entropy.Seed(&memory)
++	seed, err := entropy.Seed(scratch.memory)
+ 	for err != nil {
+ 		// The CPU jitter-based SP 800-90B entropy source has a non-negligible
+ 		// chance of failing the startup health tests.
+@@ -40,7 +47,7 @@
+ 		if retries++; retries > 100 {
+ 			panic("fips140/drbg: failed to obtain initial entropy")
+ 		}
+-		seed, err = entropy.Seed(&memory)
++		seed, err = entropy.Seed(scratch.memory)
+ 	}
+ 	return &seed
+ }
