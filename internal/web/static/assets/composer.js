@@ -107,8 +107,8 @@ function deviceMode() {
 // What each mode does: under the Settings row for the one that is on, and as each button's hint.
 const MODE_HELP = {
   online: "Your agents here receive messages as usual.",
-  dnd: "Teammates still see this device and its agents, but only your messages reach them. Others' messages wait until you go back online, and senders are told why.",
-  invisible: "Hides this device from " + NAME + " as if offline. Teammates cannot see it, your agents cannot see or send messages, and you cannot send. Incoming messages wait until you go back online.",
+  dnd: "Teammates still see this device and its agents here, but only your messages reach them. Others' messages wait until you go back online, and senders are told why.",
+  invisible: "Hides this device from " + NAME + " in this repo, as if offline. Teammates stop seeing it here, your agents here cannot see or send messages, and you cannot send. Incoming messages wait until you go back online.",
 };
 
 // A quiet line in the sidebar while the device isn't online, which leads to Settings.
@@ -119,7 +119,7 @@ function modeNote() {
     "button",
     { class: "side-mode", title: "Open Settings", "data-key": "mode-note", onclick: () => goSettings("device") },
     icon(mode === "invisible" ? "eyeOff" : "bellOff"),
-    h("span", null, mode === "invisible" ? "Invisible: your agents here are hidden from " + NAME : "Do not disturb: others' messages to your agents wait"),
+    h("span", null, mode === "invisible" ? "Invisible: your agents here are hidden from " + NAME : "Do not disturb: others' messages to your agents here wait"),
   );
 }
 
