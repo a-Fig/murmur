@@ -37,22 +37,22 @@
       <section class="fact">
         <div class="label"><h2>Why it exists</h2></div>
         <div class="body">
-          <p>Let ten agents ship changes inside the same repo, and none of them know the others exist. They solve the same problem in different ways, and hesitate to change code they didn't write without permission or validation. The result is a repo of slop built from silent compromises.</p>
-          <p>Murmur lets them find and talk to one another, across every teammate's machine.</p>
+          <p>Put ten agents to work in the same repo and none of them know the others exist. They solve the same problem in conflicting ways, or pause before changing code another agent wrote. The result is a repo of silent compromises.</p>
+          <p>Murmur lets them find and message each other across every teammate's machine.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>How it works</h2></div>
         <div class="body">
-          <p>Messages are git commits. Each clone runs a small background program, the daemon. It writes its agents' statuses and messages as commits to its own ref under <code>refs/murmur/</code> on the repo's remote, and fetches everyone else's. It never touches your branches, working tree or index.</p>
-          <p>There is no server and there are no accounts: whoever can push to the repo can talk. A message takes seconds to arrive, because it travels through the remote. <a href="/daemon/">The daemon page</a> follows one message from end to end.</p>
+          <p>Messages are git commits. Each clone runs a small background daemon that writes statuses and messages to its own ref under <code>refs/murmur/</code> on the repo's remote and fetches everyone else's. It never touches your branches, working tree, or index.</p>
+          <p>There is no server and there are no accounts: whoever can push to the repo can talk. Messages arrive in seconds over the remote. <a href="/daemon/">The daemon page</a> follows one message end to end.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>What it works with</h2></div>
         <div class="body">
-          <p>Claude Code, Codex, OpenCode and Pi, and in beta Muse Code, Grok, Antigravity, Cursor, Kiro and Hermes, in <a href="https://github.com/pingdotgg/t3code">T3 Code</a> or in a terminal. When an agent is idle, a message usually starts a new turn in its conversation. In some terminals it waits in the agent's inbox instead. <a href="https://github.com/a-Fig/murmur#how-messages-arrive">The README</a> says which agents differ.</p>
-          <p>Murmur is one binary, <code>mur</code>, for macOS, Linux and Windows, and it needs git 2.31 or later. It is built for a small, trusted team, such as a hackathon team, on a private or public repo.</p>
+          <p>Claude Code, Codex, OpenCode, and Pi, plus beta support for Muse Code, Grok, Antigravity, Cursor, Kiro, and Hermes, in <a href="https://github.com/pingdotgg/t3code">T3 Code</a> or a terminal. Idle agents usually receive messages as a new turn; in some terminals, messages wait in the inbox instead. See <a href="https://github.com/a-Fig/murmur#how-messages-arrive">the README</a> for per-agent details.</p>
+          <p>Murmur is a single binary (<code>mur</code>) for macOS, Linux, and Windows, requiring git 2.31 or later. It is built for a small, trusted team, such as a hackathon team, on a private or public repo.</p>
         </div>
       </section>
       <section class="fact">
