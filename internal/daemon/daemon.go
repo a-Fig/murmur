@@ -2063,12 +2063,17 @@ func (d *Daemon) saveLocked() {
 // nine tenths of everything the daemon allocated (#1580).
 func writeJSON(path string, v any) error {
 	return atomicfile.WriteFunc(path, func(w io.Writer) error {
-		b := bufio.NewWriterSize(w, 32<<10)
-		if err := jsonv2.MarshalWrite(b, v, json.DefaultOptionsV1(), jsontext.WithIndent("  ")); err != nil {
-			return err
-		}
-		return b.Flush()
+		return encodeJSON(w, v)
 	}, 0o600, stateFile())
+}
+
+// encodeJSON writes v to w as json.MarshalIndent makes it. An error means w has part of it, or none.
+func encodeJSON(w io.Writer, v any) error {
+	b := bufio.NewWriterSize(w, 32<<10)
+	if err := jsonv2.MarshalWrite(b, v, json.DefaultOptionsV1(), jsontext.WithIndent("  ")); err != nil {
+		return err
+	}
+	return b.Flush()
 }
 
 // noteLocked adds a line to the recent-events log that `log` shows. Caller holds mu.

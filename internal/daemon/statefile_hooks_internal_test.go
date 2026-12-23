@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,7 +154,39 @@ func TestWriteJSONIsMarshalIndent(t *testing.T) {
 	}
 }
 
-// writeJSON's memory doesn't grow with what it writes.
+// JSON that can't be made or written whole is an error, wherever it stops: writeJSON would otherwise
+// put a cut-off state.json in place of a good one.
+func TestEncodeJSONReportsEveryFailure(t *testing.T) {
+	v := map[string]string{"a": strings.Repeat("x", 100<<10), "b": "y"}
+	var whole bytes.Buffer
+	if err := encodeJSON(&whole, v); err != nil {
+		t.Fatal(err)
+	}
+	for _, room := range []int{0, 1, 40 << 10, whole.Len() - 1} {
+		if err := encodeJSON(&fullDisk{room: room}, v); !errors.Is(err, errFull) {
+			t.Errorf("room for %d of %d bytes: %v, want the write's error", room, whole.Len(), err)
+		}
+	}
+	if err := encodeJSON(io.Discard, map[string]any{"a": 1, "b": json.RawMessage("{")}); err == nil {
+		t.Error("JSON that can't be made is no error")
+	}
+}
+
+var errFull = errors.New("disk full")
+
+// fullDisk takes room bytes, then no more.
+type fullDisk struct{ room int }
+
+func (f *fullDisk) Write(b []byte) (int, error) {
+	n := min(len(b), f.room)
+	f.room -= n
+	if n < len(b) {
+		return n, errFull
+	}
+	return n, nil
+}
+
+// writeJSON's memory grows with the longest string and the number of keys, not with the whole.
 func BenchmarkWriteJSON(b *testing.B) {
 	inbox := map[string][]*inMsg{}
 	for i := range 1000 {
