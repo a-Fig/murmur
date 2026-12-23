@@ -19,13 +19,16 @@
 package t3db
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/a-Fig/murmur/internal/t3"
@@ -42,6 +45,9 @@ var (
 	Busy  = 1500 * time.Millisecond
 	Total = 4 * time.Second
 )
+
+// maxBatch caps the number of thread IDs per IN (...) query, well under SQLite's variable limit.
+const maxBatch = 500
 
 // threadQuery finds the thread of a native session ID. A row whose payload isn't JSON, or has no
 // native ID, is passed over rather than failing the query for everyone. The thread_id column is
@@ -62,13 +68,28 @@ func ThreadOf(ctx context.Context, cli, home, native string) (string, error) {
 	if native == "" {
 		return "", errors.New("no session ID to look up")
 	}
+	path, _, err := findDB(cli, home)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, Total)
+	defer cancel()
+	db, err := OpenReadOnly(path)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	return queryThreadOf(ctx, db, native)
+}
+
+func queryThreadOf(ctx context.Context, db *sql.DB, native string) (string, error) {
 	var thread sql.NullString
-	err := queryOne(ctx, cli, home, threadQuery, native, &thread)
+	err := db.QueryRowContext(ctx, threadQuery, native).Scan(&thread)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", ErrNotFound
 	case err != nil:
-		return "", err
+		return "", fmt.Errorf("reading T3's database: %w", err)
 	case !thread.Valid || thread.String == "":
 		return "", ErrNotFound
 	}
@@ -80,52 +101,86 @@ func ThreadOf(ctx context.Context, cli, home, native string) (string, error) {
 // title into it).
 const titleQuery = `SELECT title FROM orchestration_v2_projection_threads WHERE thread_id = ?`
 
+func queryTitles(ctx context.Context, db *sql.DB, ids []string) (titles map[string]string, perErr map[string]error, err error) {
+	titles = make(map[string]string, len(ids))
+	perErr = map[string]error{}
+	if len(ids) == 0 {
+		return titles, perErr, nil
+	}
+	for start := 0; start < len(ids); start += maxBatch {
+		chunk := ids[start:min(start+maxBatch, len(ids))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		q := `SELECT thread_id, title FROM orchestration_v2_projection_threads WHERE thread_id IN (` + placeholders(len(chunk)) + `)`
+		rows, qerr := db.QueryContext(ctx, q, args...)
+		if qerr != nil {
+			return nil, nil, fmt.Errorf("reading T3's database: %w", qerr)
+		}
+		for rows.Next() {
+			var id string
+			var title sql.NullString
+			if serr := rows.Scan(&id, &title); serr != nil {
+				rows.Close()
+				return nil, nil, fmt.Errorf("reading T3's database: %w", serr)
+			}
+			titles[id] = title.String
+		}
+		if rerr := rows.Err(); rerr != nil {
+			rows.Close()
+			return nil, nil, fmt.Errorf("reading T3's database: %w", rerr)
+		}
+		rows.Close()
+	}
+	for _, id := range ids {
+		if _, ok := titles[id]; !ok {
+			perErr[id] = ErrNotFound
+		}
+	}
+	return titles, perErr, nil
+}
+
 // TitleOf reads the title of T3 thread, as ThreadOf reads its row: read-only, with a short wait on
 // a lock, any trouble an error. "" with no error means the thread has no title yet.
 func TitleOf(ctx context.Context, cli, home, thread string) (string, error) {
 	if thread == "" {
 		return "", errors.New("no thread to look up")
 	}
+	path, _, err := findDB(cli, home)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, Total)
+	defer cancel()
+	db, err := OpenReadOnly(path)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	return queryTitleOf(ctx, db, thread)
+}
+
+func queryTitleOf(ctx context.Context, db *sql.DB, thread string) (string, error) {
 	var title sql.NullString
-	err := queryOne(ctx, cli, home, titleQuery, thread, &title)
+	err := db.QueryRowContext(ctx, titleQuery, thread).Scan(&title)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", ErrNotFound
 	case err != nil:
-		return "", err
+		return "", fmt.Errorf("reading T3's database: %w", err)
 	}
 	return title.String, nil
 }
 
-// stateQuery reads what decides whether a message may go into a thread as a turn: T3's settled
-// mark (payload settledOverride, "settled" while the thread is settled and null once it isn't;
-// T3 0.1.x, 2026-11-07), whether it is archived or deleted, how many of its runs are queued or
-// running, when its latest run finished, or was asked for if it hasn't, and the thread that started
-// it, if another did: payload lineage.parentThreadId, set on a T3 delegate_task child and on a
-// provider's subagent thread, with relationshipToParent "subagent", and on no thread a user started
-// (T3 0.1.x, 2026-11-07: 624 children, 287 user threads, no exceptions). Last, the model the thread
-// runs: payload modelSelection.model, the client's own ID for it (claude-opus-5-5; T3 0.1.x,
-// 2026-11-08). And whether its newest run, by when it was asked for and then T3's ordinal, is
-// queued or running. A cancelled run doesn't count as the newest: it is a follow-up the user took
-// out of T3's queue, usually while the run before it was still going (159 of 228 cancelled runs
-// on 2026-11-16), and the run going then is no less a turn (#672).
-const stateQuery = `
-SELECT
-  COALESCE(CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.settledOverride') END, ''),
-  COALESCE(CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.parentThreadId') END, ''),
-  t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL,
-  (SELECT COUNT(*) FROM orchestration_v2_projection_runs r
-    WHERE r.thread_id = t.thread_id AND r.status IN ('queued', 'running')),
-  (SELECT MAX(COALESCE(r.completed_at, r.requested_at)) FROM orchestration_v2_projection_runs r
-    WHERE r.thread_id = t.thread_id),
-  COALESCE(CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.modelSelection.model') END, ''),
-  COALESCE((SELECT r.status IN ('queued', 'running') FROM orchestration_v2_projection_runs r
-    WHERE r.thread_id = t.thread_id AND r.status <> 'cancelled'
-    ORDER BY r.requested_at DESC, r.ordinal DESC LIMIT 1), 0)
-FROM orchestration_v2_projection_threads t
-WHERE t.thread_id = ?`
-
 // State is a T3 thread as its database shows it.
+//
+// Read from orchestration_v2_projection_threads (archived_at, deleted_at, and payload_json's
+// settledOverride, lineage.parentThreadId, modelSelection.model; T3 0.1.x, 2026-11-07/08) and
+// orchestration_v2_projection_runs (status, requested_at, completed_at, ordinal). A cancelled run
+// doesn't count as the newest: it is a follow-up the user took out of T3's queue, usually while
+// the run before it was still going (159 of 228 cancelled runs on 2026-11-16), and the run going
+// then is no less a turn (#672).
 type State struct {
 	// Settled says the thread is settled, archived or deleted: done with, as far as T3's user is
 	// concerned.
@@ -152,64 +207,308 @@ func StateOf(ctx context.Context, cli, home, thread string) (State, error) {
 	if thread == "" {
 		return State{}, errors.New("no thread to look up")
 	}
-	var (
-		override  string
-		parent    string
-		gone      bool
-		running   int
-		lastRunAt sql.NullString
-		model     string
-		newest    bool
-	)
-	err := queryOne(ctx, cli, home, stateQuery, thread, &override, &parent, &gone, &running, &lastRunAt, &model, &newest)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return State{}, ErrNotFound
-	case err != nil:
+	path, _, err := findDB(cli, home)
+	if err != nil {
 		return State{}, err
-	}
-	st := State{Settled: override == "settled" || gone, Busy: running > 0, Left: running > 0 && !newest, Parent: parent, Model: model}
-	if lastRunAt.Valid && lastRunAt.String != "" {
-		at, err := time.Parse(time.RFC3339Nano, lastRunAt.String)
-		if err != nil {
-			return State{}, fmt.Errorf("reading T3's database: a run's time %q: %w", lastRunAt.String, err)
-		}
-		st.LastRun = at
-	}
-	return st, nil
-}
-
-// queryOne runs a query with one argument against T3's state database and scans its first row.
-func queryOne(ctx context.Context, cli, home, query, arg string, dest ...any) error {
-	var path string
-	for _, h := range t3.Homes(cli, home) {
-		p := t3.StateDB(h)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			path = p
-			break
-		}
-	}
-	if path == "" {
-		return errors.New("T3's state database isn't there")
 	}
 	ctx, cancel := context.WithTimeout(ctx, Total)
 	defer cancel()
 	db, err := OpenReadOnly(path)
 	if err != nil {
-		return err
+		return State{}, err
 	}
 	defer db.Close()
-	err = db.QueryRowContext(ctx, query, arg).Scan(dest...)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("reading T3's database: %w", err)
+	states, errs, err := queryStates(ctx, db, []string{thread})
+	if err != nil {
+		return State{}, err
 	}
-	return err
+	if e := errs[thread]; e != nil {
+		return State{}, e
+	}
+	st, ok := states[thread]
+	if !ok {
+		return State{}, ErrNotFound
+	}
+	return st, nil
+}
+
+// jsonText decodes JSON values similarly to SQLite's json_extract when scanned as text: strings
+// unquoted, null as "", and other values (numbers, booleans, objects, arrays) as compact JSON.
+// This avoids parsing payload_json in SQLite three separate times.
+type jsonText string
+
+func (t *jsonText) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		*t = ""
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err == nil {
+			*t = jsonText(s)
+		}
+		return nil
+	}
+	var buf bytes.Buffer
+	if json.Compact(&buf, b) == nil {
+		*t = jsonText(buf.String())
+	} else {
+		*t = jsonText(b)
+	}
+	return nil
+}
+
+// optObject decodes a JSON object into V and silently ignores non-object values (such as a string,
+// array, or null) so an unexpected shape in one field never disturbs sibling fields.
+type optObject[T any] struct{ V T }
+
+func (o *optObject[T]) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) > 0 && b[0] == '{' {
+		_ = json.Unmarshal(b, &o.V)
+	}
+	return nil
+}
+
+type threadPayload struct {
+	SettledOverride jsonText `json:"settledOverride"`
+	Lineage         optObject[struct {
+		ParentThreadID jsonText `json:"parentThreadId"`
+	}] `json:"lineage"`
+	ModelSelection optObject[struct {
+		Model jsonText `json:"model"`
+	}] `json:"modelSelection"`
+}
+
+func parseThreadPayload(raw string) threadPayload {
+	var p threadPayload
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 0 && raw[0] == '{' {
+		_ = json.Unmarshal([]byte(raw), &p)
+	}
+	return p
+}
+
+// queryStates reads State for each thread ID in ids in two batched queries inside a single
+// read-only transaction: one for orchestration_v2_projection_threads (decoding payload_json once
+// in Go) and one single-pass GROUP BY over orchestration_v2_projection_runs (avoiding correlated
+// subqueries and temp B-tree sorts). A database-level error returns err != nil; per-thread
+// outcomes (ErrNotFound or an unparseable run timestamp) are returned in perErr so one bad thread
+// does not break the rest of the batch.
+func queryStates(ctx context.Context, db *sql.DB, ids []string) (states map[string]State, perErr map[string]error, err error) {
+	states = make(map[string]State, len(ids))
+	perErr = map[string]error{}
+	if len(ids) == 0 {
+		return states, perErr, nil
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading T3's database: %w", err)
+	}
+	defer tx.Rollback()
+
+	for start := 0; start < len(ids); start += maxBatch {
+		chunk := ids[start:min(start+maxBatch, len(ids))]
+		if err := queryStatesChunk(ctx, tx, chunk, states, perErr); err != nil {
+			return nil, nil, fmt.Errorf("reading T3's database: %w", err)
+		}
+	}
+	for _, id := range ids {
+		if _, ok := states[id]; !ok {
+			if _, hasErr := perErr[id]; !hasErr {
+				perErr[id] = ErrNotFound
+			}
+		}
+	}
+	return states, perErr, nil
+}
+
+func queryStatesChunk(ctx context.Context, tx *sql.Tx, ids []string, states map[string]State, perErr map[string]error) error {
+	ph := placeholders(len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+
+	// Only the four columns StateOf depends on (title stays unread for schema-drift isolation).
+	qThreads := `SELECT thread_id, archived_at IS NOT NULL OR deleted_at IS NOT NULL, payload_json
+FROM orchestration_v2_projection_threads
+WHERE thread_id IN (` + ph + `)`
+	rows, err := tx.QueryContext(ctx, qThreads, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id string
+		var gone bool
+		var payload sql.NullString
+		if err := rows.Scan(&id, &gone, &payload); err != nil {
+			rows.Close()
+			return err
+		}
+		p := parseThreadPayload(payload.String)
+		states[id] = State{
+			Settled: string(p.SettledOverride) == "settled" || gone,
+			Parent:  string(p.Lineage.V.ParentThreadID),
+			Model:   string(p.ModelSelection.V.Model),
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	// Single-pass aggregate over runs. MAX(newest_key) picks the newest non-cancelled, non-NULL-status
+	// run ordered by (requested_at DESC, ordinal DESC) without materializing a temp B-tree sort.
+	// Always executed even if no thread row matched, so schema drift on runs fails fast.
+	qRuns := `SELECT
+  thread_id,
+  SUM(CASE WHEN status IN ('queued', 'running') THEN 1 ELSE 0 END),
+  MAX(COALESCE(completed_at, requested_at)),
+  MAX(CASE WHEN status <> 'cancelled' THEN
+    (CASE WHEN requested_at IS NULL THEN '0' ELSE '1' || requested_at END) || char(0) ||
+    (CASE WHEN ordinal IS NULL THEN '0' WHEN ordinal < 0 THEN '1' || printf('%020d', 9223372036854775807 + ordinal) ELSE '2' || printf('%020d', ordinal) END) || char(0) ||
+    (CASE WHEN status IN ('queued', 'running') THEN '1' ELSE '0' END)
+  END)
+FROM orchestration_v2_projection_runs
+WHERE thread_id IN (` + ph + `)
+GROUP BY thread_id`
+	rrows, err := tx.QueryContext(ctx, qRuns, args...)
+	if err != nil {
+		return err
+	}
+	defer rrows.Close()
+	for rrows.Next() {
+		var id string
+		var running int
+		var lastRunAt sql.NullString
+		var newestPack sql.NullString
+		if err := rrows.Scan(&id, &running, &lastRunAt, &newestPack); err != nil {
+			return err
+		}
+		st, ok := states[id]
+		if !ok {
+			continue
+		}
+		newest := newestPack.Valid && strings.HasSuffix(newestPack.String, "\x001")
+		st.Busy = running > 0
+		st.Left = running > 0 && !newest
+		if lastRunAt.Valid && lastRunAt.String != "" {
+			at, err := time.Parse(time.RFC3339Nano, lastRunAt.String)
+			if err != nil {
+				delete(states, id)
+				perErr[id] = fmt.Errorf("reading T3's database: a run's time %q: %w", lastRunAt.String, err)
+				continue
+			}
+			st.LastRun = at
+		}
+		states[id] = st
+	}
+	return rrows.Err()
+}
+
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(2*n - 1)
+	b.WriteByte('?')
+	for i := 1; i < n; i++ {
+		b.WriteString(",?")
+	}
+	return b.String()
+}
+
+// readBatch opens T3's database read-only, runs query for all distinct non-empty thread IDs in
+// one pass, and closes the database before returning. Nothing is cached or held open between calls.
+func readBatch[T any](
+	ctx context.Context,
+	cli, home string,
+	threads []string,
+	query func(context.Context, *sql.DB, []string) (map[string]T, map[string]error, error),
+) (out map[string]T, errs map[string]error) {
+	out = make(map[string]T, len(threads))
+	errs = map[string]error{}
+	if len(threads) == 0 {
+		return out, errs
+	}
+	seen := make(map[string]bool, len(threads))
+	var valid []string
+	for _, id := range threads {
+		if id == "" {
+			errs[""] = errors.New("no thread to look up")
+			continue
+		}
+		if !seen[id] {
+			seen[id] = true
+			valid = append(valid, id)
+		}
+	}
+	if len(valid) == 0 {
+		return out, errs
+	}
+	failAll := func(err error) (map[string]T, map[string]error) {
+		for _, id := range valid {
+			errs[id] = err
+		}
+		return out, errs
+	}
+	path, _, err := findDB(cli, home)
+	if err != nil {
+		return failAll(err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, Total)
+	defer cancel()
+	db, err := OpenReadOnly(path)
+	if err != nil {
+		return failAll(err)
+	}
+	defer db.Close()
+	got, perErr, err := query(tctx, db, valid)
+	if err != nil {
+		return failAll(err)
+	}
+	for id, v := range got {
+		out[id] = v
+	}
+	for id, e := range perErr {
+		errs[id] = e
+	}
+	return out, errs
+}
+
+// StatesOf reads the State of each thread ID in threads from T3's database in one open/query/close
+// pass, holding no connection or file handle after it returns. A database-level failure sets every
+// requested thread's entry in errs; per-thread errors (ErrNotFound or an unparseable run time) are
+// set only for that thread.
+func StatesOf(ctx context.Context, cli, home string, threads []string) (map[string]State, map[string]error) {
+	return readBatch(ctx, cli, home, threads, queryStates)
+}
+
+// TitlesOf reads the title of each thread ID in threads from T3's database in one open/query/close
+// pass, holding no connection or file handle after it returns.
+func TitlesOf(ctx context.Context, cli, home string, threads []string) (map[string]string, map[string]error) {
+	return readBatch(ctx, cli, home, threads, queryTitles)
+}
+
+func findDB(cli, home string) (string, os.FileInfo, error) {
+	for _, h := range t3.Homes(cli, home) {
+		p := t3.StateDB(h)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p, fi, nil
+		}
+	}
+	return "", nil, errors.New("T3's state database isn't there")
 }
 
 // OpenReadOnly opens a SQLite database to read only, waiting at most Busy on a lock: for T3's
 // database, and for other agents' state that Murmur reads the same way (package title). It opens in
-// SQLite's read-only mode, never immutable, and refuses writes. The caller closes it and bounds its
-// queries with a context.
+// SQLite's read-only mode, never immutable, caps SQLite's page cache to 128 KB so large databases
+// don't bloat per-daemon memory, and refuses writes. The caller closes it and bounds its queries
+// with a context.
 func OpenReadOnly(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
@@ -227,6 +526,7 @@ func dsn(path string) string {
 	q.Set("mode", "ro")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", Busy.Milliseconds()))
 	q.Add("_pragma", "query_only(1)")
+	q.Add("_pragma", "cache_size(-128)")
 	u.RawQuery = q.Encode()
 	return u.String()
 }

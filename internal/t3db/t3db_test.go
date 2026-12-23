@@ -349,3 +349,149 @@ func TestStateOfFailsOnATimeItCannotRead(t *testing.T) {
 		t.Errorf("a run time that isn't a time gave no error")
 	}
 }
+
+func TestStatesOfAndTitlesOfBatchAndIsolatePerThreadErrors(t *testing.T) {
+	home := t.TempDir()
+	db := open(t, t3.StateDB(home))
+	for _, s := range []string{
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES
+			('good', 'Good title', NULL, NULL, '{"modelSelection":{"model":"ok"}}'),
+			('untitled', NULL, NULL, NULL, '{}'),
+			('bad-time', 'Bad time', NULL, NULL, '{}'),
+			('neg-ord', 'Neg ord', NULL, NULL, '{}'),
+			('null-ord', 'Null ord', NULL, NULL, '{}')`,
+		`INSERT INTO orchestration_v2_projection_runs VALUES
+			('r1', 'good', 'running', '2026-11-07T22:00:00.000Z', NULL, 1),
+			('r2', 'bad-time', 'completed', 'not-a-time', 'not-a-time', 1),
+			('r3', 'neg-ord', 'running', '2026-11-07T22:00:00.000Z', NULL, -2),
+			('r4', 'neg-ord', 'completed', '2026-11-07T22:00:00.000Z', '2026-11-07T22:01:00.000Z', -1),
+			('r5', 'null-ord', 'completed', '2026-11-07T22:00:00.000Z', '2026-11-07T22:01:00.000Z', NULL),
+			('r6', 'null-ord', 'running', '2026-11-07T22:00:00.000Z', NULL, 0)`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	ctx := context.Background()
+	got, errs := StatesOf(ctx, "", home, []string{"good", "good", "bad-time", "neg-ord", "null-ord", "missing", ""})
+	if errs["good"] != nil || !got["good"].Busy || got["good"].Model != "ok" {
+		t.Errorf("good = %+v, %v", got["good"], errs["good"])
+	}
+	if errs["bad-time"] == nil || errors.Is(errs["bad-time"], ErrNotFound) {
+		t.Errorf("bad-time err = %v, want parse error", errs["bad-time"])
+	}
+	if _, ok := got["bad-time"]; ok {
+		t.Errorf("bad-time should not appear in states map")
+	}
+	if !errors.Is(errs["missing"], ErrNotFound) {
+		t.Errorf("missing err = %v, want ErrNotFound", errs["missing"])
+	}
+	if errs[""] == nil || errors.Is(errs[""], ErrNotFound) {
+		t.Errorf("empty ID err = %v, want non-ErrNotFound error", errs[""])
+	}
+	// neg-ord: -1 > -2, so completed (-1) is newer than running (-2) -> Busy && Left.
+	if errs["neg-ord"] != nil || !got["neg-ord"].Busy || !got["neg-ord"].Left {
+		t.Errorf("neg-ord = %+v, %v; want Busy=true Left=true", got["neg-ord"], errs["neg-ord"])
+	}
+	// null-ord: 0 > NULL, so running (0) is newer than completed (NULL) -> Busy && !Left.
+	if errs["null-ord"] != nil || !got["null-ord"].Busy || got["null-ord"].Left {
+		t.Errorf("null-ord = %+v, %v; want Busy=true Left=false", got["null-ord"], errs["null-ord"])
+	}
+
+	titles, terrs := TitlesOf(ctx, "", home, []string{"good", "untitled", "missing", ""})
+	if terrs["good"] != nil || titles["good"] != "Good title" {
+		t.Errorf("TitlesOf(good) = %q, %v", titles["good"], terrs["good"])
+	}
+	if terrs["untitled"] != nil || titles["untitled"] != "" {
+		t.Errorf("TitlesOf(untitled) = %q, %v", titles["untitled"], terrs["untitled"])
+	}
+	if !errors.Is(terrs["missing"], ErrNotFound) {
+		t.Errorf("TitlesOf(missing) err = %v, want ErrNotFound", terrs["missing"])
+	}
+	if terrs[""] == nil || errors.Is(terrs[""], ErrNotFound) {
+		t.Errorf("TitlesOf('') err = %v, want non-ErrNotFound error", terrs[""])
+	}
+}
+
+// Batched reads close SQLite before returning so T3's exclusive database maintenance
+// (PRAGMA busy_timeout=0, PRAGMA main.locking_mode=EXCLUSIVE, BEGIN EXCLUSIVE) and Windows file
+// deletes/resets always succeed immediately after the T3 writer closes.
+func TestBatchedReadsNeverBlockExclusiveMaintenanceOrDelete(t *testing.T) {
+	home := t.TempDir()
+	path := t3.StateDB(home)
+	w := open(t, path)
+	for _, s := range []string{
+		`PRAGMA journal_mode=WAL`,
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Before maint', NULL, NULL, '{}')`,
+		`INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', 'running', '2026-11-07T22:00:00.000Z', NULL, 1)`,
+	} {
+		if _, err := w.Exec(s); err != nil {
+			w.Close()
+			t.Fatal(err)
+		}
+	}
+
+	ctx := context.Background()
+	if got, errs := StatesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || !got["t1"].Busy {
+		w.Close()
+		t.Fatalf("initial StatesOf = %+v, %v", got["t1"], errs["t1"])
+	}
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "Before maint" {
+		w.Close()
+		t.Fatalf("initial TitlesOf = %q, %v", got["t1"], errs["t1"])
+	}
+
+	// Simulate T3 exiting, then DatabaseMaintenance taking an immediate exclusive WAL lock.
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	maint := open(t, path)
+	for _, q := range []string{
+		`PRAGMA busy_timeout=0`,
+		`PRAGMA main.locking_mode=EXCLUSIVE`,
+		`BEGIN EXCLUSIVE`,
+		`UPDATE orchestration_v2_projection_threads SET title = 'After maint' WHERE thread_id = 't1'`,
+		`UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-11-07T22:05:00.000Z' WHERE run_id = 'r1'`,
+		`COMMIT`,
+	} {
+		if _, err := maint.Exec(q); err != nil {
+			maint.Close()
+			t.Fatalf("%s failed: %v", q, err)
+		}
+	}
+	if err := maint.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, errs := StatesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"].Busy {
+		t.Fatalf("post-maintenance StatesOf = %+v, %v; want Busy=false", got["t1"], errs["t1"])
+	}
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "After maint" {
+		t.Fatalf("post-maintenance TitlesOf = %q, %v; want After maint", got["t1"], errs["t1"])
+	}
+
+	// Deleting and recreating the DB file (even with restored mtime) must succeed immediately.
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("os.Remove blocked after batched read: %v", err)
+	}
+	recreated := open(t, path)
+	for _, s := range []string{
+		stateSchema,
+		`INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'Recreated', NULL, NULL, '{}')`,
+	} {
+		if _, err := recreated.Exec(s); err != nil {
+			recreated.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := recreated.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, errs := TitlesOf(ctx, "", home, []string{"t1"}); errs["t1"] != nil || got["t1"] != "Recreated" {
+		t.Fatalf("post-recreate TitlesOf = %q, %v; want Recreated", got["t1"], errs["t1"])
+	}
+}
