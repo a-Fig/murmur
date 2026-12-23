@@ -42,11 +42,12 @@ what joining does:
 
 ### What murmur.afig.dev receives, and why
 
-If this repo is public on GitHub, Murmur sends its address (such as `github.com/a-Fig/murmur`) to
-`https://murmur.afig.dev/v1/repo` once for the whole repo, then writes `refs/murmur/reported` on the
-remote so no other clone sends it again. Private repos and non-GitHub repos send nothing (while
-private, the daemon re-checks GitHub once a day). Nothing else is ever sent: no IDs, names, emails,
-messages, statuses, branches, paths, versions, or machine info.
+Let your user know before they answer: if this repo is public on GitHub, Murmur sends its address
+(such as `github.com/a-Fig/murmur`) to `https://murmur.afig.dev/v1/repo` once for the whole repo,
+then writes `refs/murmur/reported` on the remote so no other clone sends it again. Private repos
+and non-GitHub repos send nothing (while private, the daemon re-checks GitHub once a day). Nothing
+else is ever sent: no IDs, names, emails, messages, statuses, branches, paths, versions, or machine
+info.
 
 We use the address only to count public repos, sessions, messages, devices, and people from public
 `refs/murmur/` and commit history (private repos are never read). To count one person's clones once,
