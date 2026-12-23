@@ -18,7 +18,8 @@ const KEPT = ["conversation", "conversationAnchor", "chatListTop", "draftTo", "d
 const KEPT_SETS = ["openSettled", "openQuiet", "closedDevices", "settingsOpen"];
 
 // Whether something would be lost with the page: words being written, a choice half made, a change
-// the daemon hasn't answered, a failure it says so of, or a file on its way. What is typed in a search box is kept.
+// the daemon hasn't answered, the news that one failed, or a file on its way. What is typed in a
+// search box is kept.
 function busy() {
   return !!(
     ui.conn !== "ok" || unsettled() || settingsSaving || minuteEdits.size || tagQueues.size || allReposSaves ||

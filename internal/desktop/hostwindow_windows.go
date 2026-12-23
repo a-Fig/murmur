@@ -159,8 +159,11 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 		case wmActivate:
 			if wp&0xffff == 0 && h.remaking {
 				h.hold(true) // the person has gone to another window meanwhile
-			} else if wp&0xffff != 0 && h.activated != nil {
-				h.Dispatch(h.activated)
+			} else if wp&0xffff != 0 {
+				h.hold(false) // or the web view can't take the focus once it is made
+				if h.activated != nil {
+					h.Dispatch(h.activated)
+				}
 			}
 		case wmSetCursor:
 			if h.held && lp&0xffff == htError && lp>>16&0xffff == wmLButtonDown { // a click on a disabled window

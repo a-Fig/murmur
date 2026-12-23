@@ -198,8 +198,6 @@ func TestThePageIsLetGoOnlyWhenAskedAndUnseen(t *testing.T) {
 	}
 }
 
-// In sight again, the web view is made again, once, with the page where it was, and the page is
-// told afresh whether the window is in front.
 // A web view made again shows once its page has loaded, or after a while if the page never says so.
 func TestTheNewPageShowsOnceItHasLoaded(t *testing.T) {
 	d := newUnreadDaemon(t)
@@ -228,6 +226,8 @@ func TestTheNewPageShowsOnceItHasLoaded(t *testing.T) {
 	}
 }
 
+// In sight again, the web view is made again, once, with the page where it was, and the page is
+// told afresh whether the window is in front.
 func TestThePageComesBackWhereItWas(t *testing.T) {
 	d := newUnreadDaemon(t)
 	a, v, n := asleepAt(t, d.host())
