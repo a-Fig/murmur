@@ -62,6 +62,10 @@ from memory, so a poll makes no git call. Writing from the page is in
   session's dot is green when active in the last five minutes, yellow idle, red do not disturb (the
   tag, or wake-ups set to Never), grey when its device is unreachable. The only other colors are the
   accent and a pull request's state.
+- **A conversation draws its newest 50 messages** (#1648), and 50 earlier ones each time someone
+  scrolls near the top, because a drawn message costs memory and is built again at every render. The
+  page has every message either way, but the browser's own find, select-all and print reach only the
+  drawn ones.
 - **Quiet sessions fold** under their device. A settled T3 thread (#189) leaves presence but stays
   in the messages. Claude Code, Codex, Pi and OpenCode sessions never settle, so one idle for a day,
   or hidden by a person (the `hidden` tag), folds too. An idle one returns when it does anything. A
