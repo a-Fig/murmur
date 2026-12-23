@@ -519,7 +519,7 @@ function conversationPane(c) {
       of && prFor(of.session) && prBadge(prFor(of.session), true, "pr-chat-" + of.session.name),
       c.kind !== "dm" && membersButton(c),
     ),
-    h("div", { class: "chat-thread", "data-conversation": c.key }, c.messages.length || pendingIn(c).length ? chatMessages(c) : chatIntro(o)),
+    h("div", { class: "chat-thread", "data-conversation": c.key, onscroll: drawEarlier }, c.messages.length || pendingIn(c).length ? chatMessages(c, threadStart(c)) : chatIntro(o)),
     waitLine(c),
     paneFoot(c),
   );
@@ -547,14 +547,60 @@ function scrollToEnd() {
   toEnd = true;
 }
 
+// An open conversation draws its newest messages, and earlier ones as someone scrolls up to them.
+// Drawing all 600 messages of one, again at each render, took the page's process from 60 MB to over
+// 170; this many take it to about 70 (2026-12-22, #1648).
+const THREAD_STEP = 50;
+let threadOf = null; // the conversation drawn
+let threadTop = null; // the ID of the earliest message drawn
+let threadAtEnd = true; // whether it was at its end when the render began
+
+// Where drawing starts. A conversation being read further up keeps what it has drawn, from its first
+// message if the earliest drawn is one the page has let go of (trimMessages).
+function threadStart(c) {
+  const newest = Math.max(0, c.messages.length - THREAD_STEP);
+  let at = threadAtEnd ? newest : c.messages.findIndex((m) => m.id === threadTop);
+  if (at < 0) at = threadOf?.key === c.key ? 0 : newest;
+  const start = Math.min(at, newest);
+  threadOf = c;
+  threadTop = c.messages[start]?.id;
+  return start;
+}
+
+// Draws the messages before the earliest one drawn, once that is within a screen of being seen, and
+// leaves what is on the screen where it is. Returns whether it drew any.
+function drawEarlier() {
+  const thread = root.querySelector(".chat-thread");
+  if (!thread || thread.scrollTop > thread.clientHeight) return false;
+  const at = threadOf ? threadOf.messages.findIndex((m) => m.id === threadTop) : -1;
+  const first = thread.querySelector("[data-id]");
+  if (at <= 0 || first?.dataset.id !== threadTop) return false;
+  const start = Math.max(0, at - THREAD_STEP);
+  const below = thread.scrollHeight - thread.scrollTop;
+  if (first.contains(document.activeElement) || document.getSelection()?.containsNode(first, true)) {
+    // The message in use stays as it is, with the day and the name it was given for being first,
+    // until the next render. It isn't built again even to be thrown away: a picture has one element,
+    // which the copy would take.
+    thread.prepend(...chatMessages(threadOf, start, at));
+  } else {
+    const rows = chatMessages(threadOf, start, at + 1);
+    while (thread.firstChild !== first) thread.firstChild.remove();
+    first.replaceWith(...rows);
+  }
+  thread.scrollTop = thread.scrollHeight - below;
+  threadTop = threadOf.messages[start].id;
+  return true;
+}
+
 // A render builds the panes anew. The list keeps its place. So does a conversation being read
 // further up; one that is open at its end, or just opened, shows its newest message.
 function chatScroll() {
   const thread = root.querySelector(".chat-thread");
+  threadAtEnd = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
   return {
     key: thread?.dataset.conversation,
     top: thread ? thread.scrollTop : 0,
-    atEnd: !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48,
+    atEnd: threadAtEnd,
   };
 }
 
@@ -566,6 +612,7 @@ function restoreChatScroll(was) {
   chatMoved = false;
   if (thread) thread.scrollTop = same && !was.atEnd && !toEnd ? was.top : thread.scrollHeight;
   toEnd = false;
+  while (drawEarlier()); // a tall window has room for more
 }
 
 function unreadIn(c) {

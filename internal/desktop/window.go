@@ -28,6 +28,10 @@ var (
 // frontEvery is how often the window checks whether it is in front, to tell the page (#638).
 const frontEvery = time.Second
 
+// lightAfter is how many of those checks in a row find the window behind before it gives memory
+// back: long enough that switching between windows costs nothing.
+const lightAfter = 30
+
 // Supported says whether this build has the window.
 const Supported = true
 
@@ -119,6 +123,8 @@ type app struct {
 	unread int
 	dark   *bool // the frame's theme, once the page has said
 	front  *bool // what the page was last told of whether the window is in front; nil, not yet
+
+	behind int // the checks in a row that found the window behind; the UI thread's
 }
 
 // show brings the window forward, asked by a later `mur app`, and moves it to the repo at gitDir
@@ -253,12 +259,32 @@ func (a *app) watchFront(ctx context.Context) {
 // On the UI thread.
 func (a *app) tellFront() {
 	front := a.native.inFront(true)
+	a.keepMemory(front)
 	a.mu.Lock()
 	same := a.front != nil && *a.front == front
 	a.front = &front
 	a.mu.Unlock()
 	if !same {
 		a.w.Eval(fmt.Sprintf("window.murmurFront && window.murmurFront(%t)", front))
+	}
+}
+
+// keepMemory has the web view hold less memory once the window has been behind for a while, and as
+// much as it likes as soon as it is in front. On the UI thread.
+func (a *app) keepMemory(front bool) {
+	n, ok := a.native.(interface{ lowMemory(low bool) })
+	if !ok {
+		return
+	}
+	if front {
+		if a.behind >= lightAfter {
+			n.lowMemory(false)
+		}
+		a.behind = 0
+		return
+	}
+	if a.behind++; a.behind == lightAfter {
+		n.lowMemory(true)
 	}
 }
 

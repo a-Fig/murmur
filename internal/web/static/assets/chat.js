@@ -19,11 +19,13 @@ export { chatMessages, personText, messageText, dayLabel, clockTime, copyText };
 // A sender's messages run together under one header, as long as they come close together.
 const RUN_MS = 7 * 60 * 1000;
 
-function chatMessages(c) {
+// The messages from one place in the conversation up to another, and what is still being sent after
+// its last. The first of them starts a day and a run, whatever came before it.
+function chatMessages(c, from = 0, to = c.messages.length) {
   const out = [];
   let prev = null;
   let prevDay = null;
-  for (const m of c.messages) {
+  for (const m of c.messages.slice(from, to)) {
     const at = when(m.at); // what the message shows
     const placed = orderedAt(m); // where it goes: the divider and the run follow the order, not the sender's clock
     const day = placed && new Date(placed).toDateString();
@@ -38,7 +40,7 @@ function chatMessages(c) {
     out.push(chatMessage(m, from, at, head));
     prev = m;
   }
-  for (const item of pendingIn(c)) {
+  for (const item of to < c.messages.length ? [] : pendingIn(c)) {
     const head = !prev || fromName(prev) !== myName() || item.status === "failed";
     out.push(pendingMessage(item, head));
     prev = { from: myName(), fromAddr: me()?.addr };

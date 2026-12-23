@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -47,9 +48,13 @@ var version = "0.1.0-dev"
 // usage spells the names as they are, so its columns line up; the replacer keeps it in step with
 // package brand ("Murmur" first, so the "mur" inside it isn't taken for the command). The MCP tools
 // are listed from the server's own list (#1103), once the commands are known, to say which of them
-// are commands too.
-var usage = withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.Command).Replace(
-	`Murmur: let coding agents across teammates' machines find and message each other in the same repo.
+// are commands too. It is made when it is first shown: every process of mur's would hold it
+// otherwise, and agents keep one open for each session (#1580).
+var usage = sync.OnceValue(func() string {
+	return withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.Command).Replace(usageText))
+})
+
+const usageText = `Murmur: let coding agents across teammates' machines find and message each other in the same repo.
 
 Setup:
   mur init [--no-push|--refs-only]
@@ -137,7 +142,7 @@ Help:
   mur version                   show mur's version and any newer release the daemon has seen
 
 Every command accepts -C DIR to target the repository at DIR.
-`))
+`
 
 func main() {
 	argv := os.Args[1:]
@@ -146,7 +151,7 @@ func main() {
 	}
 	dirs, args, err := leadingDirs(argv)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n\n%s", err, usage)
+		fmt.Fprintf(os.Stderr, "%v\n\n%s", err, usage())
 		os.Exit(2)
 	}
 	for _, dir := range dirs {
@@ -156,7 +161,7 @@ func main() {
 		}
 	}
 	if len(args) < 1 {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usage())
 		os.Exit(2)
 	}
 	cmd, args := args[0], args[1:]
@@ -220,7 +225,7 @@ func main() {
 		if tool := toolOnly(cmd); tool != "" {
 			fmt.Fprintln(os.Stderr, tool)
 		} else {
-			fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
+			fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage())
 		}
 		os.Exit(2)
 	}
@@ -326,6 +331,10 @@ func runTool(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 }
 
 func runMCP(ctx context.Context, args []string) error {
+	// One of these runs for every open session, and it does one thing at a time: pass a call to the
+	// daemon and wait. One processor is enough for that, and Go keeps memory and threads for each
+	// one it may use, a third of what a joined session's process held (#1580).
+	runtime.GOMAXPROCS(1)
 	fs, dir := flags("mcp")
 	agent := fs.String("agent", "", "the agent's name as teammates see it (default: detected)")
 	fs.Parse(args)
@@ -338,6 +347,12 @@ func runMCP(ctx context.Context, args []string) error {
 }
 
 func runDaemon(ctx context.Context, args []string) error {
+	// The daemon waits on git, sockets and timers all day, and never has work for every processor.
+	// Go keeps stacks, allocator caches and collector threads for each one it may use, and lets the
+	// heap double before it collects, so left alone it holds far more than it needs: with these two,
+	// about a quarter less under load, and as quick (#1580). GOGC=50 lets the heap grow by half.
+	runtime.GOMAXPROCS(min(2, runtime.GOMAXPROCS(0)))
+	debug.SetGCPercent(50)
 	return runDaemonWith(ctx, args, daemon.Run, client.StartDaemon)
 }
 

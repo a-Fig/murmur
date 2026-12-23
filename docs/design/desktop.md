@@ -168,6 +168,12 @@ window forward rather than opening a second.
 
 - **Size.** `mur` grows by under 1 MB. Linux's is unchanged.
 - **Memory.** On Windows the app is lighter than a browser started for the page, heavier than a tab.
+  - *Not the window in use* (#1650, 2026-12-22): after 30 seconds without the focus, covered or not,
+    the app sets WebView2's memory target to low, and back to normal within a second of having it
+    again. With a short conversation open, physical memory went from 104 to 72 MB within about 75
+    seconds; reserved memory stayed at 192 MB. The page goes on running, so notifications still come.
+    glaze gives no way to ask for the web view this is set on, so it is read from a field glaze
+    doesn't export; a glaze that has moved it fails a test, and at worst the memory stays held.
 - **Two flags.** The app runs WebView2's GPU work in its browser process (`--in-process-gpu`, unless
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` is already set), since a page of text needs no GPU process
   of its own. The variable is set only while the web view is made, so the daemons and browsers the

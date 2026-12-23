@@ -4,11 +4,14 @@
 package daemon
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/a-Fig/murmur/internal/atomicfile"
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/clones"
@@ -1302,6 +1306,7 @@ func Run(ctx context.Context, opt Options) error {
 	// From here the daemon's reads of commits share a git (#623). Deferred first, so it is closed
 	// last: the goodbye and whatever else runs on the way out can still read.
 	d.repo.KeepReader()
+	d.repo.KeepConnection(d.log.Printf)
 	defer d.repo.Close()
 	clearStaleTemp(d.opt.GitDir, d.log) // a daemon stopped mid-fetch leaves no one else to do it
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -2053,13 +2058,23 @@ func (d *Daemon) saveLocked() {
 	}
 }
 
-// writeJSON writes a file atomically, so a crash never leaves half of one.
+// writeJSON writes a file atomically, so a crash never leaves half of one. The JSON is what
+// json.MarshalIndent makes, but goes to the file as it is made: state.json is rewritten at nearly
+// every event and can be megabytes, and building it in memory first, at several times its size, was
+// nine tenths of everything the daemon allocated (#1580).
 func writeJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
+	return atomicfile.WriteFunc(path, func(w io.Writer) error {
+		return encodeJSON(w, v)
+	}, 0o600, stateFile())
+}
+
+// encodeJSON writes v to w as json.MarshalIndent makes it. An error means w has part of it, or none.
+func encodeJSON(w io.Writer, v any) error {
+	b := bufio.NewWriterSize(w, 32<<10)
+	if err := jsonv2.MarshalWrite(b, v, json.DefaultOptionsV1(), jsontext.WithIndent("  ")); err != nil {
 		return err
 	}
-	return writeFileAtomic(path, b)
+	return b.Flush()
 }
 
 // noteLocked adds a line to the recent-events log that `log` shows. Caller holds mu.

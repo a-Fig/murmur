@@ -32,7 +32,11 @@ import (
 //go:embed static
 var static embed.FS
 
-var index = template.Must(template.ParseFS(static, "static/index.html"))
+// index is parsed when the page is first asked for, so that a process that serves none, as most of
+// mur's are, doesn't hold it (#1580).
+var index = sync.OnceValue(func() *template.Template {
+	return template.Must(template.ParseFS(static, "static/index.html"))
+})
 
 const (
 	maxRequest    = 64 << 10
@@ -250,7 +254,7 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	p := s.currentPreferences()
 	var page bytes.Buffer
-	if err := index.Execute(&page, struct {
+	if err := index().Execute(&page, struct {
 		Name, Command, Theme string
 		SavedTheme           bool
 	}{brand.Product, brand.Command, p.theme(), p.Theme != ""}); err != nil {

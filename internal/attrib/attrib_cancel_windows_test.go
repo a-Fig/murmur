@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"testing"
@@ -121,6 +122,7 @@ func TestCancelMidCall(t *testing.T) {
 	t.Run("Head", func(t *testing.T) {
 		d := repo(t)
 		commitAt(t, d, "base", hourAgo())
+		t.Setenv("GIT_DIR", filepath.Join(d, ".git")) // has Head ask git, not read the files
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		w := caseWatchChildren(t)

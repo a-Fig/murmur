@@ -105,6 +105,7 @@ type winNative struct {
 	oldProc        uintptr
 
 	taskbar unsafe.Pointer // ITaskbarList3, or nil
+	noLow   bool           // the web view's memory target can't be set (lowMemory)
 
 	mu     sync.Mutex // the tray icon is changed from the UI thread and from notify
 	unread int
