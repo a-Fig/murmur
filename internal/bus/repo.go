@@ -71,6 +71,7 @@ type Repo struct {
 	emptyTree string
 
 	reader *gitx.Reader // set by KeepReader; nil reads with a git for each read
+	lister *lister      // set by KeepConnection; nil lists the remote with git
 
 	fetchMu  sync.Mutex
 	fetching map[string]bool // the refs of each Fetch running, by their prefix (fetchPrefix)
@@ -93,8 +94,12 @@ const ReaderLinger = 5 * time.Second
 // Close when done with it. Where the git installed can't do that, reads go on as they did.
 func (r *Repo) KeepReader() { r.reader = r.Git.NewReader(ReaderLinger) }
 
-// Close ends the git KeepReader keeps, if there is one, and waits for it to be gone.
+// Close ends the git KeepReader keeps, if there is one, and waits for it to be gone. It closes
+// KeepConnection's connection too.
 func (r *Repo) Close() {
+	if r.lister != nil {
+		r.lister.client.CloseIdleConnections()
+	}
 	if r.reader != nil {
 		r.reader.Close()
 	}
@@ -169,8 +174,14 @@ func (r *Repo) NewCommit(ctx context.Context, parent, message string) (string, e
 }
 
 // ListRemote returns every bus ref on the remote and its SHA. It is one round trip and
-// transfers no objects, which is why the daemon can afford it every few seconds.
+// transfers no objects, which is why the daemon can afford it every few seconds. After
+// KeepConnection it starts no git either, where the remote allows.
 func (r *Repo) ListRemote(ctx context.Context) (map[string]string, error) {
+	if r.lister != nil {
+		if refs, ok := r.lister.list(ctx); ok {
+			return refs, nil
+		}
+	}
 	out, err := r.Git.Run(ctx, "", "ls-remote", r.Remote, brand.RefRoot+"*")
 	if err != nil {
 		return nil, err
@@ -178,11 +189,18 @@ func (r *Repo) ListRemote(ctx context.Context) (map[string]string, error) {
 	refs := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if ok && strings.HasPrefix(ref, brand.RefRoot) && !strings.HasPrefix(ref, fetchPrefix) {
-			refs[ref] = sha
+		if ok {
+			addListed(refs, sha, ref)
 		}
 	}
 	return refs, nil
+}
+
+// addListed adds a ref the remote listed, if it is the bus's.
+func addListed(refs map[string]string, sha, ref string) {
+	if strings.HasPrefix(ref, brand.RefRoot) && !strings.HasPrefix(ref, fetchPrefix) {
+		refs[ref] = sha
+	}
 }
 
 // RemoteRef returns one ref's SHA on the remote, or "" if it doesn't exist there.

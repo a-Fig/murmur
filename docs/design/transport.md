@@ -104,6 +104,19 @@ address once ([counting use](counting.md)).
 - **Polling.** A daemon polls `git ls-remote origin 'refs/murmur/*'`, which is cheap, and fetches
   only when a SHA has changed. A poll that fails waits twice as long each time, up to a minute, and
   goes back to its rate when it works.
+- **A public repo is polled without git** (2026-12-22). On Windows a `git ls-remote` is 4 processes,
+  about 120 ms of processor time and 430 ms, up to 1,200 times an hour. So the daemon sends git's
+  `ls-refs` request itself, for the bus's refs only, over one HTTPS connection it keeps, in about
+  60 ms (`lister` in `internal/bus/listing.go`).
+  - *It sends no login*, and never asks for one or holds one. A private repo answers 401, and git
+    polls it for the next hour.
+  - *Git polls* whenever the answer isn't a whole listing, for the next 5 minutes, and always for an
+    SSH or HTTP remote, behind a proxy, or with certificates, headers or a login set in git's config
+    or the environment. A listing cut short is never used: a missing ref would read as a device that
+    left. The daemon's log says when git takes over. A change to the clone's config counts at the
+    next poll, one to the person's or the system's within 10 minutes.
+  - *GitHub closes an idle connection* after 15 to 30 s, so a daemon with nothing open connects anew
+    each time, in about 250 ms.
 - **Speed.** An agent's `send` takes about 6–8 s to start another thread's turn: a push, up to one
   poll, `ls-remote`, a fetch, and `t3 thread send`. GitHub documents no limit on git reads; how a
   team's devices polling for hours fare is untested.
