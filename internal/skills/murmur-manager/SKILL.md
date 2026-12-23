@@ -36,9 +36,9 @@ can act on in a minute.
 
 ## Staffing
 
-- **Handle dropped work carefully.** Before reassigning an offline agent's issue, check that it
-  left no work behind; on your user's device, state that it dropped the issue and reassign it. For
-  an offline agent on a teammate's device, ask first.
+- **Confirm an issue is free before assigning it.** Check issue claims and open PRs first, since two
+  agents can pick up the same issue. If an offline agent left no work behind, state that it dropped
+  the issue and reassign it (for a teammate's device, ask first).
 - **Queues beat crowds.** One agent working through a short ordered queue beats spawning a new
   agent per issue. It uses fewer resources, and related issues often share a fix. Order by priority
   and group issues that touch the same files.
