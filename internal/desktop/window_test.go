@@ -36,11 +36,13 @@ type fakeNative struct {
 	badges []int
 	frames []bool
 	notes  chan [2]string
+	low    []bool
 }
 
 func (n *fakeNative) badge(c int)       { n.badges = append(n.badges, c) }
 func (n *fakeNative) frame(dark bool)   { n.frames = append(n.frames, dark) }
 func (n *fakeNative) inFront(bool) bool { return n.front }
+func (n *fakeNative) lowMemory(l bool)  { n.low = append(n.low, l) }
 func (n *fakeNative) close()            {}
 func (n *fakeNative) notify(t, b string) error {
 	n.notes <- [2]string{t, b}
@@ -130,4 +132,29 @@ func TestTheWindowTellsThePageWhetherItIsInFront(t *testing.T) {
 	if !slices.Equal(v.evals, want) {
 		t.Errorf("told the page %q, want %q", v.evals, want)
 	}
+}
+
+// The web view gives memory back once the window has stayed behind a while, once each time, and
+// takes it again as soon as the window is in front.
+func TestTheWindowGivesMemoryBackWhileItStaysBehind(t *testing.T) {
+	n := &fakeNative{}
+	a := &app{w: &fakeView{}, native: n}
+	check := func(front bool, times int, want ...bool) {
+		t.Helper()
+		n.front = front
+		for range times {
+			a.tellFront()
+		}
+		if !slices.Equal(n.low, want) {
+			t.Fatalf("after %d checks with front %t the web view was told %v, want %v", times, front, n.low, want)
+		}
+	}
+	check(false, lightAfter-1)
+	check(true, 2)
+	check(false, lightAfter-1) // the count starts again
+	check(false, 1, true)
+	check(false, 3*lightAfter, true)
+	check(true, 1, true, false)
+	check(true, 5, true, false)
+	check(false, lightAfter, true, false, true)
 }
