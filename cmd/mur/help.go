@@ -71,8 +71,8 @@ func withTools(text string) string {
 		name, summary = max(name, len(t.Name)), max(summary, len(t.Summary))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "MCP tools, for agents that have them (Claude Code lists them as mcp__%s__who and so on).\n", brand.MCPServer)
-	fmt.Fprintf(&b, "Those marked [CLI] also run as a command: %s plus the tool's name. %s help TOOL describes one.\n", brand.Command, brand.Command)
+	fmt.Fprintf(&b, "MCP tools for agents with MCP support (Claude Code names them mcp__%s__who, etc.).\n", brand.MCPServer)
+	fmt.Fprintf(&b, "Tools marked [CLI] also work as commands (%s <tool>). Run %s help TOOL for full details.\n", brand.Command, brand.Command)
 	for _, t := range tools {
 		line := fmt.Sprintf("  %-*s  %s", name, t.Name, t.Summary)
 		if entryIn(text, t.Name) != "" {
