@@ -88,7 +88,11 @@ func Run(ctx context.Context, opts Options) error {
 		if err := w.Bind("murmurSleeps", a.pageSleeps); err != nil {
 			return err
 		}
+		if err := w.Bind("murmurDrawn", a.pageDrawn); err != nil {
+			return err
+		}
 		a.sleeper = s
+		s.onSight(a.inSight)
 		s.onActivate(a.tellFront)
 	}
 	w.Init(initScript)
@@ -233,9 +237,6 @@ func (a *app) fromPage(n pageNote) {
 	a.dark = &n.Dark
 	a.mu.Unlock()
 	a.w.Dispatch(func() {
-		if a.sleeper != nil {
-			a.sleeper.uncover()
-		}
 		if n.Title != "" {
 			a.w.SetTitle(n.Title)
 		}

@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +32,8 @@ const (
 	sleepAfter  = 60 // the checks in a row (frontEvery) that find the window out of sight before the page is asked, and asked again
 	askEvery    = 15 // the checks between asking the daemon for unread messages: as often as a hidden page does
 	retryAfter  = 5  // the checks before trying again to make a web view that couldn't be made
-	drawnWithin = 3  // the checks after which a new page shows even if it hasn't said it has loaded
+	drawnWithin = 3  // the checks after which a new page shows even if it hasn't said it is drawn
+	plainAfter  = 3  // the checks a window in sight shows its picture for: one that takes no clicks any longer would look broken
 	downFor     = 15 // the checks to wait for a daemon that is down before the page is opened without it: follow starts it again in 10
 	maxKept     = 64 << 10
 )
@@ -39,7 +42,9 @@ const (
 type sleeper interface {
 	sleep()
 	wake() error
-	uncover() // shows a web view made by wake, which hides until then
+	uncover() // shows a web view made by wake, which hides until then under a picture of the last one
+	plain()   // the picture goes
+	onSight(func())
 	setColour([3]byte)
 	onActivate(func())
 }
@@ -121,9 +126,23 @@ func onLoopback(host string) bool {
 	return err == nil && (name == "127.0.0.1" || name == "localhost")
 }
 
+// inSight wakes the window ahead of the next check, when something says it may be in sight. On the
+// UI thread.
+func (a *app) inSight() {
+	if a.rest != nil && a.rest.wanted == 0 {
+		a.minded()
+	}
+}
+
+// pageDrawn shows the page made in place of the last one, now that it is on the screen. Any goroutine.
+func (a *app) pageDrawn() { a.w.Dispatch(a.sleeper.uncover) }
+
 // wake opens the page again once its daemon answers. A page opened on one that is down would be the
 // browser's own error, with where the page was lost. On the UI thread.
 func (a *app) wake() {
+	if a.rest.wanted++; a.rest.wanted == plainAfter {
+		a.sleeper.plain()
+	}
 	if a.waking {
 		return
 	}
@@ -131,10 +150,10 @@ func (a *app) wake() {
 		a.retry--
 		return
 	}
-	if a.rest.wanted++; a.rest.wanted > downFor {
+	if a.rest.wanted > downFor {
 		a.openPage()
 	} else if !a.rest.asking {
-		a.checkUnread() // what the page finds as it loads is history to it, and brings no notification
+		a.checkUnread()
 	}
 }
 
@@ -157,9 +176,14 @@ func (a *app) openPage() {
 	a.w.Navigate(page)
 }
 
-// page is the address that opens the page where it was.
+// page is the address that opens the page where it was, and says which unread messages the person has
+// been told of. The page tells them of any others: they came while it was being opened (#1660).
 func (r *rest) page() string {
-	return "http://" + r.host + "/#token=" + url.QueryEscape(r.token) + "&kept=" + url.QueryEscape(r.kept)
+	page := "http://" + r.host + "/#token=" + url.QueryEscape(r.token) + "&kept=" + url.QueryEscape(r.kept)
+	if r.known != nil {
+		page += "&told=" + strings.Join(slices.Sorted(maps.Keys(r.known)), ",")
+	}
+	return page
 }
 
 // goTo has the window open page when it wakes. The clone's own page, back on another port, opens

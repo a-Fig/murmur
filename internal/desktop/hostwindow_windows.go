@@ -33,7 +33,11 @@ type hostWindow struct {
 	held          bool    // disabled, by hold
 	remaking      bool    // a web view is being made in a window that has been without one
 	lid           uintptr // the window over a web view whose page isn't drawn yet; 0, none
-	lidBrush      uintptr
+	last          *picture
+	ground        uintptr // the brush that paints last, or colour, for a window of groundSize; 0, not made
+	groundSize    rect
+	inSight       func() // the window may be in sight again
+	unwatch       func()
 
 	mu    sync.Mutex
 	queue []func() // what Dispatch was given
@@ -70,7 +74,7 @@ var (
 	procEnableWindow        = user32.NewProc("EnableWindow")
 	procRedrawWindow        = user32.NewProc("RedrawWindow")
 	procUpdateWindow        = user32.NewProc("UpdateWindow")
-	procSetWindowPos        = user32.NewProc("SetWindowPos")
+	procSetCursor           = user32.NewProc("SetCursor")
 )
 
 const (
@@ -78,6 +82,7 @@ const (
 	wmClose      = 0x0010
 	wmEraseBkgnd = 0x0014
 	wmSetCursor  = 0x0020
+	wmSysCommand = 0x0112
 	wmCtlColor   = 0x0138    // WM_CTLCOLORSTATIC
 	runMsg       = wmApp + 2 // run what Dispatch was given; wmApp is glaze's, in a window it is embedded in
 	quitMsg      = wmApp + 3
@@ -86,12 +91,16 @@ const (
 	wsClipChildren     = 0x02000000
 	cwUseDefault       = 0x80000000
 	swHide             = 0
+	scMinimize         = 0xF020
 	idcArrow           = 32512
+	idcAppStarting     = 32650
+	htClient           = 1
 	htError            = 0xFFFE
 	wmLButtonDown      = 0x0201
 	rdwInvalidate      = 0x1
 	rdwErase           = 0x4
 	rdwEraseNow        = 0x200
+	rdwAllChildren     = 0x80 // the cover too
 )
 
 // host is the process's one hostWindow, for hostProc.
@@ -157,9 +166,15 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 			h.opts.OnClose()
 			return 0
 		case wmActivate:
-			if wp&0xffff == 0 && h.remaking {
-				h.hold(true) // the person has gone to another window meanwhile
-			} else if wp&0xffff != 0 {
+			if wp&0xffff == 0 {
+				h.remember()
+				if h.remaking {
+					h.hold(true) // the person has gone to another window meanwhile
+				}
+			} else {
+				if h.WebView != nil && h.lid == 0 {
+					h.last = nil // the page is about to change
+				}
 				h.hold(false) // or the web view can't take the focus once it is made
 				if h.activated != nil {
 					h.Dispatch(h.activated)
@@ -170,12 +185,26 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 				h.hold(false)
 				h.Raise()
 			}
+			if h.inSight != nil && (h.WebView == nil || h.lid != 0) {
+				if h.WebView == nil {
+					h.Dispatch(h.inSight)
+				}
+				if lp&0xffff == htClient { // what it shows is a picture, which takes no clicks
+					busy, _, _ := procLoadCursorW.Call(0, idcAppStarting)
+					procSetCursor.Call(busy)
+					return 1
+				}
+			}
+		case wmSysCommand:
+			if wp&0xfff0 == scMinimize { // the button, the taskbar and the keyboard all come here first
+				h.remember()
+			}
 		case wmEraseBkgnd:
 			h.paint(wp)
 			return 1
 		case wmCtlColor:
 			if lp == h.lid && h.lid != 0 {
-				return h.lidBrush
+				return h.brush()
 			}
 		}
 	}
@@ -183,18 +212,41 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 	return r
 }
 
-// paint fills the window with its colour, in the part Windows wants painted.
+// paint fills the window with what it last showed, or its colour, in the part Windows wants painted.
 func (h *hostWindow) paint(dc uintptr) {
 	var r rect
 	procGetClientRect.Call(uintptr(h.hwnd), uintptr(unsafe.Pointer(&r)))
-	brush := h.brush()
+	fill(dc, r, h.brush())
+}
+
+func fill(dc uintptr, r rect, brush uintptr) {
 	procFillRect.Call(dc, uintptr(unsafe.Pointer(&r)), brush)
-	procDeleteObject.Call(brush)
 }
 
 func (h *hostWindow) brush() uintptr {
-	b, _, _ := procCreateSolidBrush.Call(uintptr(h.colour[0]) | uintptr(h.colour[1])<<8 | uintptr(h.colour[2])<<16)
-	return b
+	var r rect
+	procGetClientRect.Call(uintptr(h.hwnd), uintptr(unsafe.Pointer(&r)))
+	if h.ground == 0 || h.groundSize != r {
+		h.dropBrush()
+		h.groundSize = r
+		if h.ground = h.last.brush(r.right, r.bottom); h.ground == 0 {
+			h.ground, _, _ = procCreateSolidBrush.Call(uintptr(h.colour[0]) | uintptr(h.colour[1])<<8 | uintptr(h.colour[2])<<16)
+		}
+	}
+	return h.ground
+}
+
+// show has the window show p from now on, or its colour. It isn't painted again for it.
+func (h *hostWindow) show(p *picture) {
+	h.last = p
+	h.dropBrush()
+}
+
+func (h *hostWindow) dropBrush() {
+	if h.ground != 0 {
+		procDeleteObject.Call(h.ground)
+		h.ground = 0
+	}
 }
 
 // Dispatch runs f on the UI thread, after what it was given before. Any goroutine.
@@ -276,17 +328,47 @@ func (h *hostWindow) Bind(name string, f any) error {
 }
 
 func (h *hostWindow) onActivate(f func()) { h.activated = f }
+func (h *hostWindow) onSight(f func())    { h.inSight = f }
 func (h *hostWindow) setColour(c [3]byte) { h.colour = c }
 
-// sleep lets the web view go, and its processes with it. The window is its colour until there is one again.
+// sleep lets the web view go, and its processes with it. The window shows what it last did until
+// there is one again.
 func (h *hostWindow) sleep() {
 	if h.WebView == nil {
 		return
 	}
+	if !h.closing {
+		h.remember()
+	}
+	last := h.last
 	h.uncover()
 	h.WebView.Destroy()
 	h.WebView = nil
+	last.pack()
+	h.show(last)
+	h.unwatch = watchOthers()
 	debug.FreeOSMemory()
+}
+
+// remember keeps a picture of the page, for when the window is minimized: there is none to take
+// then. Windows doesn't say so beforehand when it minimizes the window itself, as Win+D has it do, so
+// this is also for when the person goes to another window.
+func (h *hostWindow) remember() {
+	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 && h.WebView != nil && h.lid == 0 {
+		if p := takePicture(h.hwnd); p != nil {
+			h.last = p
+		}
+	}
+}
+
+// plain has the window show its colour in place of the picture.
+func (h *hostWindow) plain() {
+	h.show(nil)
+	h.redraw()
+}
+
+func (h *hostWindow) redraw() {
+	procRedrawWindow.Call(uintptr(h.hwnd), 0, 0, rdwInvalidate|rdwErase|rdwEraseNow|rdwAllChildren)
 }
 
 // hold disables the window, or enables it again. Windows gives a disabled window no focus.
@@ -302,27 +384,26 @@ func (h *hostWindow) hold(on bool) {
 	procEnableWindow.Call(uintptr(h.hwnd), enable)
 }
 
-// cover puts the window's colour over the web view: before a page's first paint the engine shows its
-// own near black or white, whatever it is told. app takes it off once the page has loaded.
+// cover puts what the window shows over the web view about to be made, which goes under it as a new
+// child does, until app says the page is drawn: before a page's first paint the engine shows its own
+// near black or white, whatever it is told.
 func (h *hostWindow) cover() {
 	class, _ := windows.UTF16PtrFromString("Static")
 	const child, visible, clipSiblings, larger = 0x40000000, 0x10000000, 0x04000000, 1 << 14 // than any window: it isn't resized with this one
-	h.uncover()
-	h.lidBrush = h.brush()
 	h.lid, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(class)), 0, child|visible|clipSiblings, 0, 0, larger, larger, uintptr(h.hwnd), 0, 0, 0)
-	const top, noSize, noMove, noActivate = 0, 0x1, 0x2, 0x10
-	procSetWindowPos.Call(h.lid, top, 0, 0, 0, 0, noSize|noMove|noActivate) // a new child goes under the others
 	procUpdateWindow.Call(h.lid)
 }
 
 func (h *hostWindow) uncover() {
 	if h.lid != 0 {
-		procDestroyWindow.Call(h.lid)
+		h.dropLid()
+		h.show(nil)
 	}
-	if h.lidBrush != 0 {
-		procDeleteObject.Call(h.lidBrush)
-	}
-	h.lid, h.lidBrush = 0, 0
+}
+
+func (h *hostWindow) dropLid() {
+	procDestroyWindow.Call(h.lid)
+	h.lid = 0
 }
 
 // wake makes the web view again, with what the last one was given. Windows' messages, and what is
@@ -331,7 +412,7 @@ func (h *hostWindow) uncover() {
 func (h *hostWindow) wake() error {
 	defer beforeWindow()()
 	// Now, not once the web view is made: a window just restored is white until it is painted.
-	procRedrawWindow.Call(uintptr(h.hwnd), 0, 0, rdwInvalidate|rdwErase|rdwEraseNow)
+	h.redraw()
 	// The web view is this colour before its page has painted; it would be white.
 	const env = "WEBVIEW2_DEFAULT_BACKGROUND_COLOR"
 	if _, set := os.LookupEnv(env); !set {
@@ -343,7 +424,14 @@ func (h *hostWindow) wake() error {
 	if h.remaking = len(h.inits) > 0; h.remaking {
 		front, _, _ := procGetForegroundWindow.Call()
 		h.hold(windows.HWND(front) != h.hwnd)
-		defer func() { h.remaking = false; h.hold(false) }()
+		h.cover()
+		defer func() {
+			h.remaking = false
+			h.hold(false)
+			if h.WebView == nil {
+				h.dropLid()
+			}
+		}()
 	}
 	opts := h.opts
 	opts.Window = h.Window()
@@ -364,9 +452,10 @@ func (h *hostWindow) wake() error {
 	for _, js := range h.inits {
 		w.Init(js)
 	}
-	if h.remaking {
-		h.cover()
-	}
 	h.WebView = w
+	if h.unwatch != nil {
+		h.unwatch()
+		h.unwatch = nil
+	}
 	return nil
 }

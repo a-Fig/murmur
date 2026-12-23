@@ -21,7 +21,7 @@ import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } f
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
 import { loadUpdates } from "./updates.js";
-import { takeKept, carryOn, scrollBack, unveil } from "./sleep.js";
+import { takeKept, carryOn, scrollBack, unveil, missed } from "./sleep.js";
 
 export {
   deliver, waitingSends, settingsSaving, settingsAt, queueSettings, saveSettings, loadSettings, deny, tokenEra,
@@ -325,7 +325,7 @@ async function poll() {
     const asked = Date.now();
     const [state, msgGroups] = await Promise.all([api("/api/state"), fetchMessages(era), fetchActivity(era)]);
     if (era !== tokenEra) return;
-    const arrived = loaded ? ui.messages.filter((m) => !heldIds.has(m.id)) : []; // the first fetch brings the history
+    const arrived = loaded ? ui.messages.filter((m) => !heldIds.has(m.id)) : missed(ui.messages, state.account?.unread); // the first fetch brings the history
     heldIds = null;
     if (!loaded) {
       loadedAt = Date.now();

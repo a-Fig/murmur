@@ -23,6 +23,7 @@ type sleepyView struct {
 	woken     int
 	fail      bool
 	uncovered int
+	plained   int
 	during    func() // what the UI thread does while the web view is being made
 	colour    [3]byte
 }
@@ -31,7 +32,9 @@ func (v *sleepyView) Dispatch(f func())   { v.queue <- f }
 func (v *sleepyView) sleep()              { v.slept++ }
 func (v *sleepyView) setColour(c [3]byte) { v.colour = c }
 func (v *sleepyView) onActivate(func())   {}
+func (v *sleepyView) onSight(func())      {}
 func (v *sleepyView) uncover()            { v.uncovered++ }
+func (v *sleepyView) plain()              { v.plained++ }
 func (v *sleepyView) lastPage() string    { return v.navigate[len(v.navigate)-1] }
 func (v *sleepyView) asked() (n int) {
 	for _, js := range v.evals {
@@ -198,20 +201,25 @@ func TestThePageIsLetGoOnlyWhenAskedAndUnseen(t *testing.T) {
 	}
 }
 
-// A web view made again shows once its page has loaded, or after a while if the page never says so.
-func TestTheNewPageShowsOnceItHasLoaded(t *testing.T) {
+// A web view made again shows once its page is drawn, or after a while if the page never says so.
+func TestTheNewPageShowsOnceItIsDrawn(t *testing.T) {
 	d := newUnreadDaemon(t)
 	for name, c := range map[string]struct {
 		says  bool
 		after int
-	}{"says it has loaded": {true, 0}, "says nothing": {false, drawnWithin}} {
+	}{"says it is drawn": {true, 0}, "says nothing": {false, drawnWithin}} {
 		a, v, n := asleepAt(t, d.host())
 		n.hidden = false
 		a.ticks(1)
 		v.runOne(t)
 		before := v.uncovered
 		if c.says {
-			a.fromPage(pageNote{Host: d.host(), Title: "Murmur"})
+			a.fromPage(pageNote{Host: d.host(), Title: "Murmur"}) // it has its messages, and hasn't drawn them
+			v.run()
+			if v.uncovered != before {
+				t.Errorf("%s: shown too soon", name)
+			}
+			a.pageDrawn()
 			v.run()
 		} else {
 			a.ticks(c.after - 1)
@@ -238,11 +246,12 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 	if v.woken != 0 {
 		t.Fatal("woken out of sight")
 	}
+	d.unread("m2", "m1")
 	n.hidden = false
 	v.during = func() { a.ticks(2) } // making it handles the window's messages, checks among them
 	a.ticks(1)
 	v.runOne(t) // the daemon's answer
-	if want := "http://" + d.host() + "/#token=tok&kept=%7B%22hash%22%3A%22%23recent%26x%22%7D"; v.woken != 1 || v.lastPage() != want {
+	if want := "http://" + d.host() + "/#token=tok&kept=%7B%22hash%22%3A%22%23recent%26x%22%7D&told=m1,m2"; v.woken != 1 || v.lastPage() != want {
 		t.Fatalf("woken %d times, at %s, want %s", v.woken, v.lastPage(), want)
 	}
 	if a.rest != nil || a.unseen != 0 {
@@ -253,6 +262,44 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 	a.ticks(1)
 	if len(v.evals) != before+1 {
 		t.Error("the page made again wasn't told whether the window is in front")
+	}
+}
+
+// Something that says the window may be in sight wakes it ahead of the next check, once, and only if
+// it is.
+func TestTheWindowWakesAheadOfTheCheck(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	a.inSight()
+	if d.asked.Load() != 0 || a.rest.wanted != 0 {
+		t.Fatal("woken out of sight")
+	}
+	n.hidden = false
+	for range 5 {
+		a.inSight()
+	}
+	if a.rest.wanted != 1 {
+		t.Errorf("counted as %d checks, want 1", a.rest.wanted)
+	}
+	v.runOne(t)
+	if v.woken != 1 || a.rest != nil {
+		t.Errorf("woken %d times", v.woken)
+	}
+	a.inSight() // awake: nothing to do
+}
+
+// The picture of the last page goes if the next one is long in coming.
+func TestThePictureGoesWhenTheDaemonIsDown(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n := asleepAt(t, d.host())
+	d.Close()
+	n.hidden = false
+	for i := range plainAfter + 2 {
+		a.ticks(1)
+		v.runOne(t)
+		if want := min(1, (i+1)/plainAfter); v.plained != want {
+			t.Errorf("after %d checks: gone %d times, want %d", i+1, v.plained, want)
+		}
 	}
 }
 
@@ -429,7 +476,7 @@ func TestAWindowWithoutItsPageMoves(t *testing.T) {
 	n.hidden = false
 	a.ticks(1)
 	v.runOne(t)
-	if got := v.lastPage(); got != "http://"+d.host()+"/#token=tok&kept=" {
+	if got := v.lastPage(); got != "http://"+d.host()+"/#token=tok&kept=&told=theirs" {
 		t.Errorf("opened %s", got)
 	}
 }

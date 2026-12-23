@@ -24,17 +24,18 @@ function page(hash, set = {}, app = true) {
     fetched: new Map(), attached: new Map(), composers: new Map(), minuteEdits: new Map(), tagQueues: new Map(),
     location: { host: "127.0.0.1:9", hash, pathname: "/", search: "" },
     history: { replaceState: (a, b, url) => { ctx.location.hash = url.slice(1); } },
-    setTimeout: () => {},
-    root: { style: {}, querySelector: (q) => (q === ".content" ? content : side), querySelectorAll: () => [field] },
-    document: { body: {}, createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: [16, 17, 18, 255] }) }) }) },
+    setTimeout: () => {}, requestAnimationFrame: (f) => f(),
+    PerformanceObserver: class { constructor(f) { this.f = f; } observe() { this.f(); } },
+    root: { style: { visibility: "" }, querySelector: (q) => (q === ".content" ? content : side), querySelectorAll: () => [field] },
+    document: { body: {}, fonts: { ready: { then: (f) => f() } }, createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: [16, 17, 18, 255] }) }) }) },
     getComputedStyle: () => ({ backgroundColor: "" }),
     readingPlace: () => ({ key: "quiet-otter", top: 120, atEnd: false, first: "m0" }),
     readFrom: (place) => { ctx.reading = place; },
-    window: app ? { murmurApp() {}, murmurSleeps: (n) => { said.push(n); return Promise.resolve(); } } : {},
+    window: app ? { murmurApp() {}, murmurSleeps: (n) => { said.push(n); return Promise.resolve(); }, murmurDrawn: () => { ctx.drawn = (ctx.drawn || 0) + 1; } } : {},
   };
   vm.createContext(ctx);
   vm.runInContext("let loaded = true, settingsSaving = 0, pendingWrites = 0, allReposSaves = 0, kept = null;\n" + src +
-    "\nthis.sleep = sleep; this.takeKept = takeKept; this.carryOn = carryOn; this.scrollBack = scrollBack; this.unveil = unveil; this.load = (l) => { loaded = l; }; this.write = (n) => { pendingWrites = n; }; this.save = (n) => { settingsSaving = n; };", ctx);
+    "\nthis.sleep = sleep; this.takeKept = takeKept; this.carryOn = carryOn; this.scrollBack = scrollBack; this.unveil = unveil; this.missed = missed; this.load = (l) => { loaded = l; }; this.write = (n) => { pendingWrites = n; }; this.save = (n) => { settingsSaving = n; };", ctx);
   Object.assign(ctx.ui, set);
   return ctx;
 }
@@ -65,7 +66,7 @@ browser.sleep();
 
 // A new page, whose own state is what a page starts with.
 const fresh = { conversation: null, takenAsked: false, newMark: null, openQuiet: null, filter: null };
-const wake = (kept, app) => {
+const wake = async (kept, app) => {
   const p = page("#token=tok&kept=" + kept, { ...fresh, notes: new Map() }, app);
   p.takeKept();
   p.location.hash = "#messages"; // takeToken's
@@ -76,27 +77,35 @@ const wake = (kept, app) => {
   p.scrollBack();
   const veiled = p.root.style.visibility || "shown";
   p.unveil();
-  return [veiled + p.root.style.visibility, p.location.hash, p.ui.conversation, p.ui.takenAsked, p.ui.newMark?.id, [...p.ui.notes.keys()].join(), [...(p.ui.openQuiet || [])].join(), JSON.stringify(p.reading), p.content.scrollTop, p.side.scrollTop].join(" ");
+  p.unveil(); // each poll does
+  await new Promise(setImmediate);
+  return [veiled + p.root.style.visibility, "drawn " + (p.drawn || 0), p.location.hash, p.ui.conversation, p.ui.takenAsked, p.ui.newMark?.id, [...p.ui.notes.keys()].join(), [...(p.ui.openQuiet || [])].join(), JSON.stringify(p.reading), p.content.scrollTop, p.side.scrollTop].join(" ");
 };
 const goQuery = (s) => encodeURIComponent(s).replaceAll("%20", "+"); // as the app's url.QueryEscape writes it
 const kept = at.said[0].kept;
-console.log(wake(goQuery(kept)));
-console.log(wake(goQuery(kept), false));
-console.log(wake(""));
-console.log(wake("%7Bbroken"));
-console.log(wake("null"));
+const wakes = (async () => {
+  for (const [k, app] of [[goQuery(kept)], [goQuery(kept), false], [""], ["%7Bbroken"], ["null"]]) console.log(await wake(k, app));
+})();
+
+const news = (hash, app) => {
+  const p = page(hash, {}, app);
+  p.takeKept();
+  return p.missed(["m1", "m2", "m3"].map((id) => ({ id })), ["m1", "m2"]).map((m) => m.id).join() || "no news";
+};
+wakes.then(() => console.log(news("#token=tok&kept=&told=m1"), "|", news("#token=tok&kept=&told="), "|", news("#token=tok&kept="), "|", news("#token=tok&told=m1", false)));
 `
 
 // The desktop app lets its page go while nobody can see the window (docs/design/desktop.md): the
 // page says where it is, unless something would be lost with it, and the next one starts from there.
 func TestThePageIsLetGoAndCarriesOn(t *testing.T) {
-	wantLines(t, runPage(t, sleepHarness, "KEPT", "KEPT_SETS", "busy", "ground", "sleep", "scrollers", "takeKept", "carryOn", "scrollBack", "unveil", "inApp", "unsettled", "hasUnsent", "unreadIds", "savingPreference"), []string{
+	wantLines(t, runPage(t, sleepHarness, "KEPT", "KEPT_SETS", "busy", "ground", "sleep", "scrollers", "takeKept", "carryOn", "scrollBack", "unveil", "missed", "inApp", "unsettled", "hasUnsent", "unreadIds", "savingPreference"), []string{
 		`{"host":"127.0.0.1:9","token":"tok","kept":"{\"hash\":\"#messages\",\"ui\":{\"conversation\":\"quiet-otter\",\"newMark\":{\"key\":\"quiet-otter\",\"id\":\"m1\"},\"sq\":\"\",\"takenAsked\":true},\"sets\":{\"openQuiet\":[\"laptop\"]},\"notes\":[[\"group:ui\",{\"id\":\"m9\",\"text\":\"Couldn't add x\",\"warn\":true}]],\"reading\":{\"key\":\"quiet-otter\",\"top\":120,\"atEnd\":false,\"first\":\"m0\"},\"scroll\":[40,7]}","unread":["m1"],"colour":[16,17,18]}`,
 		"none let go",
-		`hidden #messages quiet-otter true m1 group:ui laptop {"key":"quiet-otter","top":120,"atEnd":false,"first":"m0"} 40 7`,
-		`shown #messages  false     0 0`, // in a browser
-		`shown #messages  false     0 0`,
-		`shown #messages  false     0 0`,
-		`shown #messages  false     0 0`,
+		`hidden drawn 1 #messages quiet-otter true m1 group:ui laptop {"key":"quiet-otter","top":120,"atEnd":false,"first":"m0"} 40 7`,
+		`shown drawn 0 #messages  false     0 0`, // in a browser
+		`shown drawn 0 #messages  false     0 0`,
+		`shown drawn 0 #messages  false     0 0`,
+		`shown drawn 0 #messages  false     0 0`,
+		"m2 | m1,m2 | no news | no news", // the last in a browser
 	})
 }
