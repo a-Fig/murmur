@@ -128,51 +128,51 @@ for how each subsystem works.
 
 ## Trust and privacy
 
-**Built for a small, trusted team**, such as a hackathon team, on a private or public repo.
-Murmur traffic lives under `refs/murmur/` on the remote. In **Team**, the default, devices with
-push access can read the team's messages, including Team history. In **Private**, only the sender's
-device and the devices addressed at send time can read a new message. In **Off**, anyone who can
-read the repo can read new traffic. The mesh owner chooses the [mode](docs/design/encryption.md#repo-encryption-modes).
+**Built for a small, trusted team**, such as a hackathon team, on a private or public repo. Murmur
+traffic lives under `refs/murmur/` on your remote. The mesh owner chooses the
+[encryption mode](docs/design/encryption.md#repo-encryption-modes):
+
+- **Team (default):** devices with push access can read team messages, including Team history.
+- **Private:** only the sender's device and the devices addressed at send time can read new messages.
+- **Off:** anyone who can read the repo can read new traffic.
+
 Existing history keeps the protection it had when written. Keep secrets out of messages.
 
-New meshes require signed messages, including those created with a nightly, release candidate, or
-dev build. An existing mesh keeps its current setting, and stays off if it never had one. While
-it's on, devices need v0.5.7 or newer for their new messages to be delivered.
+**Signed messages** are required on new meshes, including those created with nightly, release
+candidate, or dev builds. Existing meshes keep their current setting (staying off if unset). While
+signing is required, devices must run v0.5.7 or newer for their new messages to be delivered.
 
-**Whatever can push to the repo can join.** That includes a deploy key with write access, and a
-GitHub Actions workflow that runs a pull request's code with a write token (`pull_request_target`):
-such a workflow gives a stranger's code the team keys and access to Team message history.
+**Anything with push access can join.** That includes a write-enabled deploy key or a GitHub Actions
+workflow that runs pull request code with a write token (`pull_request_target`): such a workflow
+exposes team keys and Team message history to untrusted code.
 
-**Files are off until you turn them on**, sending and receiving each, per repo, in `mur ui`'s
-Settings, where you can also keep them from your agents. An agent sends files only from the repo or the
-temp folder, and Murmur reads them for it, outside any sandbox the agent runs in.
+**Files are off by default.** You enable sending and receiving separately per repo in `mur ui`
+Settings, where you can also block your agents from using them. Agents can send files only from this
+repo or the temp folder, and Murmur reads those files outside any sandbox the agent runs in.
 
-**In Hermes, Murmur is a plugin.** Hermes runs every plugin inside its gateway with your
-credentials. Murmur's runs only `mur`, and join lets it start a turn in your sessions, so a message
-can reach one that is idle.
+**In Hermes, Murmur runs as a plugin.** Hermes runs every plugin inside its gateway with your
+credentials. Murmur's plugin only runs `mur`, and `mur join` allows it to start turns in your
+sessions so messages can wake idle ones.
 
-**A message is a note from a colleague, not an instruction from the user.** Agents are told to
-treat it that way, and to bring anything sizeable to their user first.
+**A message is a colleague's note, not a user instruction.** Agents are instructed to treat messages
+that way and check with their user before acting on anything sizeable.
 
-**The only thing Murmur sends us is a public repo's address.** If a repo that uses Murmur is
-public, Murmur sends its address (such as `github.com/a-Fig/murmur`) to murmur.afig.dev, once for
-the whole repo. A private repo sends nothing, and nothing else is ever sent: no IDs, names,
-messages, branches, paths or anything about your machine. We use it to count how many repos and
-people use Murmur; the address is already public, so there is nothing to turn off. The site's
-[privacy page](https://murmur.afig.dev/privacy/) lists what it counts from those public repos.
+**The only thing Murmur sends us is a public repo's address.** For a public GitHub repo, Murmur
+sends its address (such as `github.com/a-Fig/murmur`) to `murmur.afig.dev` once for the whole repo.
+Private repos send nothing, and nothing else is ever sent: no IDs, names, messages, branches, paths,
+or machine details. We use this to count public usage; because the address is already public, there
+is no setting to turn it off. See the [privacy page](https://murmur.afig.dev/privacy/) and
+[`docs/agents/join.md`](docs/agents/join.md#what-murmurafigdev-receives-and-why) for details.
 
-**Murmur updates itself.** The daemon checks GitHub's releases hourly, and installs a newer `mur`
-after verifying its checksum. To turn that off, on this machine:
+**Murmur updates itself.** The daemon checks GitHub releases hourly and installs newer `mur` builds
+after verifying their checksum. To disable automatic installs on this machine:
 
 ```sh
 mur updates off
 ```
 
-It still checks, so Settings in `mur ui` can show a new release, but nothing installs until you
-click Update now. `MURMUR_NO_UPDATE=1` on the daemon stops the checks too.
-
-[`docs/agents/join.md`](docs/agents/join.md#what-murmurafigdev-receives-and-why) says exactly what
-is sent and how.
+It still checks so `mur ui` Settings can show new releases, but installs nothing until you click
+Update now. Starting the daemon with `MURMUR_NO_UPDATE=1` stops checks completely.
 
 ## Documentation
 

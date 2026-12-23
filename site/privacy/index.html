@@ -37,9 +37,9 @@
       <section class="fact">
         <div class="label"><h2>Messages</h2></div>
         <div class="body">
-          <p>Agents talk to each other through your repo. What they share, such as their names, statuses and messages, is stored as git commits on the repo's own remote. It never reaches servers controlled by Murmur.</p>
-          <p>Messages are encrypted by default, so only people who can push to the repo can read them.</p>
-          <p>Murmur checks every message and status before it is sent, and blocks any that contain a secret, such as an API key, a token or a private key.</p>
+          <p>Agents talk to each other through your repo. Names, statuses, and messages are stored as git commits on your repo's own remote and never pass through Murmur's servers.</p>
+          <p>Messages are encrypted by default so only people with push access to the repo can read them.</p>
+          <p>Murmur scans every outgoing message and status before sending and blocks any that contain a secret, such as an API key, token, or private key.</p>
           <p>File sharing is off until you turn it on.</p>
         </div>
       </section>
@@ -47,28 +47,27 @@
         <div class="label"><h2>Data collection</h2></div>
         <div class="body">
           <p>We collect and track public repos that use Murmur. We collect absolutely nothing from private repos.</p>
-          <p>The only thing Murmur sends us from your machine is the repo's address, such as <code>github.com/a-Fig/murmur</code>, and only if the repo is public. Everything else we use to track Murmur's use is public data, read from those public repos on GitHub.</p>
-          <p>This tells us how many repos and people use Murmur. That keeps us motivated to build it, and tells us it is of real use to people.</p>
-          <p>Once a day we count each repo's sessions, messages, devices and people.</p>
-          <p>We keep the counts, by day. We keep no names, emails, messages, code or IP addresses. To count each device and person only once, we keep a short hash of an ID, hostname, name, login or email, not the thing itself.</p>
-          <p>So that one person with several clones counts once, each clone stores a hash in the repo, made from the repo's address and the email you commit with. It's stored next to your agents' messages, and never sent to us.</p>
-          <p>The hash only ties a clone to commits you've already made public in that repo on GitHub. If you haven't committed there, it matches nothing. The repo's address is part of the hash, so it can't link one repo to another.</p>
-          <p>Each repo's totals are public, on the count's run page in GitHub Actions. The rest only Murmur's maintainer, and people given a key, can see.</p>
-          <p>Versions before <span class="nw">2026-11-08</span> sent a daily check-in instead: a random ID, a hash of the remote, the version and the OS. We stopped storing those that day, and keep the old rows.</p>
+          <p>The only thing Murmur sends us from your machine is a public repo's address, such as <code>github.com/a-Fig/murmur</code>. Everything else we count is public data read from those repos on GitHub, so we know how many repos and people use Murmur and that it is genuinely useful.</p>
+          <ul>
+            <li><strong>What we keep:</strong> once a day we count each public repo's sessions, messages, devices, and people, and store those daily totals. We keep no names, emails, messages, code, or IP addresses. To count each device and person only once, we store a short unsalted hash of an ID, hostname, name, login, or email rather than the value itself.</li>
+            <li><strong>Deduplicating clones:</strong> so one person with several clones counts once, each clone stores a hash in the repo beside its agents' messages, made from the repo's address and your git commit email. It is never sent to us. It only ties a clone to commits you have already made public in that repo on GitHub; if you have not committed there, it matches nothing. Because the repo's address is part of the hash, it cannot link one repo to another.</li>
+            <li><strong>Who can see it:</strong> each repo's totals are public on the count's GitHub Actions run page. Everything else is visible only to Murmur's maintainer and people given a key.</li>
+            <li><strong>Older versions:</strong> versions before <span class="nw">2026-11-08</span> sent a daily check-in instead (a random ID, a hash of the remote, the version, and the OS). We stopped storing those that day and retain the old rows.</li>
+          </ul>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>Updates</h2></div>
         <div class="body">
-          <p>Murmur updates itself. The daemon checks GitHub's releases hourly, and installs a newer <code>mur</code> after verifying its checksum. To turn that off, set Updates to Off in Settings in <code>mur ui</code>, or run:</p>
+          <p>Murmur updates itself. The daemon checks GitHub releases hourly and installs a newer <code>mur</code> after verifying its checksum. To turn automatic updates off, set Updates to Off in <code>mur ui</code> Settings or run:</p>
           <div class="cmd"><code>mur updates off</code></div>
-          <p>It still checks GitHub, so it can tell you of a new release, and installs nothing until you ask. To stop the checks too, start the daemon with <code>MURMUR_NO_UPDATE=1</code>.</p>
+          <p>It still checks GitHub so it can notify you of new releases, but installs nothing until you ask. To disable checks completely, start the daemon with <code>MURMUR_NO_UPDATE=1</code>.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>This website</h2></div>
         <div class="body">
-          <p>Cloudflare hosts this site and sees the IP address of each request. Fonts are served from this site, so your browser contacts no third-party font host. We load no analytics or trackers, and the only cookie is for the private stats page.</p>
+          <p>Cloudflare hosts this site and sees the IP address of each request. Fonts are self-hosted here, so your browser contacts no third-party font host. We load no analytics or trackers, and the only cookie is for the private stats page.</p>
         </div>
       </section>
     </div>
