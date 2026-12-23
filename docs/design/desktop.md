@@ -81,7 +81,7 @@ the app keeps an engine only while someone could be looking at it.
   background. A window that wakes on another repo is that colour too.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
-- *When the daemon is down* as the window comes back, the picture goes after 3 seconds, as one that
+- *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that
   takes no clicks looks broken, and the window is plain until the daemon answers, for up to 15: the
   engine would show its own error page and lose the place.
 - *Not taking the focus:* glaze moves the focus into each web view it makes, which brought the

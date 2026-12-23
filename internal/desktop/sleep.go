@@ -130,8 +130,8 @@ func onLoopback(host string) bool {
 // inSight wakes the window ahead of the next check, when something says it may be in sight. On the
 // UI thread.
 func (a *app) inSight() {
-	if a.rest != nil && a.rest.wanted == 0 {
-		a.minded()
+	if a.rest != nil && a.rest.wanted == 0 && !a.native.(interface{ unseen() bool }).unseen() {
+		a.wake()
 	}
 }
 
@@ -141,7 +141,7 @@ func (a *app) pageDrawn() { a.w.Dispatch(a.sleeper.uncover) }
 // wake opens the page again once its daemon answers. A page opened on one that is down would be the
 // browser's own error, with where the page was lost. On the UI thread.
 func (a *app) wake() {
-	if a.rest.wanted++; a.rest.wanted == plainAfter {
+	if a.rest.wanted++; a.rest.wanted == plainAfter+1 { // the first is as it comes into sight
 		a.sleeper.plain()
 	}
 	if a.waking {

@@ -93,7 +93,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		a.sleeper = s
 		s.onSight(a.inSight)
-		s.onActivate(a.tellFront)
+		s.onActivate(a.cameFront)
 	}
 	w.Init(initScript)
 	w.Navigate(opts.Page)
@@ -298,12 +298,27 @@ func (a *app) watchFront(ctx context.Context) {
 	}
 }
 
-// tellFront tells the page whether the window is in front, if that isn't what it was last told.
-// With no page to tell, it sees to when there is one again. On the UI thread.
+// tellFront is the check, once each frontEvery: it tells the page whether the window is in front, or
+// with no page to tell, sees to when there is one again. On the UI thread.
 func (a *app) tellFront() {
-	if a.minded() {
+	if !a.minded() {
+		a.tellPage()
+	}
+}
+
+// cameFront does the same as soon as the window comes to the front. It isn't one of the checks, which
+// are counted as seconds. On the UI thread.
+func (a *app) cameFront() {
+	if a.rest != nil {
+		a.inSight()
 		return
 	}
+	a.tellPage()
+}
+
+// tellPage tells the page whether the window is in front, if that isn't what it was last told. On
+// the UI thread.
+func (a *app) tellPage() {
 	front := a.native.inFront(true)
 	a.keepMemory(front)
 	a.mu.Lock()

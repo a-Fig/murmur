@@ -74,3 +74,14 @@ func coreWebView2(w glaze.WebView) (unsafe.Pointer, error) {
 }
 
 const glazeField = "webview2"
+
+// destroy destroys w and releases the reference to its ICoreWebView2 that glaze forgets: glaze has
+// two, one from GetCoreWebView2 and one it adds, and releases one. What that kept was two handles or
+// so for each web view the app let go (2026-12-23).
+func destroy(w glaze.WebView) {
+	view, err := coreWebView2(w)
+	w.Destroy()
+	if err == nil {
+		release(view)
+	}
+}

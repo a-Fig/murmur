@@ -92,6 +92,7 @@ const (
 	cwUseDefault       = 0x80000000
 	swHide             = 0
 	scMinimize         = 0xF020
+	scKeyMenu          = 0xF100
 	idcArrow           = 32512
 	idcAppStarting     = 32650
 	htClient           = 1
@@ -198,6 +199,10 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 		case wmSysCommand:
 			if wp&0xfff0 == scMinimize { // the button, the taskbar and the keyboard all come here first
 				h.remember()
+			}
+			// Alt alone opens the window's menu, which would hold up the page being made until Escape.
+			if wp&0xfff0 == scKeyMenu && lp == 0 && (h.WebView == nil || h.lid != 0) {
+				return 0
 			}
 		case wmEraseBkgnd:
 			h.paint(wp)
@@ -342,7 +347,7 @@ func (h *hostWindow) sleep() {
 	}
 	last := h.last
 	h.uncover()
-	h.WebView.Destroy()
+	destroy(h.WebView)
 	h.WebView = nil
 	last.pack()
 	h.show(last)

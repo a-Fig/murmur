@@ -286,7 +286,10 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 func TestTheWindowWakesAheadOfTheCheck(t *testing.T) {
 	d := newUnreadDaemon(t)
 	a, v, n := asleepAt(t, d.host())
-	a.inSight()
+	for range 2 * askEvery {
+		a.inSight()
+		a.cameFront()
+	}
 	if d.asked.Load() != 0 || a.rest.wanted != 0 {
 		t.Fatal("woken out of sight")
 	}
@@ -313,7 +316,12 @@ func TestThePictureGoesWhenTheDaemonIsDown(t *testing.T) {
 	for i := range plainAfter + 2 {
 		a.ticks(1)
 		v.runOne(t)
-		if want := min(1, (i+1)/plainAfter); v.plained != want {
+		for range 5 { // clicks on it, and other windows moving, aren't seconds
+			a.cameFront()
+			a.inSight()
+		}
+		v.run()
+		if want := min(1, i/plainAfter); v.plained != want {
 			t.Errorf("after %d checks: gone %d times, want %d", i+1, v.plained, want)
 		}
 	}
