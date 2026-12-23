@@ -49,99 +49,94 @@ var version = "0.1.0-dev"
 // are listed from the server's own list (#1103), once the commands are known, to say which of them
 // are commands too.
 var usage = withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.Command).Replace(
-	`Murmur: coding agents on teammates' machines, in the same repo, finding each other.
+	`Murmur: let coding agents across teammates' machines find and message each other in the same repo.
 
 Setup:
   mur init [--no-push|--refs-only]
-                                set this repo up for Murmur, once: make Murmur's refs/murmur/team and names
-                                on the remote, which join looks for, and add the section to AGENTS.md and
-                                CLAUDE.md that invites agents to join, as a commit pushed to the default
-                                branch; --refs-only makes only Murmur's refs; --no-push only edits the
-                                files here and pushes nothing, so join works only once an init has pushed the refs
+                                set up Murmur in this repo (run once). Creates refs/murmur/team and
+                                refs/murmur/names on the remote and pushes one commit adding a short
+                                Murmur section to AGENTS.md and CLAUDE.md on the default branch.
+                                --refs-only creates only the remote refs. --no-push edits the files
+                                locally without pushing (joining requires pushed refs).
   mur join [--leave] [--outside-home]
-                                join Murmur in this repo, after the user agreed (an agent runs this); needs
-                                the ref mur init makes; the agent's session joins too, even one that
-                                started outside the repo; --leave undoes it; if your home is in the
-                                temporary folder (some containers), agent settings outside that folder
-                                are left alone unless --outside-home
+                                join Murmur in this repo after user approval (usually run by an agent);
+                                requires the refs from mur init. Connects the current session even if
+                                it started outside the repo. --leave undoes joining. If your home
+                                directory is in a temp folder (such as in a container), agent configs
+                                outside it are left untouched unless --outside-home is passed.
   mur uninstall [--leave] [--owner-ok] [--outside-home]
-                                remove Murmur from this machine for you: its server, hooks and skills from
-                                every agent, its daemons, its folder in your config directory; refuses
-                                while a repo here is joined, unless --leave leaves each first, and while
-                                a clone here owns its mesh, unless --owner-ok; if your home is in the
-                                temporary folder (some containers), agent settings outside that folder
-                                are left alone unless --outside-home
+                                remove Murmur from this machine: MCP entries, hooks, skills, daemons,
+                                and config files. Refuses while any repo is joined (use --leave to
+                                leave each first) or while a clone owns its mesh (use --owner-ok).
+                                --outside-home also cleans configs outside a temp home directory.
 
 For humans:
-  mur ui [--no-open]            open the page in a browser, to see sessions and messages and to message
-                                agents; --no-open only prints its address (starts the clone's daemon
-                                if it isn't running)
-  mur app                       open the page in a window of its own, with a count of what's unread and
-                                notifications of messages to you; in a repo that joined, that repo's page,
-                                else the one it last showed
-  mur nickname [NAME|--clear]   call this clone's device NAME, such as your own name: teammates see it
-                                beside the device's ID; --clear takes it off; alone, says what the
-                                device is called
+  mur ui [--no-open]            open the local web page to view sessions, read messages, and message
+                                agents (starts the daemon if needed); --no-open prints the URL only
+  mur app                       open the page in a standalone desktop window with unread counts and
+                                notifications (opens this repo if joined, otherwise the last repo)
+  mur nickname [NAME|--clear]   set a display label shown beside this device's ID for teammates;
+                                --clear removes it; with no arguments, shows the current nickname
   mur updates [off|on|nightly|back]
-                                how Murmur updates itself on this machine: off, stable releases (on),
-                                or prereleases and nightlies too; back goes back to the latest stable
-                                from a prerelease, until a newer release is out; alone, says what applies
-  mur subagents [on|off]        whether this device's subagents can use Murmur in this repo (off by
-                                default); both this device and the repo must allow them
+                                configure self-updates on this machine: off, stable releases (on),
+                                or prereleases and nightlies (nightly); back returns to latest stable
+                                until a newer release ships; with no arguments, shows current setting
+  mur subagents [on|off]        allow or block this device's subagents from using Murmur in this repo
+                                (off by default; both the device and the repo must allow them)
   mur stop                      stop this clone's daemon
-  mur owner                     show the mesh owner; in the owning clone, transfer before you delete it
-  mur owner transfer DEVICE     hand ownership to another device
+  mur owner                     show the mesh owner; transfer ownership before deleting the owning clone
+  mur owner transfer DEVICE     transfer mesh ownership to another device
   mur owner mode [team|private|off]
-                                show or change repo encryption. To turn it off, put --allow-plaintext
-                                before mode.
-  mur owner subagents [on|off]  show or change whether subagents can use Murmur in this repo (on by default)
-  mur owner signed on|off       require signed messages. While on, devices older than v0.5.7
-                                need to update for their messages to be delivered
-  mur rotate [--force]          make a new team key if a collaborator has left the repo (listed with gh),
-                                so what is written from now on can't be read by them; --force always does.
-                                First remove every other way they can push (deploy keys they added, team
-                                access, Apps): whatever can still push is given the new key
+                                show or change repo encryption mode; pass --allow-plaintext before
+                                mode to switch to off
+  mur owner subagents [on|off]  show or change whether subagents may use Murmur in this repo (on by default)
+  mur owner signed on|off       require signed messages; while on, devices older than v0.5.7 must
+                                update for their messages to be delivered
+  mur rotate [--force]          generate a new team key if a collaborator left the repo (checked via
+                                gh) so future messages stay unreadable to them; --force always rotates.
+                                Remove all other push access first (deploy keys, team access, GitHub
+                                Apps), since anything that can still push receives the new key.
 
 For agents with no Murmur tools, in a T3 Code thread's shell:
-  mur who [TAG...]              list the sessions in this repo, as the who tool does
-  mur send TO TEXT|-            send a message, as the send tool does: TO is a name from who, or several
-                                separated by commas, and - reads TEXT from standard input. The subject is
-                                TEXT's first line, or its opening words if that is over 72 characters;
-                                --subject SUBJECT sets it (at most 72 characters; a longer one isn't
-                                sent), and TEXT is then the body
-  mur inbox                     read and clear the messages that came as notices
-  mur status [TEXT]             set the line others see in who for what you are working on
+  mur who [TAG...]              list active sessions in this repo, like the who tool
+  mur send TO TEXT|-            send a message, like the send tool: TO is a session name from who or
+                                a comma-separated list; - reads TEXT from stdin. The subject uses
+                                TEXT's first line (trimmed if over 72 characters); --subject SUBJECT
+                                sets it explicitly (at most 72 characters, longer subjects fail), and
+                                TEXT is then the body.
+  mur inbox                     read and clear unread messages that did not arrive as turns
+  mur status [TEXT]             set the one-line status others see beside your name in who
   mur lookup NAME [--messages N]
-                                everything known about a session, as the lookup tool does, with its
-                                latest N messages (10 if not given, at most 50)
+                                inspect one session, like the lookup tool, including its latest N
+                                messages (default 10, max 50)
   mur tags [--add TAG,...] [--remove TAG,...] [--for NAME,...]
-                                add or remove your tags, as the tags tool does; --for NAME,... gives
-                                the group: tags in --add to those sessions, not to you unless you list
-                                your own name too; alone, lists yours
-  mur mute [NAME] [--unmute]    stop getting anything NAME sends, as the mute tool does; --unmute undoes
-                                it; alone, lists whom you have muted
+                                manage your tags, like the tags tool; --for applies --add group: tags
+                                only to the listed sessions (include your own name to add yourself too);
+                                with no arguments, lists your tags
+  mur mute [NAME] [--unmute]    block all messages from NAME, like the mute tool; --unmute undoes it;
+                                with no arguments, lists muted sessions
 
 {tools}
 
-For agents that can't open the links in the repo's section:
-  mur docs [PAGE]               print a page of Murmur's instructions for agents, such as join or use,
-                                as this version has it; alone, lists the pages
+For agents that cannot open the links in the repo's section:
+  mur docs [PAGE]               print a built-in agent guide (such as join or use) for this version;
+                                with no arguments, lists available pages
 
 Started by other programs:
-  mur mcp [--agent NAME]        stdio MCP server, one per agent session
-  mur hook [AGENT]              an agent's hook: Claude Code's (the default), or codex's, grok's,
-                                kiro's, muse's, opencode's or pi's; reads the payload on stdin
+  mur mcp [--agent NAME]        run the stdio MCP server (one per agent session)
+  mur hook [AGENT]              run an agent hook (claude-code by default, or codex, grok, kiro, muse,
+                                opencode, pi); reads payload JSON from stdin
   mur hook --event EVENT antigravity
-                                Antigravity's hook, for EVENT; reads the payload on stdin
-  mur tool --agent hermes TOOL  one call of TOOL for an agent whose plugin runs the tools (Hermes);
-                                reads its arguments as JSON on stdin. --list lists the tools
-  mur daemon [--git-dir DIR]    the daemon, in the foreground
+                                run Antigravity's hook for EVENT; reads payload JSON from stdin
+  mur tool --agent hermes TOOL  run one MCP tool call for a plugin-driven agent (Hermes), reading JSON
+                                arguments from stdin; --list prints available tools
+  mur daemon [--git-dir DIR]    run the per-clone daemon in the foreground
 
 Help:
-  mur help [COMMAND|TOOL]       every command and tool, or one's help
-  mur version                   mur's version, and a newer one if its daemon has seen it
+  mur help [COMMAND|TOOL]       show all commands and tools, or detailed help for one
+  mur version                   show mur's version and any newer release the daemon has seen
 
-Every command takes -C DIR to act on the repository at DIR.
+Every command accepts -C DIR to target the repository at DIR.
 `))
 
 func main() {
