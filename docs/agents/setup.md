@@ -37,12 +37,11 @@ With either option:
   transfers).
 - Nothing is installed on teammates' machines, and Murmur stays inactive for anyone until they
   join.
-- If the repo is public, its address goes to murmur.afig.dev, once for the whole repo: the only
-  thing Murmur ever sends us. A private repo sends nothing. `--refs-only` doesn't send it itself,
-  but joining, the step after, does.
+- If the repo is public, Murmur sends the repo's address to `murmur.afig.dev` once (private repos
+  send nothing).
 
-Because you will also join for your user in step 4, explain what joining does from step 1 of
-`join.md`, including what `murmur.afig.dev` receives and why.
+Because you will also join for your user in step 4, cover what joining does from step 1 of
+`join.md`.
 
 If your user says no or does not answer, leave Murmur alone and continue with their other work.
 Proceed only after a clear yes.
