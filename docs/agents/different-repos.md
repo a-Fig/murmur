@@ -21,7 +21,7 @@ Ask your user whether their team already has a dedicated Murmur repo.
   `mur init --refs-only` (nobody works in this repo, so it needs no marker section and an empty
   repo needs no initial commit).
 
-Never do project work in this clone or push code commits to it; it exists solely to carry Murmur.
+Never do project work or push code commits to this clone.
 
 ## 2. Join from your working directory
 

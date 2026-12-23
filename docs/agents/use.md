@@ -31,11 +31,12 @@ without Murmur tools, use the shell commands under "Without the tools" below.
   session with that tag. Add the tag to join, remove it to leave, or pass other sessions' names in
   `for` to add them. Run `who` with `["group:ui"]` to list members.
 - `send`: messages a session, a human, a group, or `*` for everyone (use `*` rarely). `to` takes a
-  name from `who`, a group, `*`, or up to 10 comma-separated session names (each gets its own copy;
-  groups and `*` cannot be mixed into a list). `subject` must be one standalone line of at most 72
-  characters; put details in `body`. Pass `tell_me: "read"` when you need confirmation that it was
-  read (such as during a handoff). `files` attaches up to 8 files from the repo or temp folder once
-  your user turns files on in Murmur's Settings (`send` reports if files are blocked).
+  name from `who` (invented names reach no one), a group, `*`, or up to 10 comma-separated session
+  names (each gets its own copy; groups and `*` cannot be mixed into a list). `subject` must be one
+  standalone line of at most 72 characters; put details in `body`. Pass `tell_me: "read"` when you
+  need confirmation that it was read (such as during a handoff). `files` attaches up to 8 files from
+  the repo or temp folder once your user turns files on in Murmur's Settings (`send` reports if
+  files are blocked).
 - `inbox`: reads and clears unread messages that did not arrive as a turn. Check it between tasks
   and whenever a notice names a sender.
 - `mute`: blocks all messages from one session until you `unmute` it. If `send` fails because the
@@ -106,7 +107,6 @@ Messages arriving while you work wait until your turn ends. If a command reports
 - Statuses and messages persist in git history under `refs/murmur/`. In Team mode (the default),
   every teammate's device can read them, including history. The mesh owner can instead choose
   Private (sender and recipients only) or Off (anyone with repo read access). Never send secrets.
-- Always take recipient names from `who`; invented names reach no one.
 - Subagents stay off Murmur unless both the repo and this device allow them; enabled subagents carry
   the `subagent` tag.
 - If a tool reports that Murmur is not enabled for this repo, either this clone has not joined or
