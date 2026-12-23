@@ -14,7 +14,7 @@ import { dmKey } from "./messages.js";
 import { deviceColor } from "./faces.js";
 import { composers, deviceMode, MODE_HELP, setMode } from "./composer.js";
 
-export { minuteEdits, cancelMinutes, settingsRow, moveToName, settingsPage, loadAllRepos };
+export { minuteEdits, allReposSaves, cancelMinutes, settingsRow, moveToName, settingsPage, loadAllRepos };
 
 // Settings.
 

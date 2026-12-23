@@ -39,6 +39,11 @@ const src = fs.readFileSync(process.argv[2], "utf8");
     console.log(label + ": " + reads + " read, " + renders + " render, timers " + timers.map((t) => t.ms).join(" ") + ", unread " + unread + ", new " + mark);
     reads = 0; renders = 0;
   };
+  ctx.ui.appFront = false; // the desktop app's window can be seen, and isn't in front
+  ctx.markOpenRead();
+  await settle();
+  show("not in front");
+  ctx.ui.appFront = true;
   ctx.markOpenRead();
   await settle();
   show("fails");
@@ -59,9 +64,11 @@ const src = fs.readFileSync(process.argv[2], "utf8");
 // A conversation open while /api/read fails (#652): the page marks it unread again, and asks once
 // more only after a poll's wait, not at once from the render that shows it unread, which would ask
 // and redraw again without pause. A conversation opened during the wait still marks where its
-// unread messages start ("New"), and is read once the wait is over.
+// unread messages start ("New"), and is read once the wait is over. In the desktop app, nothing is
+// read while its window isn't the one in front.
 func TestAFailedReadWaitsBeforeAskingAgain(t *testing.T) {
 	wantLines(t, runPage(t, markReadHarness, "POLL_MS", "AuthError", "api", "pageHidden", "unreadIds", "markOpenRead"), []string{
+		"not in front: 0 read, 0 render, timers , unread m1 m2, new none",
 		"fails: 1 read, 2 render, timers 3000, unread m1 m2, new c/m1",
 		"fails again: 1 read, 2 render, timers 3000, unread m1 m2, new c/m1",
 		"another opened: 0 read, 1 render, timers 3000, unread m1 m2, new d/m2",

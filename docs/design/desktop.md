@@ -32,6 +32,10 @@ Any page in the window could call them, so they can only set a title and a count
 notification, open an http or https address in the browser, or record a host (which can take the
 window only to a joined clone's page).
 
+On Windows two more let the page go while nobody can see it (Asleep, below): the window calls the
+page's `murmurSleep`, and the page answers with `murmurSleeps` if it can go. The window takes that
+only as an answer to its own question, and only for a page on this machine.
+
 The page decides what is news. The window decides whether the person is looking, from the system:
 
 - Windows: whether it is the window in front.
@@ -39,6 +43,39 @@ The page decides what is news. The window decides whether the person is looking,
   Space it often stays active out of sight, #711).
 - Linux: the page's own guess (`document.hasFocus()`), which is unreliable in a minimized WebView2,
   so it is used only here.
+
+## Asleep, on Windows
+
+Added 2026-12-23. Nearly all of the app's memory is the browser engine's, whatever page it shows, so
+the app keeps an engine only while someone could be looking at it.
+
+- *When:* once no part of the window has been in sight for a minute: minimized, on another virtual
+  desktop, or wholly under other windows. A window that shows at the edge stays awake, and one under
+  an overlay, which can be clear where it draws nothing, counts as in sight.
+- *What goes:* the web view and its five processes. The window is the app's own (`hostWindow`), with
+  the web view embedded, because glaze's own window goes with its web view. Asleep, it is the plain
+  colour of the page's background.
+- *What the page has to say first:* it holds nothing that would be lost, such as a draft, a choice
+  half made, a change the daemon hasn't answered, a failure it shows or a file on its way. If it
+  does, the window asks again a minute later. Otherwise it writes down where it was (view,
+  conversation, filters, scroll), which the window gives the next page in its address, after the
+  `#`, so it never reaches a server or a log.
+- *Meanwhile* the app asks the daemon `GET /api/unread` every 15 seconds, as often as a hidden page
+  polls, and keeps the count and the notifications going itself. The call counts as the app's, so
+  the daemon stays (Keeping its daemon, below).
+- *Waking:* at once when the window is brought up, within a second when another window moves off it.
+  The page is drawn about 0.7 seconds after the window is restored, and about a second after another
+  window leaves it. Until then the window stays its plain colour: a small window over the web view
+  hides the engine's own near black first frame, and the page shows nothing before its first poll.
+- *When the daemon is down* as the window comes back, it stays plain until the daemon answers, for up
+  to 15 seconds: the engine would show its own error page and lose the place.
+- *Not taking the focus:* glaze moves the focus into each web view it makes, which brought the window
+  in front of the one the person was typing in. So a window that isn't in front is disabled until its
+  web view is made; a click on it in that time brings it up. The page in it reads nothing until the
+  window is in front.
+
+macOS and Linux keep their page. There the engine belongs to the system, and none of this has been
+measured.
 
 ## The web view: glaze
 
@@ -164,10 +201,20 @@ window forward rather than opening a second.
 - Untested on macOS: the window opening from the bundle, and the privacy prompts a bundle that
   starts git and a daemon on repos in `~/Documents` or `~/Desktop` brings.
 
-## What it costs (2026-11-15)
+## What it costs
 
 - **Size.** `mur` grows by under 1 MB. Linux's is unchanged.
 - **Memory.** On Windows the app is lighter than a browser started for the page, heavier than a tab.
+  Physical and reserved memory of all its processes, with the devserver's page (2026-12-23):
+
+  | | without sleep | with it |
+  |---|---|---|
+  | in use | 105 / 163 MB | 106 / 164 MB |
+  | minimized for two minutes | 62 / 154 MB | 7 / 20 MB |
+
+  Asleep it also uses no CPU to speak of, against 2 to 3% of a core for a minimized page.
+  - *In use* it can't get much lighter with a web view in it: the engine with an empty page takes
+    about 60 MB. Going below that means drawing the interface without a browser engine.
   - *Not the window in use* (#1650, 2026-12-22): after 30 seconds without the focus, covered or not,
     the app sets WebView2's memory target to low, and back to normal within a second of having it
     again. With a short conversation open, physical memory went from 104 to 72 MB within about 75

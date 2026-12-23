@@ -64,6 +64,14 @@ func (f *fakeSource) Messages(ctx context.Context, cursor string) ([]Message, st
 	return []Message{{ID: "m1", From: "quiet-otter", To: "*", ToKind: ToAll, Subject: "hi"}}, "c1", f.state.Account.Groups, nil
 }
 
+func (f *fakeSource) Unread(ctx context.Context) ([]UnreadMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.watched = append(f.watched, Watched(ctx))
+	f.inApp = append(f.inApp, InApp(ctx))
+	return []UnreadMessage{{ID: "m1", From: "quiet-otter", Subject: "the demo"}}, nil
+}
+
 func (f *fakeSource) Activity(ctx context.Context, cursor string) ([]Activity, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -296,6 +304,7 @@ func TestTokenRequired(t *testing.T) {
 	routes := []struct{ method, path, body string }{
 		{"GET", "/api/state", ""},
 		{"GET", "/api/messages", ""},
+		{"GET", "/api/unread", ""},
 		{"GET", "/api/activity", ""},
 		{"GET", "/api/settings", ""},
 		{"PUT", "/api/settings", `{"wake":{"when":"never"}}`},
@@ -740,6 +749,29 @@ func TestAppPageSaysSo(t *testing.T) {
 	defer src.mu.Unlock()
 	if !reflect.DeepEqual(src.inApp, []bool{true, true}) || !reflect.DeepEqual(src.watched, []bool{true, false}) {
 		t.Errorf("inApp = %v, watched = %v; want [true true] and [true false]", src.inApp, src.watched)
+	}
+}
+
+// The desktop app asks for the unread messages itself while its page is let go: a call from the app,
+// with nobody looking.
+func TestUnreadForTheAppWithNoPage(t *testing.T) {
+	src := newFake()
+	h := start(t, src, noPRs)
+	req, _ := http.NewRequest("GET", h.srv.URL+"/api/unread", nil)
+	MarkApp(req, testToken)
+	resp, err := h.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if got := strings.TrimSpace(string(body)); got != `{"unread":[{"id":"m1","from":"quiet-otter","subject":"the demo"}]}` {
+		t.Errorf("unread: %d %s", resp.StatusCode, got)
+	}
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if !reflect.DeepEqual(src.inApp, []bool{true}) || !reflect.DeepEqual(src.watched, []bool{false}) {
+		t.Errorf("inApp = %v, watched = %v; want [true] and [false]", src.inApp, src.watched)
 	}
 }
 

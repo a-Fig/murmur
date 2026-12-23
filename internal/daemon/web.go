@@ -478,6 +478,16 @@ func (d *Daemon) cursorSeq(cursor string) (uint64, error) {
 	return seq, nil
 }
 
+// senderLocked is the name the page shows for e's sender: a person's is the one the message carries,
+// or the one their device gives, if it is theirs. Caller holds mu.
+func (d *Daemon) senderLocked(e bus.Event, label func(string) string) string {
+	if bus.IsPerson(e.From) {
+		name, _ := d.personSenderLocked(e)
+		return nameOr(name, e.From)
+	}
+	return label(e.From)
+}
+
 // Messages returns the messages after cursor, oldest first as this daemon read them, which is not
 // by the senders' clocks. Once earlier ones are read back from the logs (history.go), all the page
 // has are in the order of their senders' clocks, as what is read back has no order of arrival; the
@@ -498,18 +508,13 @@ func (s pageSource) Messages(ctx context.Context, cursor string) ([]web.Message,
 	label := d.labelerLocked()
 	out := make([]web.Message, 0, len(d.msgs)-first)
 	for _, m := range d.msgs[first:] {
-		msg := web.Message{ID: m.id, From: label(m.e.From), Subject: m.e.Subject, Body: m.e.Body, At: m.e.At,
+		msg := web.Message{ID: m.id, From: d.senderLocked(m.e, label), Subject: m.e.Subject, Body: m.e.Body, At: m.e.At,
 			FromAddr: m.e.From, ToAddr: m.e.To, FromPerson: bus.IsPerson(m.e.From), ToPerson: bus.IsPerson(m.e.To)}
 		for _, f := range m.e.Files {
 			if d.refuses(&d.pageRecv, m.e) {
 				break // Receive files is off (#765)
 			}
 			msg.Files = append(msg.Files, web.File{Name: f.Name, Size: f.Size})
-		}
-		if msg.FromPerson {
-			// The name the message carries, or the one their device gives, if it is theirs.
-			name, _ := d.personSenderLocked(m.e)
-			msg.From = nameOr(name, m.e.From)
 		}
 		switch {
 		case m.e.To == "*":

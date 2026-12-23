@@ -33,8 +33,6 @@ var (
 
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procSendMessageW             = user32.NewProc("SendMessageW")
-	procSetWindowLongPtrW        = user32.NewProc("SetWindowLongPtrW")
-	procCallWindowProcW          = user32.NewProc("CallWindowProcW")
 	procRegisterWindowMessageW   = user32.NewProc("RegisterWindowMessageW")
 	procShowWindow               = user32.NewProc("ShowWindow")
 	procIsIconic                 = user32.NewProc("IsIconic")
@@ -102,7 +100,6 @@ type winNative struct {
 	// tray icon and the dot are lost with the old taskbar.
 	taskbarCreated uintptr
 	buttonCreated  uintptr
-	oldProc        uintptr
 
 	taskbar unsafe.Pointer // ITaskbarList3, or nil
 	noLow   bool           // the web view's memory target can't be set (lowMemory)
@@ -117,8 +114,8 @@ type winNative struct {
 // of text and a few images needs no isolated GPU. Compositing is done in software with it: with GPU
 // compositing in the browser process, the right-click menu never reaches the screen (#1272), though
 // it opens and takes keys. Someone who sets the variable themselves is left to it. The runtime
-// reads it as the web view is made; what it returns puts it back, so the daemons and browsers the
-// app starts don't inherit it.
+// reads it as the web view is made; what it returns puts it back, so what the app starts later
+// doesn't inherit it.
 func beforeWindow() (after func()) {
 	setProcessAppID() // the Start menu shortcut's (launcher_windows.go)
 	const env = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
@@ -128,9 +125,6 @@ func beforeWindow() (after func()) {
 	os.Setenv(env, "--in-process-gpu --disable-gpu-compositing")
 	return func() { os.Unsetenv(env) }
 }
-
-// The window procedure is installed once per process, and its callback can't be freed.
-var current *winNative
 
 // systemTellsFront: Windows says which window is in front, so the page is told (#638).
 const systemTellsFront = true
@@ -148,23 +142,24 @@ func newNative(w glaze.WebView) native {
 	}
 	n.taskbarCreated = registerMessage("TaskbarCreated")
 	n.buttonCreated = registerMessage("TaskbarButtonCreated")
-	current = n
-	gwlpWndProc := -4
-	n.oldProc, _, _ = procSetWindowLongPtrW.Call(uintptr(n.hwnd), uintptr(gwlpWndProc), syscall.NewCallback(wndProc))
+	if h, ok := w.(*hostWindow); ok {
+		h.native = n
+	}
 	n.taskbar = newTaskbarList()
 	n.addTray()
 	return n
 }
 
-func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
-	n := current
+// message takes the messages that are the icon's and the taskbar's, and says whether that is all
+// there is to do about one.
+func (n *winNative) message(msg, lp uintptr) bool {
 	switch {
 	case msg == trayMsg:
 		switch lp & 0xffff {
 		case wmLButtonU, ninSelect, ninKeySelect, ninBalloonUserClick:
 			n.show()
 		}
-		return 0
+		return true
 	case msg == n.taskbarCreated && msg != 0:
 		n.mu.Lock()
 		n.tray = false
@@ -173,8 +168,7 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case msg == n.buttonCreated && msg != 0:
 		n.overlay()
 	}
-	r, _, _ := procCallWindowProcW.Call(n.oldProc, hwnd, msg, wp, lp)
-	return r
+	return false
 }
 
 func (n *winNative) show() {
@@ -208,7 +202,7 @@ func (n *winNative) data() notifyIconData {
 }
 
 // addTray puts the icon in the notification area. No lock is held across a shell call: Explorer
-// may send the window a message meanwhile, which runs wndProc on this thread.
+// may send the window a message meanwhile, which runs hostProc on this thread.
 func (n *winNative) addTray() {
 	d := n.data()
 	d.uFlags = nifMessage | nifIcon | nifTip | nifShowTip

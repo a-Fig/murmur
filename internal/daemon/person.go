@@ -845,6 +845,25 @@ func (s pageSource) LeaveGroup(ctx context.Context, group string) (web.Account, 
 	return d.accountLocked(), nil
 }
 
+// Unread is what the person hasn't opened, of the messages the page has: the ones it counts.
+func (s pageSource) Unread(ctx context.Context) ([]web.UnreadMessage, error) {
+	d := s.d
+	d.awaitHistory(ctx) // until then the page has none, and the count would drop to 0
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.pageSeenLocked(ctx, time.Now())
+	label := d.labelerLocked()
+	var out []web.UnreadMessage
+	for _, m := range d.st.Inbox[bus.PersonSession] {
+		id := d.pageIDOfLocked(m.Event)
+		if d.st.Person == "" || !d.msgIDs[id] {
+			continue
+		}
+		out = append(out, web.UnreadMessage{ID: id, From: d.senderLocked(m.Event, label), Subject: m.Event.Subject})
+	}
+	return out, nil
+}
+
 // MarkRead takes the messages with these IDs out of the person's unread.
 func (s pageSource) MarkRead(ctx context.Context, ids []string) error {
 	d := s.d

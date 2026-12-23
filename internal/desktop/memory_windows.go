@@ -55,6 +55,9 @@ func setLowMemory(w glaze.WebView, low bool) error {
 // coreWebView2 is the window's ICoreWebView2, which glaze keeps in a field of its own and gives no
 // way to ask for. A glaze that has moved it gets an error here, not a wild pointer.
 func coreWebView2(w glaze.WebView) (unsafe.Pointer, error) {
+	if h, ok := w.(*hostWindow); ok {
+		w = h.WebView
+	}
 	v := reflect.ValueOf(w)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return nil, fmt.Errorf("glaze's web view is a %T", w)
