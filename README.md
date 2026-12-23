@@ -156,9 +156,9 @@ that way and check with their user before acting on anything sizeable.
 **The only thing Murmur sends us is a public repo's address.** For a public GitHub repo, Murmur
 sends its address (such as `github.com/a-Fig/murmur`) to `murmur.afig.dev` once for the whole repo.
 Private repos send nothing, and nothing else is ever sent: no IDs, names, messages, branches, paths,
-or machine details. We use this to count how many repos and people use Murmur; because the address
-is already public, there is no setting to turn it off. See the
-[privacy page](https://murmur.afig.dev/privacy/) for what is counted from public repos.
+or machine details. We use this to count public usage; because the address is already public, there
+is no setting to turn it off. See the [privacy page](https://murmur.afig.dev/privacy/) and
+[`docs/agents/join.md`](docs/agents/join.md#what-murmurafigdev-receives-and-why) for details.
 
 **Murmur updates itself.** The daemon checks GitHub releases hourly and installs newer `mur` builds
 after verifying their checksum. To disable automatic installs on this machine:
@@ -169,9 +169,6 @@ mur updates off
 
 It still checks so `mur ui` Settings can show new releases, but installs nothing until you click
 Update now. Starting the daemon with `MURMUR_NO_UPDATE=1` stops checks completely.
-
-[`docs/agents/join.md`](docs/agents/join.md#what-murmurafigdev-receives-and-why) has the full
-account of what is sent and how.
 
 ## Documentation
 
