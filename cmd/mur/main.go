@@ -124,8 +124,8 @@ For agents that cannot open the links in the repo's section:
 
 Started by other programs:
   mur mcp [--agent NAME]        run the stdio MCP server (one per agent session)
-  mur hook [AGENT]              run an agent hook (claude-code by default, or codex, grok, kiro, muse,
-                                opencode, pi); reads payload JSON from stdin
+  mur hook [AGENT]              run an agent hook (omit AGENT for Claude Code, or pass codex, grok, kiro,
+                                muse, opencode, or pi); reads payload JSON from stdin
   mur hook --event EVENT antigravity
                                 run Antigravity's hook for EVENT; reads payload JSON from stdin
   mur tool --agent hermes TOOL  run one MCP tool call for a plugin-driven agent (Hermes), reading JSON
