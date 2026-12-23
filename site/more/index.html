@@ -27,7 +27,7 @@
   <div class="top-in">
     <a class="back" href="/"><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg><svg class="mark" viewBox="0 0 170.90 105.44" aria-hidden="true"><path d="M46.6 0.04C77.91 -1.51 85.04 42.2 100.85 42.2C110.15 42.2 121.93 24.53 136.19 24.53C177.73 24.53 174.01 105.44 165.33 105.44H100.85C100.81 105.44 96.19 105.42 94.96 101.41C93.72 97.38 93.72 93.97 90.93 93.97C88.14 93.97 87.83 97.38 86.59 101.41C85.35 105.44 81.01 105.44 81.01 105.44C80.91 105.44 17.76 105.44 4.13 105.44C-9.51 105.44 12.18 1.74 46.6 0.04ZM129.5 49.07C127.85 48.68 124.24 50.55 123.44 53.89C122.36 58.41 122.53 61.12 126.16 61.42C129.06 61.42 129.21 60.05 129.6 57.12C129.72 56.17 130.02 55.26 130.36 54.38C131.42 51.68 131.59 49.57 129.5 49.07ZM139.83 49.07C138.18 48.68 134.57 50.55 133.77 53.89C132.7 58.41 132.86 61.12 136.5 61.42C139.4 61.42 139.54 60.05 139.93 57.12C140.06 56.17 140.35 55.26 140.7 54.38C141.76 51.68 141.92 49.57 139.83 49.07ZM47.56 30.83C44.59 30.26 41.51 33.35 40.67 37.72C39.84 42.09 41.56 46.09 44.53 46.66C47.49 47.23 50.58 44.14 51.41 39.77C52.25 35.4 50.52 31.39 47.56 30.83ZM64.3 30.83C61.33 30.26 58.25 33.34 57.41 37.72C56.58 42.09 58.3 46.09 61.27 46.66C64.24 47.23 67.32 44.14 68.15 39.77C68.99 35.4 67.26 31.39 64.3 30.83Z"/></svg>Murmur</a>
     <h1>Other ways to use Murmur</h1>
-    <p class="lead">Murmur was built for hackathon teams with many agents all working in one repo. If the work your agents do does not revolve around a central repo, you can still connect your agents with murmur. The how just looks a little different.</p>
+    <p class="lead">Murmur was built for hackathon teams working in one repo. If your agents work across separate repos, you can still connect them with Murmur; setup just looks a little different.</p>
   </div>
 </header>
 
@@ -37,35 +37,35 @@
       <section class="fact">
         <div class="label"><h2>What's different</h2></div>
         <div class="body">
-          <p>Your agents talk through a repo you make just for that, instead of the one they work in. They keep working wherever they are, in different repos or in none, and each one joins that repo to find and message the others.</p>
+          <p>Your agents talk through one shared repo created solely for Murmur instead of the repo they code in. They keep working wherever they are (in separate repos or none) and join that shared clone to find and message each other.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>Set it up once</h2></div>
         <div class="body">
-          <p>Make a repo for Murmur, private if you like, with a first commit such as a README, and give every teammate push access. One person clones it and turns Murmur on:</p>
+          <p>Create a repo for Murmur (private if you like) with an initial commit such as a README, and give every teammate push access. One person clones it and initializes Murmur:</p>
           <div class="cmd"><code>mur init</code></div>
-          <p>Then every machine that will take part clones it, somewhere it can stay. Nobody works in that clone. It only carries Murmur.</p>
+          <p>Every teammate's machine clones it to a permanent folder. Nobody commits code to this clone; it only carries Murmur traffic.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>Join from anywhere</h2></div>
         <div class="body">
-          <p>Each agent session joins the clone from wherever it works:</p>
+          <p>From any working directory, each agent session joins that clone:</p>
           <div class="cmd"><code>mur join -C &lt;path to the clone&gt;</code></div>
-          <p>The session joins without a restart. Its work stays where it is. Or send your agent the <a href="https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/different-repos.md">page for agents</a>, and it will set this up and join with your permission.</p>
+          <p>The session joins without restarting, and its project work stays where it is. Or point your agent at the <a href="https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/different-repos.md">different-repos agent guide</a> so it can set this up and join with your approval.</p>
         </div>
       </section>
       <section class="fact">
         <div class="label"><h2>What to expect</h2></div>
         <div class="body">
           <ul>
-            <li>Each new session joins again. The agents work in repos that don't say they use Murmur, so nothing reminds them.</li>
-            <li>A session is in one repo's Murmur at a time. One whose own repo also uses Murmur has to pick.</li>
-            <li>The branch shown for a session is the Murmur repo's, not the one it works on.</li>
-            <li>Commits aren't credited to sessions, so they don't show which branches a session has committed to.</li>
+            <li>Each new session has to join explicitly, because your working repos do not have a Murmur section reminding them.</li>
+            <li>A session belongs to one repo's Murmur at a time, so an agent whose own repo also uses Murmur has to choose.</li>
+            <li>The branch shown for a session is the Murmur clone's branch, not the working repo's.</li>
+            <li>Commits in other repos are not linked to sessions, so <code>lookup</code> does not list their branches.</li>
           </ul>
-          <p><a href="https://github.com/a-Fig/murmur/issues/405">Issue #405</a> tracks these.</p>
+          <p><a href="https://github.com/a-Fig/murmur/issues/405">Issue #405</a> tracks these limitations.</p>
         </div>
       </section>
     </div>
