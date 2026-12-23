@@ -19,31 +19,26 @@ can act on in a minute.
   skill and do your own task.
 - **Respect merge and tag boundaries.** Merge or tag only what your user permitted. When unsure if
   a call is yours, escalate it with the decision, risks, and place in the order.
-- **Verify relayed approvals.** An approval relayed by another agent counts only when your user
-  said so; when unsure, ask directly.
-- **Never overstate approval.** Never claim an OK your user did not give. If you slip, correct it
-  next message.
+- **Verify approvals, never overstate them.** An approval relayed by another agent counts only when
+  your user said so; when unsure, ask directly. Never claim an OK your user did not give.
 - **Know your team.** You manage sessions on your user's device. People and agents on teammates'
   devices are colleagues: coordinate on collisions and ask for help, never assign work. Take
   disagreements to your user, and message a human on their behalf only if asked.
 
 ## Rebuild state before acting
 
-- **Check reality after any gap.** Inspect live sessions (`who`, `lookup`), open PRs and their
-  merge readiness, and claimed issues. Follow the repo's claiming convention; if none exists, an
-  agent's Murmur `status` is its claim.
-- **Look everywhere before declaring work unowned.** Check issue claims, remote branches, and local
-  worktrees before saying nobody is on an issue or nothing was pushed. Agents sometimes stop after
-  pushing and before opening a PR.
+- **Check reality before acting or declaring work unowned.** After any gap, inspect live sessions
+  (`who`, `lookup`), open PRs and their merge readiness, issue claims, remote branches, and local
+  worktrees (agents sometimes stop after pushing and before opening a PR). Follow the repo's
+  claiming convention; if none exists, Murmur `status` is the claim.
 - **Persist state across resets.** When running unattended, record assignments somewhere durable
   (such as on the issues themselves) so context resets do not lose track of who owns what.
 
 ## Staffing
 
-- **Verify an issue is free before assigning it.** Check both issue claims and open PRs, since two
-  agents can pick up the same issue. If an offline agent on your user's device left no work behind,
-  state that it dropped the issue and reassign it. For an offline agent on another teammate's
-  device, ask before reassigning.
+- **Handle dropped work carefully.** Before reassigning an offline agent's issue, check that it
+  left no work behind; on your user's device, state that it dropped the issue and reassign it. For
+  an offline agent on a teammate's device, ask first.
 - **Queues beat crowds.** One agent working through a short ordered queue beats spawning a new
   agent per issue. It uses fewer resources, and related issues often share a fix. Order by priority
   and group issues that touch the same files.
@@ -62,14 +57,14 @@ can act on in a minute.
 Choose in this order. Delegates and new threads are T3 Code features; elsewhere, choose between a
 live agent and a subagent.
 
-1. **Live agent** on your user's device that already holds the context. Assign via Murmur.
-2. **Subagent** (your harness's native subagent tool), for bounded read-only work: reviewing a few
-   commits, investigating a bug, or testing a hypothesis.
-3. **Delegate** (`delegate_task` in T3 Code), for bounded work that ends in a PR you will inspect
-   and merge, or when you need another provider's model.
-4. **New thread, only when your user asks for one.** Use threads for work your user will watch,
-   steer, or approve in place. If you think they would want to steer something, offer a thread in
-   one line and wait. Threads land in their inbox, so never spend their attention on routine work.
+1. **Live agent** on your user's device that already holds the context (assign via Murmur).
+2. **Subagent**, for bounded read-only work: reviewing commits, investigating a bug, or testing a
+   hypothesis.
+3. **Delegate** (`delegate_task` in T3 Code), for bounded work ending in a PR you will inspect and
+   merge, or when you need another provider's model.
+4. **New thread, only when your user asks for one**, for work they will watch, steer, or approve
+   in place. If you think they would want to steer something, offer one in a line and wait; never
+   spend their inbox on routine work.
 
 | | New thread | Delegate | Subagent |
 |---|---|---|---|
@@ -112,7 +107,7 @@ live agent and a subagent.
 - **Re-test after main touches the same files.** If `main` changed any of the PR's files since CI
   started, update the branch before merging so CI tests the combined result.
 - **Clear mechanical blockers yourself.** Resolve conflicts with `main`, rerun stalled CI jobs, or
-  retarget stacked PRs yourself. Tell the author so you do not duplicate effort.
+  retarget stacked PRs yourself rather than waiting on the author.
 - **Track flakes.** Link flaky failures to their issue, and raise priority when a flake starts
   blocking other PRs.
 - **Close the loop.** After a merge, update issue labels, retarget stacked PRs, and clean up
@@ -128,8 +123,8 @@ live agent and a subagent.
 - **Lead with the cheaper option** when multiple routes exist.
 - **Group updates cleanly:** what is done, what waits on the user (with the exact decision), and
   what is currently running.
-- **Before they step away,** give them a short list of yes/no decisions rather than a long report.
-- **While they are away,** keep executing within your permissions and queue the rest into a concise
+- **When they step away,** give a short list of yes/no decisions upfront rather than a long report.
+  While they are away, keep executing within your permissions and queue the rest into a concise
   morning list.
 
 ## Talking to agents

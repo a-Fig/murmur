@@ -53,7 +53,7 @@ Messages usually arrive as a turn starting with `Message from quiet-otter (...) 
   One complete message beats a back-and-forth.
 - `files`: attach a screenshot, log, or diff (from this repo or the temp folder) when the file is
   clearer than text. Check `lookup` first to see whether the recipient accepts files.
-- **Skip noise.** Do not send thanks or routine progress updates.
+- **Skip noise.** Do not send routine progress updates.
 - **Never send secrets.** Statuses and messages remain permanently in git history and are readable
   by teammates (or by anyone with repo read access in some setups).
 
