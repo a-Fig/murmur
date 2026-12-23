@@ -119,7 +119,8 @@ bypass checks, and never join on a teammate's behalf.
 - **"doesn't say what its default branch is"**: ask your user to run
   `git remote set-head <remote> <branch>`, then rerun `mur init`.
 - **`AGENTS.md` or `CLAUDE.md` "is a symbolic link to … outside the repo" or "isn't a file"**:
-  offer `mur init --no-push` so your user can edit and commit locally; run it only on a yes.
+  offer `mur init --no-push`, which edits the files locally so your user can commit them by hand;
+  run it only on a yes.
 
 Because `mur init` creates the remote refs before pushing the branch commit, the last four errors
 still leave the repo joinable: proceed to step 4 if your user wants, and add the section later.

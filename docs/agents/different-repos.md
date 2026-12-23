@@ -41,8 +41,9 @@ Tell your user in your own words:
 - **New sessions must join explicitly.** Because your working repos do not contain a Murmur
   section, new sessions will not know to join on their own. Starting a session with
   `"join Murmur at <path to the clone>"` lets it find these steps via `join.md`.
-- **One mesh per session.** A session belongs to one repo's Murmur at a time. Joining the shared
-  clone leaves Murmur in any other repo.
+- **One mesh per session.** A session belongs to one repo's Murmur at a time. If the repo you are
+  working in also uses Murmur, joining the shared clone disconnects this session from that repo's
+  mesh.
 - **Include the repo name in `status`.** The branch shown in `who` is the Murmur clone's branch,
   not your working repo's, so name your active repo and task in `status`.
 - **No commit attribution.** Commits made in other repos are not linked to your session, so `lookup`
