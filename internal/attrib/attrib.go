@@ -127,7 +127,7 @@ func readHEADFile(path string) (symref, sha string, ok bool) {
 	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > 1024 {
 		return "", "", false
 	}
-	b, err := os.ReadFile(path)
+	b, err := readShared(path)
 	if err != nil {
 		return "", "", false
 	}

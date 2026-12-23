@@ -1,7 +1,6 @@
 package attrib
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -38,15 +37,20 @@ func readBranch(commonDir, name string) (id string, ok bool) {
 		}
 	}
 	path := filepath.Join(commonDir, filepath.FromSlash(name))
-	id, symref, err := readRef(path)
-	if err == nil {
-		return id, symref == ""
+	fi, err := os.Lstat(path)
+	switch {
+	case err == nil && fi.Mode().IsRegular():
+		id, symref, err := readRef(path)
+		if err == nil {
+			return id, symref == ""
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", false
+		}
+	case err == nil && fi.IsDir(): // other branches are named under this one's name, or were
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", false // a link, a pipe, or unreadable
 	}
-	// A folder is there while other branches are named under this one's name, or were.
-	if fi, statErr := os.Stat(path); !errors.Is(err, fs.ErrNotExist) && (statErr != nil || !fi.IsDir()) {
-		return "", false
-	}
-	id = ""
 	ok = packedRefs(commonDir, func(ref []byte, at string) {
 		if string(ref) == name {
 			id = at
@@ -176,17 +180,16 @@ func readRef(path string) (id, symref string, err error) {
 	return text, "", nil
 }
 
-// packedRefs calls each with every ref in packed-refs; name is only good until each returns. A line is "<object ID> <ref>"; the others are the header and, after an annotated tag, "^" and
-// the commit it peels to.
+// packedRefs calls each with every ref in packed-refs; name is only good until each returns. A line
+// is "<object ID> <ref>"; the others are the header and, after an annotated tag, "^" and the commit
+// it peels to. The file is closed before it is parsed, so git waits less to replace it.
 func packedRefs(commonDir string, each func(name []byte, id string)) bool {
-	f, err := openShared(filepath.Join(commonDir, "packed-refs"))
+	b, err := readShared(filepath.Join(commonDir, "packed-refs"))
 	if err != nil {
 		return errors.Is(err, fs.ErrNotExist)
 	}
-	defer f.Close()
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
-		line := lines.Bytes()
+	for line := range bytes.Lines(b) {
+		line = bytes.TrimRight(line, "\r\n")
 		if len(line) == 0 || line[0] == '#' || line[0] == '^' {
 			continue
 		}
@@ -197,7 +200,17 @@ func packedRefs(commonDir string, each func(name []byte, id string)) bool {
 		}
 		each(name, id)
 	}
-	return lines.Err() == nil
+	return true
+}
+
+// readShared is os.ReadFile through openShared.
+func readShared(path string) ([]byte, error) {
+	f, err := openShared(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
 }
 
 // fileReaders is how many files or folders are read at once. In a Windows clone with 159 worktrees

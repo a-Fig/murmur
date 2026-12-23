@@ -293,8 +293,28 @@ func TestTipsAreTheOnesGitLists(t *testing.T) {
 		write("refs/custom/odd", text)
 		check(name, false)
 	}
-	os.Remove(filepath.Join(common, "refs", "custom", "odd"))
+	odd := filepath.Join(common, "refs", "custom", "odd")
+	os.Remove(odd)
 	check("the odd file gone", true)
+	if err := os.Symlink(filepath.Join(common, "refs", "remotes", "origin", "main"), odd); err == nil { // Windows may forbid it
+		check("a link", false)
+		os.Remove(odd)
+	}
+
+	// git refuses to read any ref where packed-refs is damaged, so there is nothing to compare.
+	hgit(t, dir, "pack-refs", "--all")
+	packed := filepath.Join(common, "packed-refs")
+	if b, err := os.ReadFile(packed); err != nil {
+		t.Fatal(err)
+	} else if err := os.WriteFile(packed, append(b, "half a li"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ids, ok := readTips(context.Background(), common, common); ok {
+		t.Errorf("a damaged packed-refs was read as %v", ids)
+	}
+	if _, ok := readBranch(common, "refs/heads/main"); ok {
+		t.Error("a branch was read from a damaged packed-refs")
+	}
 }
 
 // Agents run git in every worktree of a clone while the refs are read. Reading them must not stop
