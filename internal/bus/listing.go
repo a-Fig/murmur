@@ -47,6 +47,7 @@ type lister struct {
 	repo   *Repo
 	client *http.Client
 	log    func(format string, args ...any)
+	limit  time.Duration // listingLimit, but for tests
 
 	mu      sync.Mutex
 	url     string    // where to ask, "" for git
@@ -59,7 +60,7 @@ type lister struct {
 // can (lister). log is told when the server's answer was no listing and git takes over. Call it
 // before the Repo is used, and Close when done with it.
 func (r *Repo) KeepConnection(log func(format string, args ...any)) {
-	r.lister = &lister{repo: r, log: log, client: &http.Client{
+	r.lister = &lister{repo: r, log: log, limit: listingLimit, client: &http.Client{
 		Transport: &http.Transport{
 			// HTTP/1.1, where a request that runs out of time closes its connection. One HTTP/2
 			// connection is kept for the next request, dead or not.
@@ -189,7 +190,7 @@ func (l *lister) sameWithout(scope, key string) bool {
 // ask sends git's ls-refs request (protocol v2) and reads the answer: a line for each ref, "<object
 // ID> <ref>", and an empty one at the end.
 func (l *lister) ask(ctx context.Context, address string) (map[string]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, listingLimit)
+	ctx, cancel := context.WithTimeout(ctx, l.limit)
 	defer cancel()
 	body := pktLine("command=ls-refs\n") + "0001" + pktLine("ref-prefix "+brand.RefRoot+"\n") + "0000"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(body))
@@ -213,7 +214,7 @@ func (l *lister) ask(ctx context.Context, address string) (map[string]string, er
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusNotFound:
 		return nil, errLogin
 	case resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != service+"result":
-		return nil, fmt.Errorf("the server answered %s, %s", resp.Status, resp.Header.Get("Content-Type"))
+		return nil, fmt.Errorf("the server answered %q, %q", resp.Status, resp.Header.Get("Content-Type"))
 	}
 	refs := map[string]string{}
 	in := bufio.NewReader(resp.Body)

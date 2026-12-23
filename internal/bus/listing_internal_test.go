@@ -80,6 +80,7 @@ func newListed(t *testing.T) *listed {
 	f.repo = &Repo{Git: gitx.Git{Dir: filepath.Join(f.clone, ".git")}, Remote: "origin"}
 	f.repo.KeepConnection(func(format string, args ...any) { f.said.Add(1); t.Logf(format, args...) })
 	t.Cleanup(f.repo.Close)
+	f.repo.lister.limit = time.Minute // git's http-backend can be slow to start on a busy machine
 	f.repo.lister.client.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
 	return f
 }
@@ -303,6 +304,7 @@ func TestListingOnAConnectionJustClosed(t *testing.T) {
 func TestListingFromAServerThatStalls(t *testing.T) {
 	for _, sends := range []string{"", pktLine(strings.Repeat("a", 40) + " " + brand.MeshPrefix + "x-0001\n")} {
 		f := newListed(t)
+		f.repo.lister.limit = listingLimit
 		over := make(chan struct{})
 		t.Cleanup(func() { close(over) }) // before the server's own Close, which waits for the answer
 		f.answer = func(w http.ResponseWriter, r *http.Request) {
