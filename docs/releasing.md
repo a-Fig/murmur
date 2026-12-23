@@ -36,6 +36,18 @@ git push origin v0.1.0
   and fails on a finding, so a newly announced vulnerability stops releases and nightlies until the
   line is raised to the Go that fixes it. The line is raised by hand. A laptop's
   `govulncheck ./...` judges the standard library by the laptop's Go, not the release's.
+- **One of Go's own files is patched** (2026-12-22, Tyler). `scripts/build-release.sh`, which builds
+  every release, compiles `crypto/internal/fips140/drbg` with a 32 MB buffer allocated at its first
+  use rather than kept as a package variable. Windows charges each process for that variable as it
+  starts, so without the patch `mur mcp` reserves 49 MB rather than 17. Linux and macOS charge
+  nothing for it and get the same patch.
+  - *A new Go whose file differs* fails the build, in the pull request that raises Go. The script's
+    header says what to do.
+  - *FIPS 140-3 mode* (`GODEBUG=fips140=on`, `only` or `debug`) is what uses the buffer, and it still
+    works: the first random read allocates it. No mur binary was ever a validated FIPS build, which
+    needs `GOFIPS140` naming a frozen module at build time.
+  - *Built on a laptop*, the script needs the Go in `go.mod` installed as itself. Go refuses an
+    overlay for a toolchain it downloaded into its module cache. A plain `go build` has no patch.
 - **To undo a release** (a bad build, or a test tag): `gh release delete <tag> --cleanup-tag --yes`.
   Re-running a tag's workflow needs its release deleted first, since the run creates the release.
   Installed daemons update hourly and never go back, so deleting stops further updates but doesn't

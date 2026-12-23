@@ -62,6 +62,7 @@ jobs:
           # too, as the one job every run has.
           sh scripts/ci-level-test.sh
           bash scripts/go-test-retry-test.sh
+          sh scripts/build-release-test.sh
           level=full
           if [ "$EVENT" = pull_request ]; then
             # One line per file: its name, a tab, and the name it was renamed from, which counts
@@ -120,6 +121,15 @@ jobs:
       # The desktop app is in a Linux build only with -tags desktop (docs/design/desktop.md).
       - if: env.GO == 'true'
         run: go vet -tags desktop ./internal/desktop ./cmd/mur
+      # Releases compile a patched copy of one of Go's files, for Windows' sake. This fails the pull
+      # request that raises Go to one the patch wasn't made from, not the release after it, and runs
+      # Go's own tests of the patched file in the mode that uses it (scripts/build-release.sh).
+      - name: Build mur as releases are
+        if: env.GO == 'true'
+        run: |
+          GOOS=windows GOARCH=amd64 sh scripts/build-release.sh "$RUNNER_TEMP/mur.exe"
+          overlay=$(sh scripts/build-release.sh --overlay "$RUNNER_TEMP/overlay")
+          GODEBUG=fips140=on go test -count=1 -overlay "$overlay" crypto/rand
       # The site's Worker and the files machines read on it (site/test), with the runner's own node,
       # before the Go tests, which take most of the job. A change to site/ alone stops here.
       - run: node --test --import ./site/test/register.mjs site/test/*.test.mjs
@@ -168,7 +178,7 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           bash scripts/go-test-retry.sh -count=1 -timeout 20m ./cmd/mur ./internal/client ./internal/hook ./internal/desktop
-          go build -trimpath -o "$RUNNER_TEMP/mur" ./cmd/mur
+          sh scripts/build-release.sh "$RUNNER_TEMP/mur"
           "$RUNNER_TEMP/mur" help > /dev/null
           echo '{}' | "$RUNNER_TEMP/mur" hook
 
