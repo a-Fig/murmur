@@ -98,8 +98,8 @@ the app keeps an engine only while someone could be looking at it.
   back into sight, never in a loop. Being drawn doesn't count as saying something: a page whose call
   hangs still draws where it was, composer and all. A page that has said anything is left alone, and
   so is one typed in, which the window's own script says even when the page's never ran. A page whose
-  daemon stops answering says so; one that can't be loaded (its daemon down) or is refused stays
-  silent, and is loaded again once, which loses nothing. The address gets a query of its own
+  daemon goes down after it loaded says so, as its calls fail; one that can't be loaded (its daemon
+  down) or is refused stays silent, and is loaded again once, which loses nothing. The address gets a query of its own
   (`?again=N`), as a navigation that only changes what follows the `#` stays within the page. The
   first start isn't watched: it takes 6 to 9 seconds on a cold machine.
 - *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that

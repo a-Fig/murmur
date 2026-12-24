@@ -197,8 +197,8 @@ func (a *app) openPage() {
 // stuck for good. A page that has said anything is never loaded again, and nor is one typed in,
 // which the window's own script says even if the page's never ran: a page whose call hangs still
 // draws where it was, composer and all. Being drawn doesn't count, for the same reason. A page whose
-// daemon stops answering says so; one that can't be loaded at all (its daemon down) or is refused
-// stays silent, and is loaded again once, which loses nothing.
+// daemon goes down after it loaded says so, as its calls fail; one that can't be loaded at all (its
+// daemon down) or is refused stays silent, and is loaded again once, which loses nothing.
 
 // pageSays takes a pageNote from the page, which says it is alive. Any goroutine.
 func (a *app) pageSays(n pageNote) {
