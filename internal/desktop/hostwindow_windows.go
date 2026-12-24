@@ -110,6 +110,7 @@ const (
 	wsClipChildren     = 0x02000000
 	cwUseDefault       = 0x80000000
 	swHide             = 0
+	swShow             = 5
 	scMinimize         = 0xF020
 	scKeyMenu          = 0xF100
 	idcArrow           = 32512
@@ -126,12 +127,14 @@ const (
 // host is the process's one hostWindow, for hostProc.
 var host *hostWindow
 
+const windowClass = "murmur_window"
+
 // newWebView makes the window, colour until there is a page in it, and its web view.
 func newWebView(opts glaze.Options, colour [3]byte) (glaze.WebView, error) {
 	runtime.LockOSThread() // a window belongs to the thread that made it
 	h := &hostWindow{opts: opts, colour: colour, shownTheme: noTheme}
 	host = h
-	class, _ := windows.UTF16PtrFromString("murmur_window")
+	class, _ := windows.UTF16PtrFromString(windowClass)
 	inst, _, _ := procGetModuleHandleW.Call(0)
 	cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
 	wc := struct {
@@ -155,6 +158,12 @@ func newWebView(opts glaze.Options, colour [3]byte) (glaze.WebView, error) {
 	if err := h.wake(); err != nil {
 		h.Destroy()
 		return nil, err
+	}
+	// The web view showed the window. But the first time a process shows one, Windows does what the
+	// process was started with instead, so one started hidden still is (#1672). One started
+	// minimized or maximized is left so.
+	if !isVisible(hwnd) {
+		procShowWindow.Call(hwnd, swShow)
 	}
 	return h, nil
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -68,6 +69,8 @@ var (
 	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
 	procCoUninitialize   = ole32.NewProc("CoUninitialize")
 	procSetProcessAppID  = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
+	procFindWindowExW    = user32.NewProc("FindWindowExW")
+	procShowWindowAsync  = user32.NewProc("ShowWindowAsync")
 	procAllowForeground  = user32.NewProc("AllowSetForegroundWindow")
 	clsidShellLink       = windows.GUID{Data1: 0x00021401, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
 	iidShellLinkW        = windows.GUID{Data1: 0x000214F9, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
@@ -203,6 +206,39 @@ func setProcessAppID() {
 // person has just used: the `mur app` they started, asking the open window to come forward.
 func allowForeground(pid int) {
 	procAllowForeground.Call(uintptr(pid))
+}
+
+// showHidden shows process pid's window if it is hidden. v0.5.10's always was (#1672), and its
+// process, which the update leaves running, says it came forward all the same. It is asked only
+// after that answer: until then a window may be hidden because it is still being made.
+func showHidden(pid int) {
+	hwnd := appWindow(pid)
+	if hwnd == 0 || isVisible(hwnd) {
+		return
+	}
+	procShowWindowAsync.Call(hwnd, swShow)
+	for range 20 { // it is the other process that shows it, and only then can it come to the front
+		time.Sleep(50 * time.Millisecond)
+		if isVisible(hwnd) {
+			procSetForegroundWindow.Call(hwnd)
+			return
+		}
+	}
+}
+
+// appWindow finds process pid's window, or 0.
+func appWindow(pid int) uintptr {
+	class, _ := windows.UTF16PtrFromString(windowClass)
+	for hwnd := uintptr(0); ; {
+		if hwnd, _, _ = procFindWindowExW.Call(0, hwnd, uintptr(unsafe.Pointer(class)), 0); hwnd == 0 {
+			return 0
+		}
+		var owner uint32
+		windows.GetWindowThreadProcessId(windows.HWND(hwnd), &owner)
+		if int(owner) == pid {
+			return hwnd
+		}
+	}
 }
 
 // FromBundle says whether this process is the app started from its macOS bundle: never here.
