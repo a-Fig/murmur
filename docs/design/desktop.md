@@ -84,8 +84,8 @@ the app keeps an engine only while someone could be looking at it.
   The page says its theme as it is let go, and each check reads the file; if they differ, the picture
   goes and the window is the new theme's background (`web.ThemeGround`, held to `style.css` by a
   test). The window is painted then, unseen: one coming out from under others isn't painted again,
-  as Windows keeps what it last drew. It reads the file as it is painted too, for a change in the
-  last second.
+  as Windows keeps what it last drew. It reads the file again as the window comes into sight and as
+  it is painted, for a change in the last second.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
 - *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that

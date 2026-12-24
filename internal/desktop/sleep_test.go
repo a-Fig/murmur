@@ -287,13 +287,18 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 // Each check without a page looks at the theme, which can be changed elsewhere meanwhile (#1663).
 func TestTheThemeIsCheckedWhileThereIsNoPage(t *testing.T) {
 	d := newUnreadDaemon(t)
-	a, v, _ := asleepAt(t, d.host())
+	a, v, n := asleepAt(t, d.host())
 	if v.rethemed != 0 {
 		t.Fatalf("checked %d times before a check", v.rethemed)
 	}
 	a.ticks(3)
 	if v.rethemed != 3 {
 		t.Errorf("checked %d times in 3 checks", v.rethemed)
+	}
+	n.hidden = false // and once more as it comes into sight, which may not paint it
+	a.inSight()
+	if v.rethemed != 4 {
+		t.Errorf("checked %d times, want 4", v.rethemed)
 	}
 }
 

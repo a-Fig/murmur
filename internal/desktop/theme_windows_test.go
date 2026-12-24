@@ -40,11 +40,10 @@ func TestTheWindowComesBackInTheNewTheme(t *testing.T) {
 		t.Error("the same change was seen twice")
 	}
 
-	// Changed while the window was behind, before the page was let go: the page still had Dim.
-	file = "light"
+	file = "murmur" // Dim's old name, which a file may still hold
 	h = asleep("dim")
-	if !h.checkTheme() || h.last != nil || h.colour != light {
-		t.Errorf("changed before the page was let go: picture %v, colour %v", h.last, h.colour)
+	if h.checkTheme() || h.last == nil {
+		t.Error("Dim's old name was taken for a change")
 	}
 
 	h = asleep("dim")

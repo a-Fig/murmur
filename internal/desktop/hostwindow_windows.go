@@ -341,9 +341,11 @@ func (h *hostWindow) Bind(name string, f any) error {
 func (h *hostWindow) onActivate(f func()) { h.activated = f }
 func (h *hostWindow) onSight(f func())    { h.inSight = f }
 
-// setColour is given the page's ground and theme as it is let go. Its picture, if it has one, is of
-// that theme too: the page takes another theme only while it can be seen, and coming to the front
-// drops the picture (hostProc).
+// setColour is given the page's ground and theme as it is let go. Its picture, if it has one, is
+// nearly always of that theme too: sleep takes a new one unless the window is minimized, and the
+// page takes another theme only once it is seen again, as coming to the front drops the picture
+// (hostProc). A window seen again without coming to the front, then minimized with no warning
+// (#1664), keeps a picture of the theme before.
 func (h *hostWindow) setColour(c [3]byte, theme string) {
 	h.colour, h.shownTheme = c, theme
 	if theme == "" { // a page from before #1663
