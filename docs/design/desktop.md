@@ -76,7 +76,9 @@ the app keeps an engine only while someone could be looking at it.
 - *The picture* is only ever in memory and costs about 0.7 MB, compressed. Until the window has been
   behind for half a minute it isn't compressed: 4 MB, or 33 MB for a whole 4K screen. It is taken as the
   window goes to sleep. A minimized window has none to take, so one is taken just before it is
-  minimized, and as the person goes to another window, for Win+D, which Windows doesn't announce.
+  minimized, and as the person goes to another window. Win+D minimizes it with no command first, so
+  that picture is taken as Windows moves it off the screen (`WM_WINDOWPOSCHANGING`), when it already
+  counts as minimized but can still be printed (#1664).
   With none, as when the window has changed size since, it is the plain colour of the page's
   background. A window that wakes on another repo is that colour too.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has

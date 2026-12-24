@@ -31,6 +31,7 @@ type hostWindow struct {
 	colour        [3]byte // what the window shows where there is no page
 	closing       bool
 	held          bool    // disabled, by hold
+	minimizing    bool    // SC_MINIMIZE is being carried out, which took its own picture
 	remaking      bool    // a web view is being made in a window that has been without one
 	lid           uintptr // the window over a web view whose page isn't drawn yet; 0, none
 	last          *picture
@@ -49,6 +50,20 @@ type binding struct {
 }
 
 type rect struct{ left, top, right, bottom int32 }
+
+// windowPos is a WINDOWPOS: where a window is about to be.
+type windowPos struct {
+	hwnd, after  uintptr
+	x, y, cx, cy int32
+	flags        uint32
+}
+
+// toMinimized says whether pos, a WM_WINDOWPOSCHANGING's, moves the window to where Windows keeps
+// minimized ones.
+func toMinimized(pos *windowPos) bool {
+	const minimizedAt, swpNoMove = -32000, 0x2
+	return pos != nil && pos.x == minimizedAt && pos.y == minimizedAt && pos.flags&swpNoMove == 0
+}
 
 var (
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
@@ -78,14 +93,15 @@ var (
 )
 
 const (
-	wmActivate   = 0x0006
-	wmClose      = 0x0010
-	wmEraseBkgnd = 0x0014
-	wmSetCursor  = 0x0020
-	wmSysCommand = 0x0112
-	wmCtlColor   = 0x0138    // WM_CTLCOLORSTATIC
-	runMsg       = wmApp + 2 // run what Dispatch was given; wmApp is glaze's, in a window it is embedded in
-	quitMsg      = wmApp + 3
+	wmActivate    = 0x0006
+	wmPosChanging = 0x0046
+	wmClose       = 0x0010
+	wmEraseBkgnd  = 0x0014
+	wmSetCursor   = 0x0020
+	wmSysCommand  = 0x0112
+	wmCtlColor    = 0x0138    // WM_CTLCOLORSTATIC
+	runMsg        = wmApp + 2 // run what Dispatch was given; wmApp is glaze's, in a window it is embedded in
+	quitMsg       = wmApp + 3
 
 	wsOverlappedWindow = 0x00CF0000
 	wsClipChildren     = 0x02000000
@@ -199,10 +215,24 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 		case wmSysCommand:
 			if wp&0xfff0 == scMinimize { // the button, the taskbar and the keyboard all come here first
 				h.remember()
+				// A second picture as Windows minimizes it (below) would be no newer, and after a window
+				// maximized and minimized at once it is of a page not yet drawn at the new size.
+				h.minimizing = true
+				r, _, _ := procDefWindowProcW.Call(hwnd, msg, wp, lp)
+				h.minimizing = false
+				return r
 			}
 			// Alt alone opens the window's menu, which would hold up the page being made until Escape.
 			if wp&0xfff0 == scKeyMenu && lp == 0 && (h.WebView == nil || h.lid != 0) {
 				return 0
+			}
+		case wmPosChanging:
+			// When Win+D minimizes the window, Windows sends no command first (#1664), and the window
+			// hears it has lost the front only once it is minimized, with nothing left to take a
+			// picture of. This is the moment between: it counts as minimized, but is still on the
+			// screen at its size.
+			if toMinimized(*(**windowPos)(unsafe.Pointer(&lp))) && !h.minimizing {
+				h.take()
 			}
 		case wmEraseBkgnd:
 			h.paint(wp)
@@ -356,11 +386,19 @@ func (h *hostWindow) sleep() {
 }
 
 // remember keeps a picture of the page, for when the window is minimized: there is none to take
-// then. Windows doesn't say so beforehand when it minimizes the window itself, as Win+D has it do, so
-// this is also for when the person goes to another window.
+// then. It is called as the window is about to be minimized, as it goes to sleep, and as the person
+// goes to another window.
 func (h *hostWindow) remember() {
-	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 && h.WebView != nil && h.lid == 0 {
-		if p := takePicture(h.hwnd); p != nil {
+	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 {
+		h.take()
+	}
+}
+
+// take keeps a picture of the page, if it is showing one.
+func (h *hostWindow) take() {
+	if h.WebView != nil && h.lid == 0 {
+		p := takePicture(h.hwnd)
+		if p != nil {
 			h.last = p
 		}
 	}
