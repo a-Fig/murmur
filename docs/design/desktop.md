@@ -79,6 +79,13 @@ the app keeps an engine only while someone could be looking at it.
   minimized, and as the person goes to another window, for Win+D, which Windows doesn't announce.
   With none, as when the window has changed size since, it is the plain colour of the page's
   background. A window that wakes on another repo is that colour too.
+- *A theme changed elsewhere* (#1663): the theme is one file for every page on the machine, so the
+  browser can change it while the app has no page, and a page out of sight doesn't take it up either.
+  The page says its theme as it is let go, and each check reads the file; if they differ, the picture
+  goes and the window is the new theme's background (`web.ThemeGround`, held to `style.css` by a
+  test). The window is painted then, unseen: one coming out from under others isn't painted again,
+  as Windows keeps what it last drew. It reads the file as it is painted too, for a change in the
+  last second.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
 - *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that

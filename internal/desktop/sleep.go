@@ -45,8 +45,9 @@ type sleeper interface {
 	uncover() // shows a web view made by wake, which hides until then under a picture of the last one
 	plain()   // the picture goes
 	pack()    // the picture takes less memory
+	retheme() // the picture and colour go if the theme is no longer the page's, as it can change elsewhere
 	onSight(func())
-	setColour([3]byte)
+	setColour(c [3]byte, theme string) // the page's ground and theme, as it is let go
 	onActivate(func())
 }
 
@@ -68,6 +69,7 @@ type restNote struct {
 	Kept   string   `json:"kept"`
 	Unread []string `json:"unread"`
 	Colour [3]int   `json:"colour"` // the page's ground: red, green and blue
+	Theme  string   `json:"theme"`
 }
 
 // minded sees to whether the window has its page, once each check, and says whether it is without
@@ -83,6 +85,7 @@ func (a *app) minded() bool {
 			return true
 		}
 		a.rest.wanted = 0
+		a.sleeper.retheme()
 		if a.rest.checks++; a.rest.checks%askEvery == 0 {
 			a.checkUnread()
 		}
@@ -117,7 +120,7 @@ func (a *app) pageSleeps(n restNote) {
 		for _, id := range n.Unread {
 			a.rest.known[id] = true
 		}
-		a.sleeper.setColour([3]byte{byte(n.Colour[0]), byte(n.Colour[1]), byte(n.Colour[2])})
+		a.sleeper.setColour([3]byte{byte(n.Colour[0]), byte(n.Colour[1]), byte(n.Colour[2])}, n.Theme)
 		a.sleeper.sleep()
 	})
 }

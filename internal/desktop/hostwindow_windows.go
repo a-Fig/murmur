@@ -31,7 +31,7 @@ type hostWindow struct {
 	native        *winNative
 	activated     func()  // the window has come to the front
 	colour        [3]byte // what the window shows where there is no page
-	colourTheme   string  // the theme colour is of (themeNow)
+	shownTheme    string  // the page's theme as it was let go, which last and colour show; noTheme, not known
 	closing       bool
 	held          bool    // disabled, by hold
 	remaking      bool    // a web view is being made in a window that has been without one
@@ -113,7 +113,7 @@ var host *hostWindow
 // newWebView makes the window, colour until there is a page in it, and its web view.
 func newWebView(opts glaze.Options, colour [3]byte) (glaze.WebView, error) {
 	runtime.LockOSThread() // a window belongs to the thread that made it
-	h := &hostWindow{opts: opts, colour: colour, colourTheme: noTheme}
+	h := &hostWindow{opts: opts, colour: colour, shownTheme: noTheme}
 	host = h
 	class, _ := windows.UTF16PtrFromString("murmur_window")
 	inst, _, _ := procGetModuleHandleW.Call(0)
@@ -340,25 +340,41 @@ func (h *hostWindow) Bind(name string, f any) error {
 
 func (h *hostWindow) onActivate(f func()) { h.activated = f }
 func (h *hostWindow) onSight(f func())    { h.inSight = f }
-func (h *hostWindow) setColour(c [3]byte) { h.colour, h.colourTheme = c, themeNow() }
 
-// checkTheme has the window show the theme of the page it is about to have, as it comes back into
-// sight, if the theme was changed while it had none, in another page (#1663). The picture goes, and
-// the colour is the new theme's.
-func (h *hostWindow) checkTheme() {
-	if h.last == nil && h.colourTheme == noTheme {
-		return
+// setColour is given the page's ground and theme as it is let go. Its picture, if it has one, is of
+// that theme too: the page takes another theme only while it can be seen, and coming to the front
+// drops the picture (hostProc).
+func (h *hostWindow) setColour(c [3]byte, theme string) {
+	h.colour, h.shownTheme = c, theme
+	if theme == "" { // a page from before #1663
+		h.shownTheme = noTheme
+	}
+}
+
+// checkTheme has the window show the theme of the page it is about to have, if the theme was changed
+// elsewhere, as in the browser, since the page was let go (#1663). The picture goes, and the colour
+// is the new theme's. It says whether anything changed.
+func (h *hostWindow) checkTheme() bool {
+	if h.shownTheme == noTheme {
+		return false
 	}
 	now := themeNow()
-	if h.last != nil && !sameTheme(h.last.theme, now) {
-		h.show(nil)
+	if sameTheme(h.shownTheme, now) {
+		return false
 	}
-	if !sameTheme(h.colourTheme, now) {
-		if c, ok := web.ThemeGround(now); ok {
-			h.colour = c
-			h.dropBrush()
-		}
-		h.colourTheme = now
+	h.show(nil)
+	if c, ok := web.ThemeGround(now); ok {
+		h.colour = c
+	}
+	h.shownTheme = now
+	return true
+}
+
+// retheme is checkTheme once each check while the window has no page. A window coming out from under
+// others isn't painted again (the system keeps what it last drew), so it is painted at once, unseen.
+func (h *hostWindow) retheme() {
+	if h.WebView == nil && h.checkTheme() {
+		h.redraw()
 	}
 }
 
@@ -387,7 +403,6 @@ func (h *hostWindow) sleep() {
 func (h *hostWindow) remember() {
 	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 && h.WebView != nil && h.lid == 0 {
 		if p := takePicture(h.hwnd); p != nil {
-			p.theme = themeNow()
 			h.last = p
 		}
 	}

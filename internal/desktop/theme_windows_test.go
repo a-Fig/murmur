@@ -9,67 +9,72 @@ import (
 )
 
 // A window that comes back after the theme was changed elsewhere shows the new theme's colour, not a
-// picture of the old one (#1663).
+// picture of the old one (#1663). What it shows is of the page's theme as it was let go, which can
+// already be behind the file: a page out of sight doesn't take a new theme.
 func TestTheWindowComesBackInTheNewTheme(t *testing.T) {
-	theme := "dim"
+	file := "dim"
 	was := themeNow
-	themeNow = func() string { return theme }
+	themeNow = func() string { return file }
 	t.Cleanup(func() { themeNow = was })
 	dim, _ := web.ThemeGround("dim")
 	light, _ := web.ThemeGround("light")
 
-	asleep := func() *hostWindow {
-		h := &hostWindow{colourTheme: noTheme}
-		h.setColour(dim)
-		h.last = &picture{theme: themeNow()}
+	asleep := func(page string) *hostWindow {
+		h := &hostWindow{shownTheme: noTheme, last: &picture{}}
+		h.setColour(dim, page)
 		return h
 	}
 
-	theme = "dim"
-	h := asleep()
-	h.checkTheme()
-	if h.last == nil || h.colour != dim {
+	file = "dim"
+	h := asleep("dim")
+	if h.checkTheme() || h.last == nil || h.colour != dim {
 		t.Errorf("the theme is the same, and the picture went or the colour changed: %v %v", h.last, h.colour)
 	}
-	theme = "" // the default, which is Dim
-	h.checkTheme()
-	if h.last == nil || h.colour != dim {
+	file = "" // no file yet: the default, which is Dim
+	if h.checkTheme() || h.last == nil {
 		t.Error("no theme file is Dim, and was taken for a change")
 	}
 
-	theme = "dim"
-	h = asleep()
-	theme = "light"
-	h.checkTheme()
-	if h.last != nil || h.colour != light {
-		t.Errorf("changed to Light: picture %v, colour %v, want none and %v", h.last, h.colour, light)
+	h = asleep("dim")
+	file = "light"
+	if !h.checkTheme() || h.last != nil || h.colour != light {
+		t.Errorf("changed to Light while asleep: picture %v, colour %v, want none and %v", h.last, h.colour, light)
+	}
+	if h.checkTheme() {
+		t.Error("the same change was seen twice")
 	}
 
-	// A picture from before the change, as of a window minimized before it, while the page took it
-	// before it slept.
-	theme = "dim"
-	h = asleep()
-	theme = "light"
-	h.setColour(light)
-	h.checkTheme()
-	if h.last != nil || h.colour != light {
-		t.Errorf("a picture older than the change: picture %v, colour %v", h.last, h.colour)
+	// Changed while the window was behind, before the page was let go: the page still had Dim.
+	file = "light"
+	h = asleep("dim")
+	if !h.checkTheme() || h.last != nil || h.colour != light {
+		t.Errorf("changed before the page was let go: picture %v, colour %v", h.last, h.colour)
 	}
 
-	theme = "dim"
-	h = asleep()
-	theme = noTheme
-	h.checkTheme()
-	if h.last == nil || h.colour != dim {
+	h = asleep("dim")
+	file = noTheme
+	if h.checkTheme() || h.last == nil {
 		t.Error("a theme file that can't be read was taken for a change")
 	}
 
-	theme = "dim"
-	h = asleep()
-	theme = "neon" // a newer build's
-	h.checkTheme()
-	if h.last != nil || h.colour != dim {
+	file = "light"
+	h = asleep("") // a page that didn't say, from before #1663
+	if h.checkTheme() || h.last == nil {
+		t.Error("a page that didn't say its theme lost its picture")
+	}
+
+	h = asleep("dim")
+	file = "neon" // a newer build's
+	if !h.checkTheme() || h.last != nil || h.colour != dim {
 		t.Errorf("a theme this build doesn't know: the picture should go and the colour stay, got %v %v", h.last, h.colour)
+	}
+
+	h = asleep("dim")
+	h.WebView = &fakeView{} // awake: what it shows is the page
+	file = "light"
+	h.retheme()
+	if h.last == nil {
+		t.Error("retheme acted on a window with its page")
 	}
 }
 
@@ -81,7 +86,7 @@ func TestThemeNowReadsTheSharedFile(t *testing.T) {
 	if got := themeNow(); got != "" {
 		t.Errorf("no file: %q, want the default", got)
 	}
-	if err := os.WriteFile(themeFile, []byte("light\n"), 0o600); err != nil {
+	if err := os.WriteFile(themeFile, []byte("light\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := themeNow(); got != "light" {

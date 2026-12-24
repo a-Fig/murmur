@@ -27,17 +27,20 @@ type sleepyView struct {
 	packed    int
 	during    func() // what the UI thread does while the web view is being made
 	colour    [3]byte
+	theme     string
+	rethemed  int
 }
 
-func (v *sleepyView) Dispatch(f func())   { v.queue <- f }
-func (v *sleepyView) sleep()              { v.slept++ }
-func (v *sleepyView) setColour(c [3]byte) { v.colour = c }
-func (v *sleepyView) onActivate(func())   {}
-func (v *sleepyView) onSight(func())      {}
-func (v *sleepyView) uncover()            { v.uncovered++ }
-func (v *sleepyView) plain()              { v.plained++ }
-func (v *sleepyView) pack()               { v.packed++ }
-func (v *sleepyView) lastPage() string    { return v.navigate[len(v.navigate)-1] }
+func (v *sleepyView) Dispatch(f func())                 { v.queue <- f }
+func (v *sleepyView) sleep()                            { v.slept++ }
+func (v *sleepyView) setColour(c [3]byte, theme string) { v.colour, v.theme = c, theme }
+func (v *sleepyView) retheme()                          { v.rethemed++ }
+func (v *sleepyView) onActivate(func())                 {}
+func (v *sleepyView) onSight(func())                    {}
+func (v *sleepyView) uncover()                          { v.uncovered++ }
+func (v *sleepyView) plain()                            { v.plained++ }
+func (v *sleepyView) pack()                             { v.packed++ }
+func (v *sleepyView) lastPage() string                  { return v.navigate[len(v.navigate)-1] }
 func (v *sleepyView) asked() (n int) {
 	for _, js := range v.evals {
 		if strings.Contains(js, "murmurSleep") {
@@ -141,7 +144,7 @@ func asleepAt(t *testing.T, host string, unread ...string) (*app, *sleepyView, *
 	a, v, n := sleepy()
 	n.hidden = true
 	a.ticks(sleepAfter)
-	a.pageSleeps(restNote{Host: host, Token: "tok", Kept: `{"hash":"#recent&x"}`, Unread: unread, Colour: [3]int{1, 2, 3}})
+	a.pageSleeps(restNote{Host: host, Token: "tok", Kept: `{"hash":"#recent&x"}`, Unread: unread, Colour: [3]int{1, 2, 3}, Theme: "sky"})
 	v.run()
 	if v.slept != 1 || a.rest == nil {
 		t.Fatalf("slept %d times, rest %v", v.slept, a.rest)
@@ -255,8 +258,8 @@ func TestTheNewPageShowsOnceItIsDrawn(t *testing.T) {
 func TestThePageComesBackWhereItWas(t *testing.T) {
 	d := newUnreadDaemon(t)
 	a, v, n := asleepAt(t, d.host())
-	if v.colour != [3]byte{1, 2, 3} {
-		t.Errorf("colour %v", v.colour)
+	if v.colour != [3]byte{1, 2, 3} || v.theme != "sky" {
+		t.Errorf("colour %v, theme %q", v.colour, v.theme)
 	}
 	a.ticks(3)
 	if v.woken != 0 {
@@ -278,6 +281,19 @@ func TestThePageComesBackWhereItWas(t *testing.T) {
 	a.ticks(1)
 	if len(v.evals) != before+1 {
 		t.Error("the page made again wasn't told whether the window is in front")
+	}
+}
+
+// Each check without a page looks at the theme, which can be changed elsewhere meanwhile (#1663).
+func TestTheThemeIsCheckedWhileThereIsNoPage(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, _ := asleepAt(t, d.host())
+	if v.rethemed != 0 {
+		t.Fatalf("checked %d times before a check", v.rethemed)
+	}
+	a.ticks(3)
+	if v.rethemed != 3 {
+		t.Errorf("checked %d times in 3 checks", v.rethemed)
 	}
 }
 
