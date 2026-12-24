@@ -12,6 +12,8 @@ import (
 
 	"github.com/crgimenes/glaze"
 	"golang.org/x/sys/windows"
+
+	"github.com/a-Fig/murmur/internal/web"
 )
 
 // hostWindow is the app's window on Windows, with the web view embedded in it. glaze's own window
@@ -29,6 +31,7 @@ type hostWindow struct {
 	native        *winNative
 	activated     func()  // the window has come to the front
 	colour        [3]byte // what the window shows where there is no page
+	colourTheme   string  // the theme colour is of (themeNow)
 	closing       bool
 	held          bool    // disabled, by hold
 	remaking      bool    // a web view is being made in a window that has been without one
@@ -110,7 +113,7 @@ var host *hostWindow
 // newWebView makes the window, colour until there is a page in it, and its web view.
 func newWebView(opts glaze.Options, colour [3]byte) (glaze.WebView, error) {
 	runtime.LockOSThread() // a window belongs to the thread that made it
-	h := &hostWindow{opts: opts, colour: colour}
+	h := &hostWindow{opts: opts, colour: colour, colourTheme: noTheme}
 	host = h
 	class, _ := windows.UTF16PtrFromString("murmur_window")
 	inst, _, _ := procGetModuleHandleW.Call(0)
@@ -219,6 +222,9 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 
 // paint fills the window with what it last showed, or its colour, in the part Windows wants painted.
 func (h *hostWindow) paint(dc uintptr) {
+	if h.WebView == nil {
+		h.checkTheme()
+	}
 	var r rect
 	procGetClientRect.Call(uintptr(h.hwnd), uintptr(unsafe.Pointer(&r)))
 	fill(dc, r, h.brush())
@@ -334,7 +340,27 @@ func (h *hostWindow) Bind(name string, f any) error {
 
 func (h *hostWindow) onActivate(f func()) { h.activated = f }
 func (h *hostWindow) onSight(f func())    { h.inSight = f }
-func (h *hostWindow) setColour(c [3]byte) { h.colour = c }
+func (h *hostWindow) setColour(c [3]byte) { h.colour, h.colourTheme = c, themeNow() }
+
+// checkTheme has the window show the theme of the page it is about to have, as it comes back into
+// sight, if the theme was changed while it had none, in another page (#1663). The picture goes, and
+// the colour is the new theme's.
+func (h *hostWindow) checkTheme() {
+	if h.last == nil && h.colourTheme == noTheme {
+		return
+	}
+	now := themeNow()
+	if h.last != nil && !sameTheme(h.last.theme, now) {
+		h.show(nil)
+	}
+	if !sameTheme(h.colourTheme, now) {
+		if c, ok := web.ThemeGround(now); ok {
+			h.colour = c
+			h.dropBrush()
+		}
+		h.colourTheme = now
+	}
+}
 
 // sleep lets the web view go, and its processes with it. The window shows what it last did until
 // there is one again.
@@ -361,6 +387,7 @@ func (h *hostWindow) sleep() {
 func (h *hostWindow) remember() {
 	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 && h.WebView != nil && h.lid == 0 {
 		if p := takePicture(h.hwnd); p != nil {
+			p.theme = themeNow()
 			h.last = p
 		}
 	}

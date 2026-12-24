@@ -27,6 +27,23 @@ func DarkFrame(theme string) bool {
 	return theme != "light" && theme != "sky" && theme != "day"
 }
 
+// ThemeGround is the theme's page background (style.css's --background), red, green and blue: what
+// the desktop window shows where it has no page in that theme to show. false: a theme this build
+// doesn't know.
+func ThemeGround(theme string) ([3]byte, bool) {
+	ground, ok := themeGrounds[cmp.Or(migrateTheme(theme), "dim")]
+	return ground, ok
+}
+
+var themeGrounds = map[string][3]byte{
+	"dark":  {0x00, 0x00, 0x00},
+	"dim":   {0x2a, 0x2c, 0x32},
+	"light": {252, 252, 252}, // oklch(99.2% 0 0)
+	"sky":   {0xf4, 0xf8, 0xfd},
+	"night": {0x0b, 0x13, 0x21},
+	"day":   {0xff, 0xfc, 0xef},
+}
+
 func validTheme(theme string) bool {
 	switch theme {
 	case "", "dark", "dim", "light", "sky", "night", "day":
