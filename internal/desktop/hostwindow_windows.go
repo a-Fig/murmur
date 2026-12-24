@@ -31,7 +31,7 @@ type hostWindow struct {
 	colour        [3]byte // what the window shows where there is no page
 	closing       bool
 	held          bool    // disabled, by hold
-	pictured      bool    // a picture was taken for the minimize to come
+	minimizing    bool    // SC_MINIMIZE is being carried out, which took its own picture
 	remaking      bool    // a web view is being made in a window that has been without one
 	lid           uintptr // the window over a web view whose page isn't drawn yet; 0, none
 	last          *picture
@@ -58,11 +58,15 @@ type windowPos struct {
 	flags        uint32
 }
 
-// minimizing says whether the WINDOWPOS at lp moves the window to where Windows keeps minimized ones.
-func minimizing(lp uintptr) bool {
-	const minimizedAt = -32000
+// toMinimized says whether the WINDOWPOS at lp moves the window to where Windows keeps minimized
+// ones.
+func toMinimized(lp uintptr) bool {
+	const minimizedAt, swpNoMove = -32000, 0x2
+	if lp == 0 {
+		return false
+	}
 	pos := *(**windowPos)(unsafe.Pointer(&lp))
-	return pos.x == minimizedAt && pos.y == minimizedAt
+	return pos.x == minimizedAt && pos.y == minimizedAt && pos.flags&swpNoMove == 0
 }
 
 var (
@@ -215,9 +219,12 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 		case wmSysCommand:
 			if wp&0xfff0 == scMinimize { // the button, the taskbar and the keyboard all come here first
 				h.remember()
-				// A second picture as it is minimized would be no newer, and after a window maximized
-				// and minimized at once it is of a page not yet drawn at the new size.
-				h.pictured = true
+				// A second picture as Windows minimizes it (below) would be no newer, and after a window
+				// maximized and minimized at once it is of a page not yet drawn at the new size.
+				h.minimizing = true
+				r, _, _ := procDefWindowProcW.Call(hwnd, msg, wp, lp)
+				h.minimizing = false
+				return r
 			}
 			// Alt alone opens the window's menu, which would hold up the page being made until Escape.
 			if wp&0xfff0 == scKeyMenu && lp == 0 && (h.WebView == nil || h.lid != 0) {
@@ -228,11 +235,8 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 			// hears it has lost the front only once it is minimized, with nothing left to take a
 			// picture of. This is the moment between: it counts as minimized, but is still on the
 			// screen at its size.
-			if minimizing(lp) {
-				if !h.pictured {
-					h.take()
-				}
-				h.pictured = false
+			if toMinimized(lp) && !h.minimizing {
+				h.take()
 			}
 		case wmEraseBkgnd:
 			h.paint(wp)
@@ -386,8 +390,8 @@ func (h *hostWindow) sleep() {
 }
 
 // remember keeps a picture of the page, for when the window is minimized: there is none to take
-// then. It is called as the window is about to be, and as the person goes to another window, in
-// case it is minimized later with nothing heard first.
+// then. It is called as the window is about to be minimized, as it goes to sleep, and as the person
+// goes to another window.
 func (h *hostWindow) remember() {
 	if iconic, _, _ := procIsIconic.Call(uintptr(h.hwnd)); iconic == 0 {
 		h.take()
