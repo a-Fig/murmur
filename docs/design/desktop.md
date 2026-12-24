@@ -92,10 +92,11 @@ the app keeps an engine only while someone could be looking at it.
   been told of, and notifies of any others its first poll finds.
 - *A page that never comes up* (#1669, #1671): once in about 3,000 wakes the new page drew nothing
   and never answered again, so the window stayed blank until the app was closed, and twice in tests
-  the app opened that way. One cause is known: when the machine's network addresses change while the
-  page loads, the engine drops the requests under way, loopback's too, and a page that loses a file
-  of its script never runs. With addresses changing twice a second through the start, 5 of 25 ended
-  so. Whether that is what happened in those three isn't known, so there are two ways back:
+  the app opened that way. One cause is known: the machine's network addresses changing, even once,
+  while the page's files load, a fifth of a second or so. The engine drops requests still waiting,
+  loopback's too, and a page that loses a file of its script never runs. Made to happen then, it left
+  59 of 60 starts empty. Whether that is what happened in those three isn't known, so there are two
+  ways back:
   - A page whose script couldn't be loaded is loaded again within about 2 seconds, up to 5 times in a
     row. The window's own script hears the script element's `error`.
   - A page that says nothing is loaded again once. It says nothing to the window until the daemon has
@@ -103,11 +104,12 @@ the app keeps an engine only while someone could be looking at it.
     wakes measured, so it has 10 checks; the page the window opens with has 30, as a first start takes
     6 to 9 seconds on a cold machine.
 
-  Each starts afresh when the window comes back into sight, and neither goes on for ever. Being drawn
-  doesn't count as saying something: a page whose call hangs still draws where it was, composer and
-  all. A page that has said anything is left alone, and so is one typed in, which the window's own
-  script says even when the page's never ran. A page whose daemon goes down after it loaded says so,
-  as its calls fail, and one that can't be loaded at all is opened again every 10 seconds (Keeping its
+  Each starts afresh when the window comes back into sight, and neither goes on for ever. A page being
+  left can still speak, as the reload cuts its call off, so what it says carries its address and isn't
+  taken for the new page's. Being drawn doesn't count as saying something: a page whose call hangs
+  still draws where it was, composer and all. A page that has said anything is left alone, and so is
+  one typed in, which the window's own script says even when the page's never ran. A page whose daemon
+  goes down after it loaded says so, as its calls fail, and one that can't be loaded at all is opened again every 10 seconds (Keeping its
   daemon, below). One that is refused stays silent, and is loaded again once, which loses nothing. The
   address gets a query of its own (`?again=N`), as a navigation that only changes what follows the `#`
   stays within the page.

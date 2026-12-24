@@ -194,9 +194,9 @@ func (a *app) openPage() {
 
 // A page can end up drawing nothing and never answering, so it never sleeps again and shows nothing
 // until the app is closed: seen once in some 3,000 wakes (#1669) and twice as the app opened
-// (#1671). One way there is the machine's network addresses changing while the page loads: the
-// engine drops the requests under way, loopback's too, and a page that loses a file of its script
-// never runs it. The window's own script hears that (pageFailed), and the page is loaded again at
+// (#1671). One way there is the machine's network addresses changing, even once, while the page's files
+// load: the engine drops requests still waiting, loopback's too, and a page that loses a file of its
+// script never runs it. The window's own script hears that (pageFailed), and the page is loaded again at
 // once, a few times. Whether that is what happened in those three isn't known, so a page that only
 // says nothing is loaded again too, once, when it has had as many checks as it is allowed, and once
 // more each time the window comes into sight after that, so it is never stuck for good. A page that
