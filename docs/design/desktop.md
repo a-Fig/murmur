@@ -53,8 +53,8 @@ the app keeps an engine only while someone could be looking at it.
   desktop, or wholly under other windows. A window that shows at the edge stays awake, and one under
   an overlay, which can be clear where it draws nothing, counts as in sight.
 - *What goes:* the web view and its five processes. The window is the app's own (`hostWindow`), with
-  the web view embedded, because glaze's own window goes with its web view. Asleep, it is the plain
-  colour of the page's background.
+  the web view embedded, because glaze's own window goes with its web view. Asleep, it shows a
+  picture of what it last showed.
 - *What the page has to say first:* it holds nothing that would be lost, such as a draft, a choice
   half made, a change the daemon hasn't answered, a failure it shows or a file on its way. If it
   does, the window asks again a minute later. Otherwise it writes down where it was (view,
@@ -63,16 +63,31 @@ the app keeps an engine only while someone could be looking at it.
 - *Meanwhile* the app asks the daemon `GET /api/unread` every 15 seconds, as often as a hidden page
   polls, and keeps the count and the notifications going itself. The call counts as the app's, so
   the daemon stays (Keeping its daemon, below).
-- *Waking:* at once when the window is brought up, within a second when another window moves off it.
-  The page is drawn about 0.7 seconds after the window is restored, and about a second after another
-  window leaves it. Until then the window stays its plain colour: a small window over the web view
-  hides the engine's own near black first frame, and the page shows nothing before its first poll.
-- *When the daemon is down* as the window comes back, it stays plain until the daemon answers, for up
-  to 15 seconds: the engine would show its own error page and lose the place.
-- *Not taking the focus:* glaze moves the focus into each web view it makes, which brought the window
-  in front of the one the person was typing in. So a window that isn't in front is disabled until its
-  web view is made; a click on it in that time brings it up. The page in it reads nothing until the
-  window is in front.
+- *Waking:* the picture is there within 50 ms of the window coming back, and the live page takes its
+  place, with nothing to see if nothing has changed, about 0.8 seconds after a restore and 1.1 after
+  another window leaves it. Starting the engine is about 0.35 seconds of that and the page the rest;
+  preloading the page's modules made no difference. The picture takes no clicks, and the pointer
+  says the app is starting. Waking starts at once when the window is restored, when another one
+  comes to the front, is moved or is minimized, and when the pointer is over it; otherwise within a
+  second.
+- *The switch to the live page:* a small window with the picture goes on before the web view is made
+  and comes off once the engine says its first frame is on the screen (`largest-contentful-paint`).
+  Each end was a visible flicker otherwise: the engine's own blank for 20 ms, then 60 ms of nothing.
+- *The picture* is only ever in memory and costs about 0.7 MB, compressed. Until the window has been
+  behind for half a minute it isn't compressed: 4 MB, or 33 MB for a whole 4K screen. It is taken as the
+  window goes to sleep. A minimized window has none to take, so one is taken just before it is
+  minimized, and as the person goes to another window, for Win+D, which Windows doesn't announce.
+  With none, as when the window has changed size since, it is the plain colour of the page's
+  background. A window that wakes on another repo is that colour too.
+- *Messages in the meantime:* the new page is given the ids of the unread messages the person has
+  been told of, and notifies of any others its first poll finds.
+- *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that
+  takes no clicks looks broken, and the window is plain until the daemon answers, for up to 15: the
+  engine would show its own error page and lose the place.
+- *Not taking the focus:* glaze moves the focus into each web view it makes, which brought the
+  window in front of the one the person was typing in. So a window that isn't in front is disabled
+  until its web view is made; a click on it in that time brings it up. The page in it reads nothing
+  until the window is in front.
 
 macOS and Linux keep their page. There the engine belongs to the system, and none of this has been
 measured.

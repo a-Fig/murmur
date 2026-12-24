@@ -607,13 +607,16 @@ function readFrom(place) {
 // further up; one that is open at its end, or just opened, shows its newest message.
 function chatScroll() {
   const thread = root.querySelector(".chat-thread");
-  if (!thread && readAt) {
-    threadOf = { key: readAt.key, messages: [] };
-    threadTop = readAt.first;
+  // Whatever a page made again has drawn so far, an empty pane or another conversation, isn't where
+  // the person was. Once is enough: carryOn says it again when the messages are there.
+  if (readAt) {
+    const was = readAt;
+    readAt = null;
+    threadOf = { key: was.key, messages: [] };
+    threadTop = was.first;
     threadAtEnd = false;
-    return readAt;
+    return was;
   }
-  readAt = null;
   threadAtEnd = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
   return {
     key: thread?.dataset.conversation,

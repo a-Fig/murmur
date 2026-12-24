@@ -88,8 +88,12 @@ func Run(ctx context.Context, opts Options) error {
 		if err := w.Bind("murmurSleeps", a.pageSleeps); err != nil {
 			return err
 		}
+		if err := w.Bind("murmurDrawn", a.pageDrawn); err != nil {
+			return err
+		}
 		a.sleeper = s
-		s.onActivate(a.tellFront)
+		s.onSight(a.inSight)
+		s.onActivate(a.cameFront)
 	}
 	w.Init(initScript)
 	w.Navigate(opts.Page)
@@ -179,6 +183,12 @@ func (a *app) goTo(page string, sameClone bool) {
 	a.host = hostOf(page)
 	a.mu.Unlock()
 	a.w.Dispatch(func() {
+		page := page
+		if !sameClone && a.sleeper != nil && (a.rest != nil || a.awake < drawnWithin) {
+			a.sleeper.plain() // the picture is of the other repo
+			page += "&kept="  // so the page says when it is drawn
+			a.awake = 0       // and has as long for it as any
+		}
 		if a.rest != nil {
 			a.rest.goTo(page, sameClone)
 			return
@@ -233,9 +243,6 @@ func (a *app) fromPage(n pageNote) {
 	a.dark = &n.Dark
 	a.mu.Unlock()
 	a.w.Dispatch(func() {
-		if a.sleeper != nil {
-			a.sleeper.uncover()
-		}
 		if n.Title != "" {
 			a.w.SetTitle(n.Title)
 		}
@@ -291,12 +298,27 @@ func (a *app) watchFront(ctx context.Context) {
 	}
 }
 
-// tellFront tells the page whether the window is in front, if that isn't what it was last told.
-// With no page to tell, it sees to when there is one again. On the UI thread.
+// tellFront is the check, once each frontEvery: it tells the page whether the window is in front, or
+// with no page to tell, sees to when there is one again. On the UI thread.
 func (a *app) tellFront() {
-	if a.minded() {
+	if !a.minded() {
+		a.tellPage()
+	}
+}
+
+// cameFront does the same as soon as the window comes to the front. It isn't one of the checks, which
+// are counted as seconds. On the UI thread.
+func (a *app) cameFront() {
+	if a.rest != nil {
+		a.inSight()
 		return
 	}
+	a.tellPage()
+}
+
+// tellPage tells the page whether the window is in front, if that isn't what it was last told. On
+// the UI thread.
+func (a *app) tellPage() {
 	front := a.native.inFront(true)
 	a.keepMemory(front)
 	a.mu.Lock()
@@ -324,6 +346,9 @@ func (a *app) keepMemory(front bool) {
 	}
 	if a.behind++; a.behind == lightAfter {
 		n.lowMemory(true)
+		if a.sleeper != nil {
+			a.sleeper.pack()
+		}
 	}
 }
 

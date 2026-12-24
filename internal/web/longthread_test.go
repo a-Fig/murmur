@@ -27,23 +27,27 @@ const thread = {
   },
 };
 const built = [];
+let drawn = true;
 const document = { activeElement: null, getSelection: () => null };
 const ctx = {
   document, h: el, when: (t) => t, orderedAt: (m) => m.at, dayLabel: (t) => "day " + new Date(t).getUTCDate(),
   ui: { newMark: null }, fromName: (m) => m.from, myName: () => "me", me: () => null,
   chatMessage: (m, from, at, head) => { built.push(m.id); return el("article", { "data-id": m.id, head }); },
   pendingIn: () => [{ status: "sending" }], pendingMessage: () => el("article", { pending: true }),
-  root: { querySelector: (sel) => (sel === ".chat-thread" ? thread : null) },
+  root: { querySelector: (sel) => (sel === ".chat-thread" && drawn ? thread : null) },
 };
 vm.createContext(ctx);
-vm.runInContext(src + "\nlet chatMoved = false, toEnd = false, threadOf = null, threadTop = null, threadAtEnd = true; this.chatMessages = chatMessages; this.threadStart = threadStart; this.drawEarlier = drawEarlier; this.chatScroll = chatScroll; this.restoreChatScroll = restoreChatScroll;", ctx);
+vm.runInContext(src + "\nlet chatMoved = false, toEnd = false, threadOf = null, threadTop = null, threadAtEnd = true, readAt = null; this.fresh = () => { threadOf = threadTop = readAt = null; threadAtEnd = true; }; this.readingPlace = readingPlace; this.readFrom = readFrom; this.chatMessages = chatMessages; this.threadStart = threadStart; this.drawEarlier = drawEarlier; this.chatScroll = chatScroll; this.restoreChatScroll = restoreChatScroll;", ctx);
 
 const T = Date.UTC(2026, 10, 29, 12);
 const c = { key: "k", messages: [] };
+const kept = c;
 let made = 0;
 const add = (n) => { for (let i = 0; i < n; i++, made++) c.messages.push({ id: "m" + made, from: "a", at: T + made * 1000 }); };
-const render = () => {
+const render = (c = kept) => {
   const was = ctx.chatScroll();
+  drawn = true;
+  thread.dataset.conversation = c.key;
   thread.rows = [];
   thread.put(0, 0, ctx.chatMessages(c, ctx.threadStart(c)));
   ctx.restoreChatScroll(was);
@@ -89,12 +93,30 @@ thread.clientHeight = 900;
 thread.scrollTop = thread.scrollHeight;
 render();
 show("in a tall window");
+thread.clientHeight = 200;
+thread.scrollTop = 300;
+render();
+show("further up");
+const place = ctx.readingPlace();
+// A page made again draws the conversation before it has messages, or another one with some.
+for (const [first, before] of [["nothing", { key: "k", messages: [] }], ["another", { key: "o", messages: c.messages.slice(0, 60) }]]) {
+  ctx.fresh();
+  drawn = false;
+  ctx.readFrom(place);
+  render(before);
+  render(before);
+  ctx.readFrom(place);
+  render();
+  show("made again over " + first);
+  render();
+  show("and rendered again");
+}
 `
 
 // A long conversation draws its newest messages, and the ones before them as someone scrolls up,
 // without moving what they are reading. At its end again, it is back to its newest.
 func TestLongConversationDrawsEarlierMessagesAsItIsScrolled(t *testing.T) {
-	out := runPage(t, longThreadHarness, "RUN_MS", "chatMessages", "THREAD_STEP", "threadStart", "drawEarlier", "chatScroll", "restoreChatScroll")
+	out := runPage(t, longThreadHarness, "RUN_MS", "chatMessages", "THREAD_STEP", "threadStart", "drawEarlier", "readingPlace", "readFrom", "chatScroll", "restoreChatScroll")
 	wantLines(t, out, []string{
 		"opened: m70 to m119, 50 of 50, days 1, heads 1, sending 1, at the top m101",
 		"one arrives: m71 to m120, 50 of 50, days 1, heads 1, sending 1, at the top m102",
@@ -109,5 +131,10 @@ func TestLongConversationDrawsEarlierMessagesAsItIsScrolled(t *testing.T) {
 		"the first is let go of: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
 		"back at the end: m73 to m122, 50 of 50, days 1, heads 1, sending 1, at the top m104",
 		"in a tall window: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m34",
+		"further up: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
+		"made again over nothing: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
+		"and rendered again: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
+		"made again over another: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
+		"and rendered again: m1 to m122, 122 of 122, days 1, heads 1, sending 1, at the top m30",
 	})
 }
