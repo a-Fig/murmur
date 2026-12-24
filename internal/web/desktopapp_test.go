@@ -14,7 +14,7 @@ function run(withApp) {
     NAME: "Murmur",
     ui: { state: { account: { name: "tyler", unread: [] } }, ids: new Set(), readLocal: new Set() },
     named: new Map(),
-    location: { host: "127.0.0.1:9" },
+    location: { host: "127.0.0.1:9", search: "?again=1" },
     document: { hidden: false, hasFocus: () => true, documentElement: {} },
     getComputedStyle: () => ({ colorScheme: "dark" }),
     window: {},
@@ -24,6 +24,10 @@ function run(withApp) {
   vm.runInContext(src + "\nlet toldApp = \"\";\nthis.tell = tellApp; this.notesOf = appNotes;", ctx);
   const msg = (id, from) => ({ id, from, fromAddr: "laptop/" + from, subject: "about " + id });
   const unread = (...ids) => { ctx.ui.state.account.unread = ids; for (const id of ids) ctx.ui.ids.add(id); };
+  // Still waiting for the daemon's first answer, the page isn't up, so it says nothing (#1671).
+  ctx.ui.conn = "connecting";
+  ctx.tell();
+  ctx.ui.conn = "ok";
   // Nothing new: the title and count, once.
   ctx.tell();
   ctx.tell();
@@ -48,10 +52,10 @@ run(true);
 func TestPageTellsTheDesktopApp(t *testing.T) {
 	wantLines(t, runPage(t, desktopAppHarness, "inApp", "tellApp", "appNotes", "unreadIds", "unreadCount", "nameOf", "fromName", "me", "myName"), []string{
 		`[]`,
-		`[{"host":"127.0.0.1:9","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":true},` +
-			`{"host":"127.0.0.1:9","title":"(1) Murmur","unread":1,"notes":[{"title":"quiet-otter","body":"about m1"}],"seen":true,"dark":true},` +
-			`{"host":"127.0.0.1:9","title":"(5) Murmur","unread":5,"notes":[{"title":"Murmur","body":"4 new messages"}],"seen":true,"dark":true},` +
-			`{"host":"127.0.0.1:9","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":false}]`,
+		`[{"host":"127.0.0.1:9","at":"127.0.0.1:9?again=1","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":true},` +
+			`{"host":"127.0.0.1:9","at":"127.0.0.1:9?again=1","title":"(1) Murmur","unread":1,"notes":[{"title":"quiet-otter","body":"about m1"}],"seen":true,"dark":true},` +
+			`{"host":"127.0.0.1:9","at":"127.0.0.1:9?again=1","title":"(5) Murmur","unread":5,"notes":[{"title":"Murmur","body":"4 new messages"}],"seen":true,"dark":true},` +
+			`{"host":"127.0.0.1:9","at":"127.0.0.1:9?again=1","title":"Murmur","unread":0,"notes":[],"seen":true,"dark":false}]`,
 	})
 }
 

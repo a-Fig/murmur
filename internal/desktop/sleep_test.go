@@ -640,7 +640,7 @@ func TestAPageThatHasSaidAnythingIsLeftAlone(t *testing.T) {
 	d := newUnreadDaemon(t)
 	for name, says := range map[string]func(a *app){
 		"a note":   func(a *app) { a.pageSays(pageNote{Host: d.host(), Title: "Murmur"}) },
-		"typed in": func(a *app) { a.pageTyped() },
+		"typed in": func(a *app) { a.pageTyped("127.0.0.1:9") },
 		"no sleep": func(a *app) { a.pageSleeps(restNote{Host: d.host()}) }, // unasked: it is busy
 	} {
 		a, v, n, _ := woken(t, d)
@@ -673,12 +673,161 @@ func TestASilentPageThatMovedIsLoadedAgainThere(t *testing.T) {
 	}
 }
 
-// The page the window opens with isn't watched: its first start takes 6 to 9 s on a cold machine.
-func TestTheFirstPageIsNotLoadedAgain(t *testing.T) {
-	a, v, _ := sleepy()
-	a.ticks(5 * reloadAfter)
-	if len(v.navigate) != 0 {
+// A page whose script couldn't be loaded never comes up by itself, so it is loaded again without the
+// wait, a few times in a row, and a few more when the window comes back into sight (#1671).
+func TestAPageWhoseScriptFailedIsLoadedAgainAtOnce(t *testing.T) {
+	const page = "http://127.0.0.1:9/#token=tok"
+	a, v, n := sleepy()
+	a.watch(page, startAfter)
+	for i := range failedTries {
+		a.pageFailed("")
+		v.run()
+		a.ticks(failedAfter - 1)
+		if len(v.navigate) != i {
+			t.Fatalf("loaded %v too soon", v.navigate)
+		}
+		a.ticks(1)
+		if want := again(page, i+1); len(v.navigate) != i+1 || v.lastPage() != want {
+			t.Fatalf("loaded %v, want %s next", v.navigate, want)
+		}
+	}
+	a.pageFailed("") // still failing: it has only the wait of any silent page left
+	v.run()
+	a.ticks(startAfter - 1)
+	if len(v.navigate) != failedTries {
 		t.Fatalf("loaded %v", v.navigate)
+	}
+	a.ticks(1)
+	a.pageFailed("")
+	v.run()
+	a.ticks(5 * startAfter)
+	if len(v.navigate) != failedTries+1 {
+		t.Fatalf("loaded %v", v.navigate)
+	}
+	n.hidden = true
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(1)
+	if len(v.navigate) != failedTries+2 {
+		t.Fatalf("loaded %v once the window was back in sight", v.navigate)
+	}
+
+	// One that is up has other scripts to lose, and stays.
+	for name, up := range map[string]func(){
+		"said something": func() { a.pageSays(pageNote{Host: "127.0.0.1:9", Title: "Murmur"}) },
+		"typed in":       func() { a.pageTyped("127.0.0.1:9") },
+	} {
+		a, v, _ = sleepy()
+		a.watch(page, startAfter)
+		a.pageFailed("")
+		up()
+		v.run()
+		a.ticks(5 * startAfter)
+		if len(v.navigate) != 0 {
+			t.Errorf("%s: loaded %v", name, v.navigate)
+		}
+	}
+}
+
+// The page the window opens with is loaded again too if it says nothing (#1671), but it has longer:
+// a cold start takes several times as long as a wake.
+func TestTheFirstPageIsLoadedAgainOnlyOnceItIsLate(t *testing.T) {
+	const page = "http://127.0.0.1:9/#token=tok"
+	a, v, n := sleepy()
+	a.watch(page, startAfter)
+	a.ticks(startAfter - 1)
+	if len(v.navigate) != 0 {
+		t.Fatalf("loaded %v too soon", v.navigate)
+	}
+	a.ticks(5 * startAfter)
+	if want := again(page, 1); len(v.navigate) != 1 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s once", v.navigate, want)
+	}
+	n.hidden = true // minimized and restored: it can be tried once more
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(1)
+	if want := again(page, 2); len(v.navigate) != 2 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s next", v.navigate, want)
+	}
+
+	// A slow start that comes up, before the first load again or after it, is left alone from then on.
+	for _, late := range []int{startAfter - 1, startAfter + 1} {
+		a, v, _ = sleepy()
+		a.watch(page, startAfter)
+		a.ticks(late)
+		sent := len(v.navigate)
+		a.pageSays(pageNote{Host: "127.0.0.1:9", Title: "Murmur"})
+		v.run()
+		a.ticks(5 * startAfter)
+		if len(v.navigate) != sent {
+			t.Errorf("a page that came up after %d checks was loaded again: %v", late, v.navigate[sent:])
+		}
+	}
+
+	// One moved before it said anything, as when its daemon came back on another port, keeps its time.
+	a, v, _ = sleepy()
+	a.watch(page, startAfter)
+	a.ticks(startAfter - 1)
+	moved := "http://127.0.0.1:10/#token=new"
+	a.goTo(moved, true)
+	v.run()
+	a.ticks(startAfter - 1)
+	if v.lastPage() != moved {
+		t.Fatalf("loaded %v too soon after it moved", v.navigate)
+	}
+	a.ticks(1)
+	if want := again(moved, 1); v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s last", v.navigate, want)
+	}
+}
+
+// A page loaded again because its call hung says something as it goes, when that call is cut off.
+// That isn't the new page being up, which is still watched (#1671).
+func TestAPageBeingLeftDoesNotSpeakForTheNext(t *testing.T) {
+	const page, was, is = "http://127.0.0.1:9/#token=tok", "127.0.0.1:9", "127.0.0.1:9?again=1"
+	late := func() (*app, *sleepyView, *sleepyNative) {
+		a, v, n := sleepy()
+		a.watch(page, startAfter)
+		a.ticks(startAfter)
+		a.pageSays(pageNote{Host: "127.0.0.1:9", At: was, Title: "Murmur"})
+		a.pageTyped(was)
+		a.pageFailed(was)
+		v.run()
+		return a, v, n
+	}
+	a, v, n := late()
+	a.ticks(5 * startAfter)
+	if len(v.navigate) != 1 {
+		t.Fatalf("loaded %v", v.navigate)
+	}
+	n.hidden = true
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(1)
+	if want := again(page, 2); v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s once back in sight", v.navigate, want)
+	}
+
+	a, v, _ = late()
+	a.pageFailed(is)
+	v.run()
+	a.ticks(failedAfter)
+	if want := again(page, 2); v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s after its script failed too", v.navigate, want)
+	}
+
+	for name, at := range map[string]string{"the new page": is, "an older daemon's, which doesn't say where it is": ""} {
+		a, v, n = late()
+		a.pageSays(pageNote{Host: "127.0.0.1:9", At: at, Title: "Murmur"})
+		v.run()
+		n.hidden = true
+		a.ticks(1)
+		n.hidden = false
+		a.ticks(5 * startAfter)
+		if len(v.navigate) != 1 {
+			t.Errorf("%s spoke, and was loaded again: %v", name, v.navigate)
+		}
 	}
 }
 
