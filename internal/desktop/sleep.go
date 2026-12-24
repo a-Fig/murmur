@@ -194,9 +194,11 @@ func (a *app) openPage() {
 // unknown. Its script may never have run, or its first call to the daemon may never have been
 // answered. Such a page says nothing, so one that says nothing for reloadAfter checks is loaded
 // again, once, and once more each time the window comes into sight after that, so it is never
-// stuck for good. A page that has said anything is never loaded again: someone may be typing in it.
-// Being drawn doesn't count, as a page whose call hangs draws its empty frame all the same; a page
-// whose daemon is down or refuses it says so, so it isn't loaded again either.
+// stuck for good. A page that has said anything is never loaded again, and nor is one typed in,
+// which the window's own script says even if the page's never ran: a page whose call hangs still
+// draws where it was, composer and all. Being drawn doesn't count, for the same reason. A page whose
+// daemon stops answering says so; one that can't be loaded at all (its daemon down) or is refused
+// stays silent, and is loaded again once, which loses nothing.
 
 // pageSays takes a pageNote from the page, which says it is alive. Any goroutine.
 func (a *app) pageSays(n pageNote) {
@@ -204,7 +206,10 @@ func (a *app) pageSays(n pageNote) {
 	a.fromPage(n)
 }
 
-// heard is the page having said something. On the UI thread.
+// pageTyped is someone having typed in the page, which then is never loaded again. Any goroutine.
+func (a *app) pageTyped() { a.w.Dispatch(a.heard) }
+
+// heard is the page having said something, or someone having typed in it. On the UI thread.
 func (a *app) heard() { a.silent = "" }
 
 // stillSilent counts a check that finds the page made again still silent, and loads it again once

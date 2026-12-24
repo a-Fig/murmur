@@ -635,11 +635,12 @@ func TestASilentPageIsLoadedAgain(t *testing.T) {
 }
 
 // A page that has said anything is never loaded again, as someone may be typing in it: whatever it
-// says, a note to the window or an answer to being asked to sleep.
+// says, a note to the window or an answer to being asked to sleep, and nor is one typed in.
 func TestAPageThatHasSaidAnythingIsLeftAlone(t *testing.T) {
 	d := newUnreadDaemon(t)
 	for name, says := range map[string]func(a *app){
 		"a note":   func(a *app) { a.pageSays(pageNote{Host: d.host(), Title: "Murmur"}) },
+		"typed in": func(a *app) { a.pageTyped() },
 		"no sleep": func(a *app) { a.pageSleeps(restNote{Host: d.host()}) }, // unasked: it is busy
 	} {
 		a, v, n, _ := woken(t, d)

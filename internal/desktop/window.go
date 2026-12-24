@@ -91,6 +91,9 @@ func Run(ctx context.Context, opts Options) error {
 		if err := w.Bind("murmurDrawn", a.pageDrawn); err != nil {
 			return err
 		}
+		if err := w.Bind("murmurTyped", a.pageTyped); err != nil {
+			return err
+		}
 		a.sleeper = s
 		s.onSight(a.inSight)
 		s.onActivate(a.cameFront)
@@ -413,6 +416,7 @@ const initScript = `(() => {
     window.murmurOpen(href);
   };
   addEventListener("DOMContentLoaded", () => window.murmurHere(location.host));
+  addEventListener("input", () => window.murmurTyped?.(), { capture: true, once: true }); // sleep.go: never loaded again
   addEventListener("click", click, true);
   addEventListener("auxclick", click, true);
   const open = window.open;
