@@ -159,6 +159,8 @@ type app struct {
 	tried   bool    // it has been loaded again since it was opened, or since the window last came into sight
 	failed  bool    // its script couldn't be loaded, so it never will say anything
 	fails   int     // the times it has been loaded again for that since it was opened, or since the window last came into sight
+	at      string  // where the page opened is (whereIs), and
+	left    string  // the one before it, which may still speak as it goes
 	again   int     // the times a page has been loaded again, which makes each address new
 }
 
@@ -227,6 +229,7 @@ func (a *app) raise() {
 // when messages to the person arrive (sync.js, tellApp).
 type pageNote struct {
 	Host   string `json:"host"`
+	At     string `json:"at"` // host and query, which tell a page loaded again from the one before it (sleep.go, moved)
 	Title  string `json:"title"`
 	Unread int    `json:"unread"`
 	Notes  []note `json:"notes"`
@@ -423,8 +426,8 @@ const initScript = `(() => {
     window.murmurOpen(href);
   };
   addEventListener("DOMContentLoaded", () => window.murmurHere(location.host));
-  addEventListener("input", () => window.murmurTyped?.(), { capture: true, once: true }); // sleep.go: never loaded again
-  addEventListener("error", (e) => { if (e.target instanceof HTMLScriptElement) window.murmurFailed?.(); }, true); // sleep.go: loaded again
+  addEventListener("input", () => window.murmurTyped?.(location.host + location.search), { capture: true, once: true }); // sleep.go: never loaded again
+  addEventListener("error", (e) => { if (e.target instanceof HTMLScriptElement) window.murmurFailed?.(location.host + location.search); }, true); // sleep.go: loaded again
   addEventListener("click", click, true);
   addEventListener("auxclick", click, true);
   const open = window.open;

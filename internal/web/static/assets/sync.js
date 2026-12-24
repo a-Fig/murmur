@@ -440,7 +440,7 @@ function tellApp(notes = []) {
   if (said === toldApp && !notes.length) return;
   toldApp = said;
   const seen = !document.hidden && document.hasFocus();
-  window.murmurApp({ host: location.host, title, unread, notes, seen, dark }).catch(() => {});
+  window.murmurApp({ host: location.host, at: location.host + location.search, title, unread, notes, seen, dark }).catch(() => {});
 }
 
 function appNotes(list) {

@@ -210,19 +210,53 @@ func (a *app) openPage() {
 // thread.
 func (a *app) watch(page string, allowed int) {
 	a.silent, a.allowed, a.quiet, a.tried, a.failed, a.fails = page, allowed, 0, false, false, 0
+	a.moved(page)
+}
+
+// moved is the window having gone to page. The one it left may still speak: a call of its that hung
+// fails as it goes, and it says so, which would pass for the new page being up. On the UI thread.
+func (a *app) moved(page string) {
+	a.left, a.at = a.at, whereIs(page)
+	if a.left == a.at {
+		a.left = "" // they can't be told apart, and a page in use must never be loaded again
+	}
+}
+
+// whereIs is page's address as the page itself gives it: location.host + location.search.
+func whereIs(page string) string {
+	u, err := url.Parse(page)
+	if err != nil {
+		return ""
+	}
+	if u.RawQuery == "" {
+		return u.Host
+	}
+	return u.Host + "?" + u.RawQuery
 }
 
 // pageSays takes a pageNote from the page, which says it is alive. Any goroutine.
 func (a *app) pageSays(n pageNote) {
-	a.w.Dispatch(a.heard)
+	a.w.Dispatch(func() { a.heardAt(n.At) })
 	a.fromPage(n)
 }
 
 // pageTyped is someone having typed in the page, which then is never loaded again. Any goroutine.
-func (a *app) pageTyped() { a.w.Dispatch(a.heard) }
+func (a *app) pageTyped(at string) { a.w.Dispatch(func() { a.heardAt(at) }) }
 
 // pageFailed is the page's script having failed to load. Any goroutine.
-func (a *app) pageFailed() { a.w.Dispatch(func() { a.failed = true }) }
+func (a *app) pageFailed(at string) {
+	a.w.Dispatch(func() { a.failed = a.failed || !a.isLeft(at) })
+}
+
+// isLeft reports whether at is the page the window was last sent away from. An older daemon's page
+// doesn't say where it is, and counts as the one shown. On the UI thread.
+func (a *app) isLeft(at string) bool { return at != "" && at == a.left }
+
+func (a *app) heardAt(at string) {
+	if !a.isLeft(at) {
+		a.heard()
+	}
+}
 
 // heard is the page having said something, or someone having typed in it. On the UI thread.
 func (a *app) heard() { a.silent = "" }
@@ -246,7 +280,9 @@ func (a *app) stillSilent(unseen bool) {
 	}
 	a.failed, a.quiet = false, 0
 	a.again++
-	a.w.Navigate(again(a.silent, a.again))
+	page := again(a.silent, a.again)
+	a.w.Navigate(page)
+	a.moved(page)
 }
 
 // again is page with a query of its own: a navigation to where the window already is, but for what
