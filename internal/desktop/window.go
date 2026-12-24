@@ -94,6 +94,9 @@ func Run(ctx context.Context, opts Options) error {
 		if err := w.Bind("murmurTyped", a.pageTyped); err != nil {
 			return err
 		}
+		if err := w.Bind("murmurFailed", a.pageFailed); err != nil {
+			return err
+		}
 		a.sleeper = s
 		s.onSight(a.inSight)
 		s.onActivate(a.cameFront)
@@ -154,6 +157,8 @@ type app struct {
 	allowed int     // the checks it may be silent for before it is loaded again
 	quiet   int     // the checks it has been silent since it was loaded
 	tried   bool    // it has been loaded again since it was opened, or since the window last came into sight
+	failed  bool    // its script couldn't be loaded, so it never will say anything
+	fails   int     // the times it has been loaded again for that since it was opened, or since the window last came into sight
 	again   int     // the times a page has been loaded again, which makes each address new
 }
 
@@ -419,6 +424,7 @@ const initScript = `(() => {
   };
   addEventListener("DOMContentLoaded", () => window.murmurHere(location.host));
   addEventListener("input", () => window.murmurTyped?.(), { capture: true, once: true }); // sleep.go: never loaded again
+  addEventListener("error", (e) => { if (e.target instanceof HTMLScriptElement) window.murmurFailed?.(); }, true); // sleep.go: loaded again
   addEventListener("click", click, true);
   addEventListener("auxclick", click, true);
   const open = window.open;
