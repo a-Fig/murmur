@@ -45,7 +45,7 @@ function sleep() {
   const at = { hash: location.hash, ui: {}, sets: {}, notes: [...ui.notes], reading: readingPlace(), scroll: scrollers().map((el) => el?.scrollTop || 0) };
   for (const k of KEPT) if (ui[k] != null) at.ui[k] = ui[k];
   for (const k of KEPT_SETS) if (ui[k]?.size) at.sets[k] = [...ui[k]];
-  window.murmurSleeps({ host: location.host, token: ui.token, kept: JSON.stringify(at), unread: unreadIds(), colour: ground() }).catch(() => {});
+  window.murmurSleeps({ host: location.host, token: ui.token, kept: JSON.stringify(at), unread: unreadIds(), colour: ground(), theme: document.documentElement.dataset.theme }).catch(() => {});
 }
 
 function scrollers() {

@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"compress/flate"
 	"io"
+	"os"
+	"strings"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/a-Fig/murmur/internal/web"
 )
 
 // picture is what the window last showed. The window shows it again from the moment it is back in
@@ -16,6 +20,43 @@ type picture struct {
 	w, h   int32
 	pixels []byte // four bytes each, from the top left; deflated once packed
 	packed bool
+}
+
+// themeFile is the theme every page on this machine shows (web.ThemePath). It can be changed in
+// another page while the window has none, so what the window shows of the last one is checked
+// against it (#1663).
+var themeFile, _ = web.ThemePath()
+
+// noTheme is a theme that can't be told: no change, as far as anyone can tell.
+const noTheme = "\x00"
+
+// themeNow is the theme the file names. It reads it once, without waiting as the daemons do for
+// one being replaced: it is on the UI thread, and a theme it can't read now it reads at the next
+// check. A file with no theme this build knows, or none at all, as on the devserver, is noTheme
+// too: the page then shows the clone's own theme or the default (web.Server.currentPreferences).
+var themeNow = func() string {
+	if themeFile == "" {
+		return noTheme
+	}
+	b, err := os.ReadFile(themeFile)
+	theme := strings.TrimSpace(string(b))
+	if _, known := web.ThemeGround(theme); err != nil || theme == "" || !known {
+		return noTheme
+	}
+	return theme
+}
+
+// sameTheme says whether a and b look the same, as far as anyone can tell.
+func sameTheme(a, b string) bool {
+	if a == noTheme || b == noTheme {
+		return true
+	}
+	groundA, okA := web.ThemeGround(a)
+	groundB, okB := web.ThemeGround(b)
+	if okA && okB {
+		return groundA == groundB // the default and "dim" are the same
+	}
+	return a == b
 }
 
 var (

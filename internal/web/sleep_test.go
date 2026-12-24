@@ -27,7 +27,7 @@ function page(hash, set = {}, app = true) {
     setTimeout: () => {}, requestAnimationFrame: (f) => f(),
     PerformanceObserver: class { constructor(f) { this.f = f; } observe() { this.f(); } },
     root: { style: { visibility: "" }, querySelector: (q) => (q === ".content" ? content : side), querySelectorAll: () => [field] },
-    document: { body: {}, fonts: { ready: { then: (f) => f() } }, createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: [16, 17, 18, 255] }) }) }) },
+    document: { body: {}, documentElement: { dataset: { theme: "sky" } }, fonts: { ready: { then: (f) => f() } }, createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: [16, 17, 18, 255] }) }) }) },
     getComputedStyle: () => ({ backgroundColor: "" }),
     readingPlace: () => ({ key: "quiet-otter", top: 120, atEnd: false, first: "m0" }),
     readFrom: (place) => { ctx.reading = place; },
@@ -99,7 +99,7 @@ wakes.then(() => console.log(news("#token=tok&kept=&told=m1"), "|", news("#token
 // page says where it is, unless something would be lost with it, and the next one starts from there.
 func TestThePageIsLetGoAndCarriesOn(t *testing.T) {
 	wantLines(t, runPage(t, sleepHarness, "KEPT", "KEPT_SETS", "busy", "ground", "sleep", "scrollers", "takeKept", "carryOn", "scrollBack", "unveil", "missed", "inApp", "unsettled", "hasUnsent", "unreadIds", "savingPreference"), []string{
-		`{"host":"127.0.0.1:9","token":"tok","kept":"{\"hash\":\"#messages\",\"ui\":{\"conversation\":\"quiet-otter\",\"newMark\":{\"key\":\"quiet-otter\",\"id\":\"m1\"},\"sq\":\"\",\"takenAsked\":true},\"sets\":{\"openQuiet\":[\"laptop\"]},\"notes\":[[\"group:ui\",{\"id\":\"m9\",\"text\":\"Couldn't add x\",\"warn\":true}]],\"reading\":{\"key\":\"quiet-otter\",\"top\":120,\"atEnd\":false,\"first\":\"m0\"},\"scroll\":[40,7]}","unread":["m1"],"colour":[16,17,18]}`,
+		`{"host":"127.0.0.1:9","token":"tok","kept":"{\"hash\":\"#messages\",\"ui\":{\"conversation\":\"quiet-otter\",\"newMark\":{\"key\":\"quiet-otter\",\"id\":\"m1\"},\"sq\":\"\",\"takenAsked\":true},\"sets\":{\"openQuiet\":[\"laptop\"]},\"notes\":[[\"group:ui\",{\"id\":\"m9\",\"text\":\"Couldn't add x\",\"warn\":true}]],\"reading\":{\"key\":\"quiet-otter\",\"top\":120,\"atEnd\":false,\"first\":\"m0\"},\"scroll\":[40,7]}","unread":["m1"],"colour":[16,17,18],"theme":"sky"}`,
 		"none let go",
 		`hidden drawn 1 #messages quiet-otter true m1 group:ui laptop {"key":"quiet-otter","top":120,"atEnd":false,"first":"m0"} 40 7`,
 		`shown drawn 0 #messages  false     0 0`, // in a browser
