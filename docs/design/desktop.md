@@ -90,6 +90,16 @@ the app keeps an engine only while someone could be looking at it.
   it is painted, for a change in the last second.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
+- *A page that never comes up* (#1669): once in about 3,000 wakes the new page drew nothing and
+  never answered again, so the window stayed blank until the app was closed. Its script may not have
+  run, or its first call to the daemon may never have been answered; which one is still unknown. A
+  woken page says something within 2 seconds of being made, in 2,214 wakes measured, so one that has
+  said nothing for 10 checks is loaded again, once per wake and once more each time the window comes
+  back into sight, never in a loop. Being drawn doesn't count as saying something, since a page whose
+  call hangs still draws its empty frame. A page that has said anything is left alone, as someone may
+  be typing in it, and a daemon that is down or refuses the token makes the page say so. The address
+  gets a query of its own (`?again=N`), as a navigation that only changes what follows the `#` stays
+  within the page. The first start isn't watched: it takes 6 to 9 seconds on a cold machine.
 - *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that
   takes no clicks looks broken, and the window is plain until the daemon answers, for up to 15: the
   engine would show its own error page and lose the place.

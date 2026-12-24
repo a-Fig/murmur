@@ -35,6 +35,7 @@ const (
 	drawnWithin = 3  // the checks after which a new page shows even if it hasn't said it is drawn
 	plainAfter  = 3  // the checks a window in sight shows its picture for: one that takes no clicks any longer would look broken
 	downFor     = 15 // the checks to wait for a daemon that is down before the page is opened without it: follow starts it again in 10
+	reloadAfter = 10 // the checks a page made again has to say anything before it is loaded again: they say so within 2 (#1669)
 	maxKept     = 64 << 10
 )
 
@@ -94,6 +95,9 @@ func (a *app) minded() bool {
 	if a.awake++; a.awake == drawnWithin {
 		a.sleeper.uncover()
 	}
+	if a.silent != "" {
+		a.stillSilent(unseen)
+	}
 	if !unseen {
 		a.unseen, a.asked = 0, false
 		return false
@@ -109,6 +113,7 @@ func (a *app) minded() bool {
 // counts only as an answer, and only for a page on this machine. Any goroutine.
 func (a *app) pageSleeps(n restNote) {
 	a.w.Dispatch(func() {
+		a.heard()
 		if !a.asked || a.rest != nil || !onLoopback(n.Host) || len(n.Kept) > maxKept {
 			return
 		}
@@ -181,6 +186,48 @@ func (a *app) openPage() {
 	page := a.rest.page()
 	a.rest, a.behind, a.unseen, a.awake, a.asked = nil, 0, 0, 0, false
 	a.w.Navigate(page)
+	a.silent, a.quiet, a.tried = page, 0, false
+}
+
+// A page made again can end up drawing nothing and never answering, so it never sleeps again and
+// shows nothing until the app is closed (#1669): seen once in some 3,000 wakes, with the cause
+// unknown. Its script may never have run, or its first call to the daemon may never have been
+// answered. Such a page says nothing, so one that says nothing for reloadAfter checks is loaded
+// again, once, and once more each time the window comes into sight after that, so it is never
+// stuck for good. A page that has said anything is never loaded again: someone may be typing in it.
+// Being drawn doesn't count, as a page whose call hangs draws its empty frame all the same; a page
+// whose daemon is down or refuses it says so, so it isn't loaded again either.
+
+// pageSays takes a pageNote from the page, which says it is alive. Any goroutine.
+func (a *app) pageSays(n pageNote) {
+	a.w.Dispatch(a.heard)
+	a.fromPage(n)
+}
+
+// heard is the page having said something. On the UI thread.
+func (a *app) heard() { a.silent = "" }
+
+// stillSilent counts a check that finds the page made again still silent, and loads it again once
+// it has been silent too long. On the UI thread.
+func (a *app) stillSilent(unseen bool) {
+	if !unseen && a.unseen > 0 {
+		a.tried = false // it has come into sight: a page still silent can be tried again
+	}
+	if a.quiet++; a.quiet < reloadAfter || a.tried {
+		return
+	}
+	a.tried, a.quiet = true, 0
+	a.again++
+	log.Printf("the page made again said nothing in %d checks: loading it again", reloadAfter)
+	a.w.Navigate(again(a.silent, a.again))
+}
+
+// again is page with a query of its own: a navigation to where the window already is, but for what
+// follows the #, would only move within the page. The daemon serves the page whatever the query.
+func again(page string, n int) string {
+	head, frag, _ := strings.Cut(page, "#")
+	head, _, _ = strings.Cut(head, "?")
+	return head + "?again=" + strconv.Itoa(n) + "#" + frag
 }
 
 // page is the address that opens the page where it was, and says which unread messages the person has

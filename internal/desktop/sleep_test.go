@@ -580,3 +580,115 @@ func TestAWindowWithoutItsPageMoves(t *testing.T) {
 		t.Errorf("opened %s", got)
 	}
 }
+
+// woken has a sleeping window come into sight and make its page again, and gives the page's address.
+func woken(t *testing.T, d *unreadDaemon) (*app, *sleepyView, *sleepyNative, string) {
+	t.Helper()
+	a, v, n := asleepAt(t, d.host())
+	n.hidden = false
+	a.ticks(1)
+	v.runOne(t) // the daemon's answer
+	if v.woken != 1 {
+		t.Fatalf("woken %d times", v.woken)
+	}
+	return a, v, n, v.lastPage()
+}
+
+// A page made again that says nothing is loaded again, once, where it was (#1669). Each time the
+// window comes into sight after that it can be tried once more, so it is never stuck for good.
+func TestASilentPageIsLoadedAgain(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, n, page := woken(t, d)
+	sent := len(v.navigate)
+	a.ticks(reloadAfter - 1)
+	a.pageDrawn() // drawn isn't alive: a page whose call to the daemon hangs is drawn all the same
+	v.run()
+	if len(v.navigate) != sent {
+		t.Fatal("loaded again too soon")
+	}
+	a.ticks(1)
+	if want := again(page, 1); len(v.navigate) != sent+1 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s once", v.navigate[sent:], want)
+	}
+	a.ticks(5 * reloadAfter)
+	if len(v.navigate) != sent+1 {
+		t.Fatalf("loaded again %d times in one wake", len(v.navigate)-sent)
+	}
+	n.hidden = true // minimized and restored
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(1)
+	if want := again(page, 2); len(v.navigate) != sent+2 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s next", v.navigate[sent:], want)
+	}
+	n.hidden = true // restored again at once: this load has as long as the first had
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(reloadAfter - 2)
+	if len(v.navigate) != sent+2 {
+		t.Fatal("a load just made was made again")
+	}
+	a.ticks(1)
+	if len(v.navigate) != sent+3 {
+		t.Fatalf("loaded %v", v.navigate[sent:])
+	}
+}
+
+// A page that has said anything is never loaded again, as someone may be typing in it: whatever it
+// says, a note to the window or an answer to being asked to sleep.
+func TestAPageThatHasSaidAnythingIsLeftAlone(t *testing.T) {
+	d := newUnreadDaemon(t)
+	for name, says := range map[string]func(a *app){
+		"a note":   func(a *app) { a.pageSays(pageNote{Host: d.host(), Title: "Murmur"}) },
+		"no sleep": func(a *app) { a.pageSleeps(restNote{Host: d.host()}) }, // unasked: it is busy
+	} {
+		a, v, n, _ := woken(t, d)
+		sent := len(v.navigate)
+		a.ticks(1)
+		says(a)
+		v.run()
+		a.ticks(3 * reloadAfter)
+		n.hidden = true
+		a.ticks(1)
+		n.hidden = false
+		a.ticks(3 * reloadAfter)
+		if len(v.navigate) != sent {
+			t.Errorf("%s: loaded again: %v", name, v.navigate[sent:])
+		}
+	}
+}
+
+// A silent page that has moved meanwhile, to another port or repo, is loaded again where it went.
+func TestASilentPageThatMovedIsLoadedAgainThere(t *testing.T) {
+	d := newUnreadDaemon(t)
+	a, v, _, _ := woken(t, d)
+	a.ticks(2)
+	moved := "http://127.0.0.1:9/#token=new"
+	a.goTo(moved, true)
+	v.run()
+	a.ticks(reloadAfter)
+	if want := again(moved, 1); v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s last", v.navigate, want)
+	}
+}
+
+// The page the window opens with isn't watched: its first start takes 6 to 9 s on a cold machine.
+func TestTheFirstPageIsNotLoadedAgain(t *testing.T) {
+	a, v, _ := sleepy()
+	a.ticks(5 * reloadAfter)
+	if len(v.navigate) != 0 {
+		t.Fatalf("loaded %v", v.navigate)
+	}
+}
+
+func TestAgainIsANewAddressForTheSamePage(t *testing.T) {
+	for page, want := range map[string]string{
+		"http://127.0.0.1:5/#token=t&kept=%7B%7D&told=a,b": "http://127.0.0.1:5/?again=3#token=t&kept=%7B%7D&told=a,b",
+		"http://127.0.0.1:5/?again=2#token=t":              "http://127.0.0.1:5/?again=3#token=t",
+		"http://127.0.0.1:5/":                              "http://127.0.0.1:5/?again=3#",
+	} {
+		if got := again(page, 3); got != want {
+			t.Errorf("again(%s) = %s, want %s", page, got, want)
+		}
+	}
+}

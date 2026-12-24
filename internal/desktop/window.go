@@ -75,7 +75,7 @@ func Run(ctx context.Context, opts Options) error {
 	a.native.frame(dark)
 	a.dark = &dark
 
-	if err := w.Bind("murmurApp", a.fromPage); err != nil {
+	if err := w.Bind("murmurApp", a.pageSays); err != nil {
 		return err
 	}
 	if err := w.Bind("murmurOpen", a.openOutside); err != nil {
@@ -146,6 +146,10 @@ type app struct {
 	asked   bool    // the page has been asked whether it can be let go
 	waking  bool    // the web view is being made
 	retry   int     // the checks to wait before trying to make it again
+	silent  string  // the address of the page made again, until it says anything; "", it has (sleep.go)
+	quiet   int     // the checks it has been silent since it was loaded
+	tried   bool    // it has been loaded again since it was made, or since the window last came into sight
+	again   int     // the times a page has been loaded again, which makes each address new
 }
 
 // show brings the window forward, asked by a later `mur app`, and moves it to the repo at gitDir
@@ -194,6 +198,9 @@ func (a *app) goTo(page string, sameClone bool) {
 			return
 		}
 		a.w.Navigate(page)
+		if a.silent != "" { // a page made again, still silent, is now this one
+			a.silent, a.quiet, a.tried = page, 0, false
+		}
 	})
 }
 
