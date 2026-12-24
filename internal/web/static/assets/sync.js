@@ -426,9 +426,12 @@ function inApp() {
   return typeof window.murmurApp === "function";
 }
 
+// The window hears nothing until the daemon has answered or failed to: it takes the first note as
+// the page being up, and loads a page that gives none again (#1669, #1671). It has the count and
+// theme until then.
 let toldApp = "";
 function tellApp(notes = []) {
-  if (!inApp() || (ui.carriedOn && ui.conn === "connecting")) return; // it has the count from the page before
+  if (!inApp() || ui.conn === "connecting") return;
   const unread = unreadCount();
   const title = (unread ? "(" + unread + ") " : "") + NAME;
   // The window's frame follows the theme's color scheme.

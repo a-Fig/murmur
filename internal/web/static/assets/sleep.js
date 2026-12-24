@@ -96,7 +96,6 @@ function unveil() {
 // before then lets go of a conversation it doesn't find.
 function carryOn() {
   if (!kept) return;
-  ui.carriedOn = true;
   ui.appFront ??= false; // a page made because the window came into sight has the focus, in front or not; the window says which
   history.replaceState(null, "", location.pathname + location.search + kept.hash);
   for (const k of KEPT) if (kept.ui[k] != null) ui[k] = kept.ui[k];

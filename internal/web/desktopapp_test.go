@@ -24,6 +24,10 @@ function run(withApp) {
   vm.runInContext(src + "\nlet toldApp = \"\";\nthis.tell = tellApp; this.notesOf = appNotes;", ctx);
   const msg = (id, from) => ({ id, from, fromAddr: "laptop/" + from, subject: "about " + id });
   const unread = (...ids) => { ctx.ui.state.account.unread = ids; for (const id of ids) ctx.ui.ids.add(id); };
+  // Still waiting for the daemon's first answer, the page isn't up, so it says nothing (#1671).
+  ctx.ui.conn = "connecting";
+  ctx.tell();
+  ctx.ui.conn = "ok";
   // Nothing new: the title and count, once.
   ctx.tell();
   ctx.tell();

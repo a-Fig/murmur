@@ -36,6 +36,7 @@ const (
 	plainAfter  = 3  // the checks a window in sight shows its picture for: one that takes no clicks any longer would look broken
 	downFor     = 15 // the checks to wait for a daemon that is down before the page is opened without it: follow starts it again in 10
 	reloadAfter = 10 // the checks a page made again has to say anything before it is loaded again: they say so within 2 (#1669)
+	startAfter  = 30 // and the page the window opens with, whose engine and files may be cold (#1671)
 	maxKept     = 64 << 10
 )
 
@@ -186,19 +187,26 @@ func (a *app) openPage() {
 	page := a.rest.page()
 	a.rest, a.behind, a.unseen, a.awake, a.asked = nil, 0, 0, 0, false
 	a.w.Navigate(page)
-	a.silent, a.quiet, a.tried = page, 0, false
+	a.watch(page, reloadAfter)
 }
 
-// A page made again can end up drawing nothing and never answering, so it never sleeps again and
-// shows nothing until the app is closed (#1669): seen once in some 3,000 wakes, with the cause
-// unknown. Its script may never have run, or its first call to the daemon may never have been
-// answered. Such a page says nothing, so one that says nothing for reloadAfter checks is loaded
-// again, once, and once more each time the window comes into sight after that, so it is never
-// stuck for good. A page that has said anything is never loaded again, and nor is one typed in,
-// which the window's own script says even if the page's never ran: a page whose call hangs still
-// draws where it was, composer and all. Being drawn doesn't count, for the same reason. A page whose
+// A page can end up drawing nothing and never answering, so it never sleeps again and shows nothing
+// until the app is closed: seen once in some 3,000 wakes (#1669) and twice as the app opened
+// (#1671), with the cause unknown. Its script may never have run, or its first call to the daemon
+// may never have been answered. Such a page says nothing, so the page the window opens with and
+// each one made again is loaded again if it says nothing for as many checks as it is allowed, once,
+// and once more each time the window comes into sight after that, so it is never stuck for good. A
+// page that has said anything is never loaded again, and nor is one typed in, which the window's own
+// script says even if the page's never ran: a page whose call hangs still draws where it was,
+// composer and all. Being drawn doesn't count, for the same reason. A page whose
 // daemon goes down after it loaded says so, as its calls fail; one that can't be loaded at all (its
 // daemon down) or is refused stays silent, and is loaded again once, which loses nothing.
+
+// watch has page, just navigated to, loaded again if it says nothing for allowed checks. On the UI
+// thread.
+func (a *app) watch(page string, allowed int) {
+	a.silent, a.allowed, a.quiet, a.tried = page, allowed, 0, false
+}
 
 // pageSays takes a pageNote from the page, which says it is alive. Any goroutine.
 func (a *app) pageSays(n pageNote) {
@@ -218,12 +226,12 @@ func (a *app) stillSilent(unseen bool) {
 	if !unseen && a.unseen > 0 {
 		a.tried = false // it has come into sight: a page still silent can be tried again
 	}
-	if a.quiet++; a.quiet < reloadAfter || a.tried {
+	if a.quiet++; a.quiet < a.allowed || a.tried {
 		return
 	}
 	a.tried, a.quiet = true, 0
 	a.again++
-	log.Printf("the page made again said nothing in %d checks: loading it again", reloadAfter)
+	log.Printf("the page said nothing in %d checks: loading it again", a.allowed)
 	a.w.Navigate(again(a.silent, a.again))
 }
 

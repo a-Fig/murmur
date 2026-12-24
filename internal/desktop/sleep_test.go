@@ -673,12 +673,56 @@ func TestASilentPageThatMovedIsLoadedAgainThere(t *testing.T) {
 	}
 }
 
-// The page the window opens with isn't watched: its first start takes 6 to 9 s on a cold machine.
-func TestTheFirstPageIsNotLoadedAgain(t *testing.T) {
-	a, v, _ := sleepy()
-	a.ticks(5 * reloadAfter)
+// The page the window opens with is loaded again too if it says nothing (#1671), but it has longer:
+// a cold start takes several times as long as a wake.
+func TestTheFirstPageIsLoadedAgainOnlyOnceItIsLate(t *testing.T) {
+	const page = "http://127.0.0.1:9/#token=tok"
+	a, v, n := sleepy()
+	a.watch(page, startAfter)
+	a.ticks(startAfter - 1)
 	if len(v.navigate) != 0 {
-		t.Fatalf("loaded %v", v.navigate)
+		t.Fatalf("loaded %v too soon", v.navigate)
+	}
+	a.ticks(5 * startAfter)
+	if want := again(page, 1); len(v.navigate) != 1 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s once", v.navigate, want)
+	}
+	n.hidden = true // minimized and restored: it can be tried once more
+	a.ticks(1)
+	n.hidden = false
+	a.ticks(1)
+	if want := again(page, 2); len(v.navigate) != 2 || v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s next", v.navigate, want)
+	}
+
+	// A slow start that comes up, before the first load again or after it, is left alone from then on.
+	for _, late := range []int{startAfter - 1, startAfter + 1} {
+		a, v, _ = sleepy()
+		a.watch(page, startAfter)
+		a.ticks(late)
+		sent := len(v.navigate)
+		a.pageSays(pageNote{Host: "127.0.0.1:9", Title: "Murmur"})
+		v.run()
+		a.ticks(5 * startAfter)
+		if len(v.navigate) != sent {
+			t.Errorf("a page that came up after %d checks was loaded again: %v", late, v.navigate[sent:])
+		}
+	}
+
+	// One moved before it said anything, as when its daemon came back on another port, keeps its time.
+	a, v, _ = sleepy()
+	a.watch(page, startAfter)
+	a.ticks(startAfter - 1)
+	moved := "http://127.0.0.1:10/#token=new"
+	a.goTo(moved, true)
+	v.run()
+	a.ticks(startAfter - 1)
+	if v.lastPage() != moved {
+		t.Fatalf("loaded %v too soon after it moved", v.navigate)
+	}
+	a.ticks(1)
+	if want := again(moved, 1); v.lastPage() != want {
+		t.Fatalf("loaded %v, want %s last", v.navigate, want)
 	}
 }
 
