@@ -3,7 +3,6 @@ package desktop
 import (
 	"bytes"
 	"compress/flate"
-	"errors"
 	"io"
 	"os"
 	"strings"
@@ -28,24 +27,23 @@ type picture struct {
 // against it (#1663).
 var themeFile, _ = web.ThemePath()
 
-// noTheme is a theme file that couldn't be read: no change, as far as anyone can tell.
+// noTheme is a theme that can't be told: no change, as far as anyone can tell.
 const noTheme = "\x00"
 
 // themeNow is the theme the file names. It reads it once, without waiting as the daemons do for
 // one being replaced: it is on the UI thread, and a theme it can't read now it reads at the next
-// check.
+// check. A file with no theme this build knows, or none at all, as on the devserver, is noTheme
+// too: the page then shows the clone's own theme or the default (web.Server.currentPreferences).
 var themeNow = func() string {
 	if themeFile == "" {
 		return noTheme
 	}
 	b, err := os.ReadFile(themeFile)
-	if errors.Is(err, os.ErrNotExist) {
-		return "" // the default
-	}
-	if err != nil {
+	theme := strings.TrimSpace(string(b))
+	if _, known := web.ThemeGround(theme); err != nil || theme == "" || !known {
 		return noTheme
 	}
-	return strings.TrimSpace(string(b))
+	return theme
 }
 
 // sameTheme says whether a and b look the same, as far as anyone can tell.

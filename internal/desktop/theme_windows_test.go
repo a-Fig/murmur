@@ -30,10 +30,6 @@ func TestTheWindowComesBackInTheNewTheme(t *testing.T) {
 	if h.checkTheme() || h.last == nil || h.colour != dim {
 		t.Errorf("the theme is the same, and the picture went or the colour changed: %v %v", h.last, h.colour)
 	}
-	file = "" // no file yet: the default, which is Dim
-	if h.checkTheme() || h.last == nil {
-		t.Error("no theme file is Dim, and was taken for a change")
-	}
 
 	h = asleep("dim")
 	file = "light"
@@ -64,12 +60,6 @@ func TestTheWindowComesBackInTheNewTheme(t *testing.T) {
 	}
 
 	h = asleep("dim")
-	file = "neon" // a newer build's
-	if !h.checkTheme() || h.last != nil || h.colour != dim {
-		t.Errorf("a theme this build doesn't know: the picture should go and the colour stay, got %v %v", h.last, h.colour)
-	}
-
-	h = asleep("dim")
 	h.WebView = &fakeView{} // awake: what it shows is the page
 	file = "light"
 	h.retheme()
@@ -83,14 +73,22 @@ func TestThemeNowReadsTheSharedFile(t *testing.T) {
 	t.Cleanup(func() { themeFile = was })
 	dir := t.TempDir()
 	themeFile = filepath.Join(dir, "theme")
-	if got := themeNow(); got != "" {
-		t.Errorf("no file: %q, want the default", got)
+	for content, want := range map[string]string{
+		"light\r\n": "light",
+		"murmur\n":  "murmur", // an old name for Dim, which ThemeGround knows
+		"":          noTheme,  // the page's theme is then the clone's own, or the default
+		"neon\n":    noTheme,  // a newer build's, which this one's page doesn't show
+	} {
+		if err := os.WriteFile(themeFile, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := themeNow(); got != want {
+			t.Errorf("%q: got %q, want %q", content, got, want)
+		}
 	}
-	if err := os.WriteFile(themeFile, []byte("light\r\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := themeNow(); got != "light" {
-		t.Errorf("got %q, want light", got)
+	os.Remove(themeFile)
+	if got := themeNow(); got != noTheme {
+		t.Errorf("no file: %q, want noTheme", got)
 	}
 	themeFile = dir // can't be read as a file
 	if got := themeNow(); got != noTheme {
