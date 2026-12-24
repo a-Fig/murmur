@@ -58,15 +58,11 @@ type windowPos struct {
 	flags        uint32
 }
 
-// toMinimized says whether the WINDOWPOS at lp moves the window to where Windows keeps minimized
-// ones.
-func toMinimized(lp uintptr) bool {
+// toMinimized says whether pos, a WM_WINDOWPOSCHANGING's, moves the window to where Windows keeps
+// minimized ones.
+func toMinimized(pos *windowPos) bool {
 	const minimizedAt, swpNoMove = -32000, 0x2
-	if lp == 0 {
-		return false
-	}
-	pos := *(**windowPos)(unsafe.Pointer(&lp))
-	return pos.x == minimizedAt && pos.y == minimizedAt && pos.flags&swpNoMove == 0
+	return pos != nil && pos.x == minimizedAt && pos.y == minimizedAt && pos.flags&swpNoMove == 0
 }
 
 var (
@@ -235,7 +231,7 @@ func hostProc(hwnd, msg, wp, lp uintptr) uintptr {
 			// hears it has lost the front only once it is minimized, with nothing left to take a
 			// picture of. This is the moment between: it counts as minimized, but is still on the
 			// screen at its size.
-			if toMinimized(lp) && !h.minimizing {
+			if toMinimized(*(**windowPos)(unsafe.Pointer(&lp))) && !h.minimizing {
 				h.take()
 			}
 		case wmEraseBkgnd:
