@@ -30,6 +30,8 @@ func Detach(exe string, args []string, out *os.File) (exited <-chan error, err e
 func command(exe string, args []string, out *os.File, flags uint32) *exec.Cmd {
 	cmd := exec.Command(exe, args...)
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
+	// Not HideWindow, which CREATE_NO_WINDOW leaves nothing to do for: Windows would hide the app's own
+	// window too, as it is first shown (#1672).
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	return cmd
 }

@@ -313,5 +313,9 @@ func BringForward(path, gitDir string) bool {
 		return false
 	}
 	reply, _ := bufio.NewReader(io.LimitReader(c, 16)).ReadString('\n')
-	return reply == "ok\n"
+	if reply != "ok\n" {
+		return false
+	}
+	showHidden(rec.PID)
+	return true
 }

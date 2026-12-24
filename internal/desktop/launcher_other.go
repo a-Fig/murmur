@@ -16,3 +16,5 @@ func removeLauncherFiles(string) {}
 func FromBundle() bool { return false }
 
 func allowForeground(int) {}
+
+func showHidden(int) {} // only Windows' v0.5.10 needs it

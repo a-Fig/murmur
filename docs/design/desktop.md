@@ -188,6 +188,11 @@ screen) ends in that time, and `mur app` prints the reason. Output goes to `app.
 opens the developer tools, and `--page ADDR` shows that address instead of a clone's, for working
 against the devserver (`go run ./internal/web/devserver`).
 
+`--wait` and `--page` are the window's process itself, so a window started with them hasn't been
+through what starts it for everyone else (`Detach`). v0.5.10 passed every test on real windows that
+way, and never showed its window when started normally on Windows (#1672). `TestTheWindowIsVisible`
+starts it as `mur app` does, in CI.
+
 ## The launcher
 
 Added 2026-11-15 (#616). Each time `mur app` runs from a terminal and finds a repo to show, it adds

@@ -65,3 +65,5 @@ func FromBundle() bool { return false }
 func setProcessAppID() {}
 
 func allowForeground(int) {}
+
+func showHidden(int) {} // only Windows' v0.5.10 needs it

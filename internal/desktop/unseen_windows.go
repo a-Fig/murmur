@@ -48,6 +48,12 @@ func (n *winNative) unseen() bool {
 	return false
 }
 
+// isVisible says whether a window is shown, wherever it is: minimized and covered ones are too.
+func isVisible(w uintptr) bool {
+	r, _, _ := procIsWindowVisible.Call(w)
+	return r != 0
+}
+
 // opaque says whether nothing shows through a window that is on the screen.
 func opaque(w uintptr) bool {
 	const (
@@ -59,7 +65,7 @@ func opaque(w uintptr) bool {
 		wsExLayered             = 0x80000
 		wsExNoRedirectionBitmap = 0x200000
 	)
-	if visible, _, _ := procIsWindowVisible.Call(w); visible == 0 {
+	if !isVisible(w) {
 		return false
 	}
 	if iconic, _, _ := procIsIconic.Call(w); iconic != 0 {
