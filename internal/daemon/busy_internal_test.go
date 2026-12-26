@@ -13,9 +13,9 @@ import (
 )
 
 // What the hook's having a session at work does to its messages (#202), checked on stopRig. The
-// fakes stand in for two real devices, which are slow: none of it reads the bus, and none of these
-// tests' sessions has a thread T3's database knows. The hook's requests go through handle, a
-// message is queued as a sync queues one, and the handoff loop's part is taken a step at a time
+// fakes stand in for two real devices, which are slow (#1010): none of it reads the bus, and none
+// of these tests' sessions has a thread T3's database knows. The hook's requests go through handle,
+// a message is queued as a sync queues one, and the handoff loop's part is taken a step at a time
 // (look, turn). busy_test.go keeps the path whole: TestABusySessionIsToldAndGetsTheTurnWhenIdle
 // from one device's send through the other's hook to t3,
 // TestATurnSeenBeforeItsHandoffReturnsHoldsNothing with a t3 slow to answer, and the tests of what
@@ -239,7 +239,8 @@ func saveSettings(t *testing.T, d *Daemon, set web.Settings) {
 // A message whose handoff to T3 failed may be in T3's queue all the same: with whole messages set,
 // it still gets only its subject, as after any failed handoff, not a second telling in full.
 //
-// The hook gives the next message, which no handoff was tried for, whole.
+// The hook gives the next message, which no handoff was tried for, whole, so it is the failure that
+// keeps the first to its subject.
 // TestFailedHandoffFallsBackToTheNotice has a real t3 fail, and
 // TestBusySessionGetsTheWholeMessageThroughTheHook the setting give a message whole.
 func TestAFailedHandoffIsNotGivenWhole(t *testing.T) {
@@ -296,9 +297,9 @@ func TestAnOlderHookGetsTheSubjectOnly(t *testing.T) {
 // message that waited is handed over when the setting is lifted.
 //
 // TestAPersonWakesALongIdleThreadWhereAnAgentWouldnt has never, set through the page's HTTP
-// handler, hold a message back from a real t3. A session's own wake setting deciding a real handoff
-// has no test end to end: sendTurn asks the setting again before it sends, by the same
-// mayWakeLocked the look uses.
+// handler, hold a message back from a real t3, and the message go in once never is lifted there. A
+// session's own wake setting deciding a real handoff has no test end to end: sendTurn asks the
+// setting again before it sends, by the same mayWakeLocked the look uses.
 func TestWakeNeverKeepsTheNotice(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
