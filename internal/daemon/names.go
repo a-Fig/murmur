@@ -13,12 +13,11 @@ import (
 	"github.com/a-Fig/murmur/internal/names"
 )
 
-// Session names (#20). A session's name is two words (quiet-otter), unique in the repo and never
-// reused. It is taken by compare-and-swap on one shared ref, refs/murmur/names: each commit on it
-// records one assignment or reservation, and a name is this device's only if the leased push of
-// that commit lands. A device keeps a few names set aside that way (the pool), so a new session
-// takes one at once, without the remote, and the registry is told which session took it after.
-// docs/design/session-names.md has the reasons.
+// Session names (#20, docs/design/session-names.md). A name is taken by compare-and-swap on one
+// shared ref, refs/murmur/names: each commit on it records one assignment or reservation, and a
+// name is this device's only if the leased push of that commit lands. A device keeps a few names
+// set aside that way (the pool), so a new session takes one at once, and the registry is told which
+// session took it after.
 //
 // What a daemon holds, in state.json:
 //   - Used: every name it has ever seen, from the registry's history or another device's
@@ -81,12 +80,11 @@ func (d *Daemon) noteNameLocked(name, addr string) bool {
 	return true
 }
 
-// notePresenceNameLocked records a session name another device's presence shows, as
-// noteNameLocked does. A name this daemon has never seen may be one the registry has lost: damaged
-// while the device holding the name can't push, and read here by a daemon that never knew it. Only
-// a history read from its start shows that, and only one listed after this presence: a sync's fetch
-// brings a presence as it is then, which can be newer than the registry it listed. So the next
-// sync, which lists after this one, reads the registry again from its start (see processNames).
+// notePresenceNameLocked records a session name another device's presence shows, as noteNameLocked
+// does. A name this daemon has never seen may be one the registry has lost (#40). Only a history
+// read from its start shows that, and only one listed after this presence: a sync's fetch brings a
+// presence as it is then, which can be newer than the registry it listed. So the next sync reads
+// the registry again from its start (see processNames).
 //
 // The address is taken as heldAddr allows: a presence is whatever its device wrote. Caller holds
 // mu.
@@ -198,9 +196,7 @@ func (d *Daemon) nameOnOthersLocked(name, addr string) bool {
 // holds what this daemon read before. Nothing read is ever forgotten; but the registry then no
 // longer holds every name for daemons that join later, so the next commit this daemon writes there
 // is a new root with a snapshot of every used name (see pushNames), and one is written without
-// waiting for a session to need a name, if the registry is missing any. A presence showing a name
-// never seen here has the registry read again from its start, to see whether it lost the name
-// (see notePresenceNameLocked).
+// waiting for a session to need a name, if the registry is missing any.
 func (d *Daemon) processNames(ctx context.Context, sha string) {
 	d.mu.Lock()
 	tip, good, checked := d.st.NamesTip, d.st.NamesGood, d.namesChecked
@@ -220,12 +216,10 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 	if sha == "" && good != "" {
 		// A registry this daemon has read or written, and a listing that says it isn't there. A
 		// sync lists the remote before it takes advMu, so the listing can be older than this
-		// daemon's own push of the registry, which pushNames records under advMu: the first
-		// name, pushed and recorded while the sync waited for the lock. That is no deletion, and
-		// taking it for one sets the registry to be repaired, which replaces its history with a
-		// snapshot (#80). A listing that shows an older tip is mended by the fetch that follows
-		// it, which brings the current one; a listing without the registry has nothing to
-		// fetch, so ask the remote again. Anything this daemon recorded had landed before it was
+		// daemon's own push of the registry, which pushNames records under advMu. Taking that for a
+		// deletion would replace the registry's history with a snapshot (#80). A listing that shows
+		// an older tip is mended by the fetch that follows it; one without the registry has nothing
+		// to fetch, so ask the remote again. Anything this daemon recorded had landed before it was
 		// recorded, so a registry the remote doesn't show now was deleted.
 		cur, err := d.repo.RemoteRef(ctx, brand.NamesRef)
 		if err != nil {
@@ -263,19 +257,18 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 				continue
 			}
 			if len(rec.Used) > 0 && c.SHA != snapshotAt {
-				// A snapshot anywhere but the root of a history read from its start isn't Murmur's (one
-				// appended, or a root merged in), and could mark any number of names used, for good,
-				// on every daemon that read it.
+				// A snapshot anywhere but the root of a history read from its start isn't Murmur's,
+				// and could mark any number of names used, for good, on every daemon that read it.
 				rec.Used = nil
 				skipped++
 			}
 			claims := rec.Claims()
 			if name, dev, ok := rec.Reservation(); ok {
-				// The first reservation of a name gives it its device; a later one counts for nothing,
-				// nor does one of a name a session already has. What was learned before this read
-				// counts as read, so a daemon that reads only what is new agrees with one that reads
-				// the whole history. A name known with no session and no device (from a snapshot
-				// that kept no devices) still gains one, as it would for a reader starting fresh.
+				// The first reservation of a name gives it its device; a later one counts for
+				// nothing, nor does one of a name a session already has. What was learned before
+				// this read counts as read, so a daemon that reads only what is new agrees with one
+				// that reads the whole history. A name known with no session and no device still
+				// gains one, as it would for a reader starting fresh.
 				_, owned := reserved[name]
 				if _, ok := reservedBefore[name]; ok {
 					owned = true
@@ -315,12 +308,11 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 				from = good
 			}
 		}
-		// Murmur writes a snapshot only as the first commit of a new history, a repair's, which a
-		// reader always reads from the start, as it doesn't descend from what was read. It writes no
-		// merges, so its history has one root. A merge that brings in another root is damage, as a
-		// rewrite is: no snapshot in it counts, so a reader new to it would miss a repair's names,
-		// and it is read from the start and repaired. An incremental reader asks only about what is
-		// new. Found before the history is read, which needs it.
+		// Murmur writes a snapshot only as the first commit of a new history, a repair's, and it
+		// writes no merges, so its history has one root. A merge that brings in another root is
+		// damage, as a rewrite is: no snapshot in it counts, so a reader new to it would miss a
+		// repair's names, and it is read from the start and repaired. An incremental reader asks
+		// only about what is new. Found before the history is read, which needs it.
 		roots, err := d.repo.Roots(ctx, sha, from)
 		if err != nil {
 			fail(err)
@@ -397,13 +389,11 @@ func (d *Daemon) processNames(ctx context.Context, sha string) {
 // of who held each name last, then in the presence of the device the name is saved for, and last at
 // the saved address, which also keeps a message for a session that has since stopped.
 //
-// The record is for #37. The registry has the session a name was first given to, which may have
-// moved to another conversation since, and another session here may have taken the name after it.
-// The last holder is the answer if the name is still the last it took and it can receive, running
-// or not; one that has moved to another conversation is not the name's any more (#46). Otherwise
-// the registry's address goes on the bus as it is, as from any device, and the receiving daemon forwards it at
-// most once (see forwardLocked): forwarding it here too would make two hops of one.
-// Caller holds mu.
+// The record is for #37: the session the registry has may have moved to another conversation since,
+// and another here may have taken the name after it. The last holder is the answer if the name is
+// still the last it took and it can receive, running or not (#46). Otherwise the registry's address
+// goes on the bus as it is, as from any device, and the receiving daemon forwards it at most once
+// (see forwardLocked): forwarding it here too would make two hops of one. Caller holds mu.
 func (d *Daemon) resolveNameLocked(name string) (addr string, ok bool) {
 	var dropped string
 	for _, s := range d.sortedSessionsLocked() {
@@ -423,10 +413,9 @@ func (d *Daemon) resolveNameLocked(name string) (addr string, ok bool) {
 	}
 	// A presence is whatever its device wrote, so a device can show a name that isn't its own
 	// (#604). Only the presence of the device the name is saved for, or set aside for, counts,
-	// whether it is up or not; failing that the saved address keeps the message, and a name only set
-	// aside has none, so the send fails and says so. That device is the first this daemon read the
-	// name for (session-names.md). Every name a presence shows is saved as it is read
-	// (notePresenceNameLocked), so no other presence is looked at.
+	// whether it is up or not; failing that the saved address keeps the message, and a name only
+	// set aside has none, so the send fails and says so. Every name a presence shows is saved as it
+	// is read (notePresenceNameLocked), so no other presence is looked at.
 	holder := d.nameDeviceLocked(name)
 	if p := d.peers[holder]; p != nil {
 		for _, s := range p.pres.Sessions {
@@ -611,18 +600,14 @@ func (d *Daemon) nameForKeyLocked(s *session, key string) string {
 }
 
 // noteStoppedNameLocked records name, just landed, as the last name of session id, which stopped
-// while the name was pushed, as setNameLocked would have had it landed in time. A
-// Pi session that moved to a new file asks for that file's name, and one that stops first, its
-// Pi gone, was still recorded under the name of the file it left: what it kept was then for that
-// file's next session, and a Pi on that file, once PiFiles is lost, took its ID again
-// (piIDOtherLocked, Opus's review of cfa13f91). Only for a session that stopped on the key the name
-// was asked for (stoppedKeys): one that moved on, or back to a file that has a name, has its last
-// conversation elsewhere (Sol's and Opus's review of c9639dca). The name's holder is recorded only
-// if it has none. What the session kept by its ID, or by the name its conversation had on a clone
-// that lost its keys (NamesLeft), goes to the name, as setNameLocked moves it: from
-// here on tagKeyLocked finds the session by the name, and a T3 thread that set do not disturb and
-// stopped before its name landed was woken by the next message, its tags left behind (#1333).
-// Caller holds mu.
+// while the name was pushed, as setNameLocked would have had it landed in time. A Pi session that
+// moved to a new file and stopped first would otherwise stay recorded under the name of the file it
+// left, and what it kept go to that file's next session (piIDOtherLocked). Only for a session that
+// stopped on the key the name was asked for (stoppedKeys): one that moved on, or back to a file
+// that has a name, has its last conversation elsewhere. The name's holder is recorded only if it
+// has none. What the session kept by its ID, or by the name its conversation had on a clone that
+// lost its keys (NamesLeft), goes to the name, as setNameLocked moves it: from here on tagKeyLocked
+// finds the session by the name, and its do not disturb must be there (#1333). Caller holds mu.
 func (d *Daemon) noteStoppedNameLocked(id, key, name string) {
 	if d.st.SessionNames == nil {
 		d.st.SessionNames = map[string]string{}
@@ -788,14 +773,13 @@ func (d *Daemon) pickName(used map[string]string, taken map[string]bool) (string
 
 // authorPrint is this clone's commit fingerprint (bus.AuthorPrint, #1244), which every registry
 // entry it writes carries, or "" when the remote isn't on GitHub or git has no identity here. It is
-// read again for each push, not once at start: an email git makes up from the hostname can change
-// with the network, and each entry should carry the identity this clone's commits have now. The
-// census keeps every fingerprint a clone has written, so commits under either address match.
+// read again for each push: an email git makes up from the hostname can change with the network,
+// and each entry should carry the identity this clone's commits have now.
 //
 // It is the email git would write on a commit made here: `git var GIT_AUTHOR_IDENT`, which takes
-// user.email, the environment, and else the user@hostname address git makes up, which is common.
-// The bus's own commits set their identity on their commit-tree alone (bus.Repo.NewCommit), so
-// this reads the user's.
+// user.email, the environment, and else the user@hostname address git makes up. The bus's own
+// commits set their identity on their commit-tree alone (bus.Repo.NewCommit), so this reads the
+// user's.
 func (d *Daemon) authorPrint(ctx context.Context) string {
 	if d.repoAddr == "" {
 		return ""
@@ -811,8 +795,7 @@ func (d *Daemon) authorPrint(ctx context.Context) string {
 // lands only if no one else moved the registry since, which is what makes each fresh name in it
 // this device's. When the tip isn't a commit, or the registry needs repairing, the chain starts
 // from a new root holding a snapshot of every used name, and the names set aside as reservations
-// again, leased on whatever the tip is. It returns
-// bus.ErrRejected if the lease failed.
+// again, leased on whatever the tip is. It returns bus.ErrRejected if the lease failed.
 func (d *Daemon) pushNames(ctx context.Context, w nameWork) error {
 	finished := false
 	if len(w.wants) > 0 {

@@ -11,44 +11,22 @@ import (
 	"github.com/a-Fig/murmur/internal/title"
 )
 
-// Sessions another session started, where T3's database doesn't say so (#452). They are
-// delegates as a T3 delegate_task child is (#188, threads.go), and go off the mesh the same way:
-// offMeshLocked and parentOfLocked ask kids first. What differs is how one is recognised.
+// Sessions another session started, where T3's database doesn't say so (#452). They are children as
+// a T3 delegate is (threads.go): offMeshLocked and parentOfLocked ask kids first.
+// docs/design/delegates.md has the rules and what each client reports.
 //
-// A hook says so (#455 and the like): a hook request with Child set marks the session whose
-// client's ID is the request's Native, and ParentNative, if given, is the client's ID of the
-// session that started it. The daemon keeps what was said, by Native, so that a session whose MCP
-// server registers after the hook spoke is a child from its first refresh.
+// A hook marks one by the client's own ID (proto's Child and ParentNative), kept by that ID so that
+// a session whose MCP server registers after the hook spoke is a child from its first refresh. For
+// Codex outside T3, a subagent's tool call says so (the route's Child, routeChildLocked, #487), and
+// Codex's database does for a server or a Codex that doesn't mark its calls (title.CodexLineage,
+// #454). Inside T3, whether a thread is a delegate is T3's to say (Tyler's rule, #452).
 //
-// Codex says so in its state (#454): no hook of Murmur's can ask Codex for a thread's parent, but
-// Codex's database records a thread Codex started for another (title.CodexLineage): one a thread
-// spawned, a review, a guardian. That needs the thread's ID, which a Codex session's MCP server
-// learns only from a call to one of Murmur's tools (the route's Native). The ID Codex's hook
-// reports isn't used: it is paired with a session by process, and a subagent runs in its parent's
-// process, so its hook can be paired with the session that spawned it.
+// The ID Codex's hook reports isn't used: a hook is paired with a session by process, and a
+// subagent runs in its parent's process, so its hook can be paired with the session that spawned
+// it.
 //
-// Codex says so in the call, too (#487): a subagent's tool calls carry thread_source "subagent"
-// and the parent's thread, and its server tells the daemon before the first call goes on (the
-// route's Child, routeChildLocked). Codex starts a subagent's MCP server only for its first call
-// to that server's tools (0.164 and 0.167, 2026-11-12), and the server holds its hello for that
-// call, so the subagent registers as a child. A subagent that never calls one of Murmur's tools
-// has no server, and is never on the mesh. Codex's state still covers what the call doesn't: a
-// server from before #487, or a Codex that stops marking its calls.
-//
-// Only a Codex session outside T3 is looked at. Inside T3, whether a thread is a delegate is
-// T3's to say (#188): Tyler's rule (2026-11-12, #452) is that a thread shown in the user's list
-// of sessions is on the mesh, and T3 knows which of its threads those are.
-//
-// The parent, for the refusal's pointer and for crediting commits, is the session whose client's
-// ID is the one the hook or Codex named. With none the child is off the mesh and its parent
-// unnamed.
-//
-// Once a child, always: a session is never put back on the mesh, and stays a child while it is
-// stopped with its inbox kept. Nothing is saved, so a daemon that restarts learns it again.
-//
-// Tools that run Codex as another agent's subagents (Claude Code's codex-sub plugin) get no
-// handling of their own (Tyler, 2026-11-12, #481): to Codex their threads are a client's, like a
-// terminal's, and so they are to Murmur.
+// Once a child, always, while stopped with its inbox kept too. Nothing is saved, so a daemon that
+// restarts learns it again.
 
 // kid is a session another started: the client's ID of the session that started it, "" if
 // nothing named one.
