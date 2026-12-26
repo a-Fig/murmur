@@ -59,15 +59,14 @@ is what the page shows. The states are defined in [delivery](delivery.md).
   sharing them, a busy half hour pushed out a record still waited on, and its sender never heard.
   Past 2,000 waited on at once, the oldest's sender is told early where its message is.
   The page shows no ticks for it.
-  The sender is told once: when every recipient whose
-  device writes marks has got that far, or after `TellWait` (30 minutes) with where it is with each.
+  The sender is told once: when every recipient has got that far, or after `TellWait` (30 minutes)
+  with where it is with each.
   A handoff counts as delivered. The notice says which clients the message went to. The mark
   becomes read once the hook reports the turn's prompt (#611), and the sender is told then (#654).
   A handoff to a client that sends no matching prompt stays handed over. A sender asking for a
   read receipt waits the 30 minutes. This includes Muse session messaging on Linux, where a peer
   turn has no `UserPromptSubmit` event.
-  A message with nobody to wait for (every recipient's device too old, or nobody there) is told so in
-  `send`'s result, and nothing is kept.
+  A message that reached no session is told so in `send`'s result, and nothing is kept.
 - **The telling is a notice from Murmur itself**, in the sender's inbox: a message from this device's
   receipts address, which no session holds, that never goes on the bus. The views show it as
   Murmur's, with no sender to describe and nobody to reply to. It doesn't start a turn of its own:

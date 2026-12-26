@@ -159,30 +159,23 @@ a clone the user joined (checked as Pi's extension does).
   - The plugin reads the grant from Hermes' `_gateway_injection_allowed` (hermes-agent 8da31006). A
     Hermes without that check gets a socket either way, and refuses the first message.
 - **Each message is answered** (#1258). The socket replies `{"type":"accepted"}` once
-  `inject_message` took the message, else `{"type":"refused"}`.
-  - The daemon takes a message out of the inbox only on "accepted". `inject_message` only schedules
-    the turn, so the answer comes in milliseconds; the daemon waits 15 seconds
-    (`msgsock.SendAwaiting`).
+  `inject_message` took the message, else `{"type":"refused"}`, and the daemon takes a message out of
+  the inbox only on "accepted" (`msgsock.SendAwaiting`): a write can land while a session closes, before
+  Hermes' first refusal.
   - A refused message stays in the inbox and the daemon ends the session at once. The message goes
     in through the next socket the plugin opens, or as a notice.
   - No answer, or one the daemon doesn't know, means the turn may have gone in, so the message is
     left to the hook's notices, as for a failed write.
-  - Why: taking a message out once the write returned lost messages. While an ACP session closed,
-    two or more writes could land before Hermes' first refusal.
 - **Old plugins.** A plugin announces replies with `MURMUR_HERMES_SOCKET_REPLIES` in the hook's
-  environment, which the route carries as `msgReplies`. The daemon waits for an answer only then.
-  `mur` rewrites the plugin on update, but a gateway keeps the plugin it loaded until
-  `hermes gateway restart`. A plugin from before loses the first message Hermes refuses, and closes
-  its socket, so the rest wait. A newer plugin with an older daemon writes its answer to a
-  connection the daemon has already closed, which it ignores.
+  environment, and the daemon waits for an answer only then. `mur` rewrites the plugin on update, but a
+  gateway keeps the plugin it loaded until `hermes gateway restart`. A plugin from before loses the
+  first message Hermes refuses, and closes its socket, so the rest wait.
 - **Registration.** The hook registers the session at a turn's start and end, and whenever the
   plugin has a socket the daemon hasn't been told of, so the daemon knows the socket before the
   session calls a tool.
-- **How long it stays.** From outside a hook, `inject_message` needs the session's key, which the
-  plugin keeps from the hooks. A oneshot session's key was refused once it closed; an ACP
-  session's still took a turn after its client went. The plugin closes the socket when the session
-  finalizes or is deleted, or Hermes refuses a turn. The daemon holds the session while its socket
-  answers and it hasn't been idle for 8 hours (`socketHeld`).
+- **How long it stays.** The plugin closes the socket when the session finalizes or is deleted, or
+  Hermes refuses a turn. The daemon holds the session while its socket answers and it hasn't been idle
+  for 8 hours (`socketHeld`).
 - **Not covered.**
   - A turn Hermes accepted and then failed to run ("accepted" means only that `inject_message`
     scheduled it).
@@ -271,15 +264,7 @@ the next turn.
 - After Escape, Muse may show a peer message in the terminal and wait for the next prompt instead of
   starting a turn.
 
-Seen with Muse 1.4.28 (2026-12-08):
-
-- **Linux.** A real Murmur daemon started a turn in an idle terminal. An oversize message stayed in
-  the inbox. A message sent mid-turn was given whole once at `Stop`.
-- **macOS Monterey over SSH.** Muse listed both peers but returned `sender_unverified` for the
-  daemon, a standalone command and a command from a live sender's hook, though the binary passed
-  signature verification and had no quarantine attribute. The cause is unknown. A macOS GUI launch
-  wasn't tried.
-- **Windows.** Muse returned `session_messaging_unavailable`, and an idle message stayed in the
-  inbox.
-
-Muse in T3 Code was last checked on 2026-11-21.
+Tried with Muse 1.4.28 (2026-12-08), it starts a turn only on Linux. On macOS (Monterey, over SSH)
+Muse returns `sender_unverified` for the daemon, for an unknown reason, and a macOS GUI launch wasn't
+tried. On Windows it returns `session_messaging_unavailable`. On both, an idle session's message stays
+in the inbox.
