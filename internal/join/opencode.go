@@ -337,7 +337,7 @@ func editOpenCode(text string, shape openCodeShape, entry *jsonedit.Object, main
 	if !main {
 		// OpenCode 1 merges "permission" keeping each key where the file read first has it, so a
 		// "murmur_*" there would stay ahead of a "*" after it, wherever join puts its own: it goes
-		// (OpenCode's config.ts and remeda's mergeDeep, 1.19.5).
+		// (#396; OpenCode's config.ts and remeda's mergeDeep, 1.19.5).
 		if !shape.v2() {
 			for _, s := range []step{
 				func(t string) (string, bool, error) { return jsonedit.DeleteIn(t, openCodeV1Rule) },
@@ -403,7 +403,7 @@ func deleteIfEmpty(text string, path []string) (string, bool, error) {
 }
 
 // openCodeRemoval names Murmur's entries, of either shape, in each of the two files: join keeps one
-// in each when both are there.
+// in each when both are there (#136).
 func openCodeRemoval(_ Env, h agentHome) string {
 	var steps []string
 	for _, name := range []string{"opencode.json", "opencode.jsonc"} {

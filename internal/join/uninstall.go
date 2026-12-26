@@ -62,7 +62,7 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 
 	// Each clone is left first, so that nothing still joined is left with no server to serve it.
 	// done are the clones whose cleanup finished, by ID: only their records are deleted, so that a
-	// rerun finds the rest. seen has those whose cleanup didn't finish too.
+	// rerun finds the rest (#409). seen has those whose cleanup didn't finish too.
 	seen, done := map[string]bool{}, map[string]clones.Clone{}
 	for _, c := range joined {
 		ok, err := e.leaveClone(ctx, &r, record, c)
@@ -225,7 +225,7 @@ func plural(n int, one, many string) string {
 // sameDir groups homes by their configuration: two homes in one directory are one file to edit.
 // Codex's can be (a home named by CODEX_HOME that is also the default, see sameCodexKey), and its
 // hook's trust is then under both spellings. The directory is compared as the file system sees it,
-// so that a link, a junction or a short name to the same home groups with it.
+// so that a link, a junction or a short name to the same home groups with it (#409).
 func sameDir(hs []agentHome) [][]agentHome {
 	var out [][]agentHome
 	for _, h := range hs {
@@ -955,7 +955,7 @@ type codexConfig struct {
 // trust entries are moved with them. Once hooks.json is written without Murmur's groups, nothing
 // tells a rerun where they were, so every edit is made before any is written, a hooks.json or
 // config.toml that two homes share is edited once with what each home needs, and the hooks.json
-// files go back as they were if a config.toml can't be written.
+// files go back as they were if a config.toml can't be written (#409).
 func (e Env) unregisterCodex(_ context.Context, groups [][]agentHome) (did, notes []string, err error) {
 	var files []*codexHooksFile
 	var configs []*codexConfig

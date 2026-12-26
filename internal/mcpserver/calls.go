@@ -152,9 +152,10 @@ func recipients(to string) []string {
 // that all of its members see.
 //
 // Names go first, and addresses after, so that an address of a session already sent to by its name
-// is skipped: the daemon says which address a name reached. A refusal that isn't the recipient's
-// alone (refusedRecipient) would be the same for the rest, so the rest aren't tried: a session
-// waiting to register would otherwise wait once per recipient.
+// is skipped: the daemon says which address a name reached. Two names
+// for the same session (one it had before a move, #36) would each send. A refusal that isn't the
+// recipient's alone (refusedRecipient) would be the same for the rest, so the rest aren't tried: a
+// session waiting to register would otherwise wait once per recipient.
 func (s *server) sendEach(ctx context.Context, mreq *mcp.CallToolRequest, to []string, subject, body, tell string, files []string) (*mcp.CallToolResult, any, error) {
 	out, sent, _ := sendEachVia(func(req proto.Request) (proto.Response, error) { return s.callFrom(ctx, mreq, req) },
 		to, subject, body, tell, files)

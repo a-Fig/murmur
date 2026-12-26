@@ -99,10 +99,10 @@ var rename = os.Rename
 
 // replace renames tmp, this write's own temporary file, over path, tried again for up to wait (0 is
 // a second) on Windows while path is open elsewhere, or while tmp reads as missing: Windows can
-// show a file as missing for a moment while another is renamed onto path. Windows refuses a rename
-// over a folder or a read-only file with the same "access denied" as over an open file; that one
-// can't succeed, so it fails at once rather than hold a caller, such as the daemon under its lock,
-// for the wait.
+// show a file as missing for a moment while another is renamed onto path (#479). Windows refuses a
+// rename over a folder or a read-only file with the same "access denied" as over an open file; that
+// one can't succeed, so it fails at once rather than hold a caller, such as the daemon under its
+// lock, for the wait.
 func replace(tmp, path string, wait time.Duration) error {
 	return retry(wait, func(err error) bool {
 		return errors.Is(err, os.ErrNotExist) || Busy(err) && replaceable(path)

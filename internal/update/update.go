@@ -824,7 +824,7 @@ func replace(path string, data []byte, goos string, fs files) error {
 // An installer's backup that is still a second name of the binary at path stays, and so does every
 // one while there is no binary at path: an install stopped mid-swap, or an installer from before
 // #1198, which takes no lock, may need it to put mur.exe back, and for a moment it can be the only
-// copy. One left as a link to the binary stays until the binary is next replaced.
+// copy (#1173). One left as a link to the binary stays until the binary is next replaced.
 func cleanup(path, goos string) {
 	dir := filepath.Dir(path)
 	entries, _ := os.ReadDir(dir)
@@ -862,7 +862,7 @@ func cleanup(path, goos string) {
 		// Asked just before each removal, so that as little as can be happens between, and by
 		// opening each file (Identity): os.Stat on Windows keeps only the path, and SameFile then
 		// opens it again later and says "not the same" of a path that has gone meanwhile, which is
-		// the moment a backup is the only copy.
+		// the moment a backup is the only copy (#1173).
 		current, err := Identity(path)
 		if err != nil {
 			return
