@@ -18,16 +18,13 @@ import (
 	"github.com/a-Fig/murmur/internal/setup"
 )
 
-// Codex's hook (#225). Join puts Murmur's hook in hooks.json in each Codex home, for every project,
-// and records it as trusted in that home's config.toml, so Codex runs it without asking. Tyler's
-// decision (2026-11-08): T3 Code, where most Codex sessions run, never shows Codex's "Hooks need
-// review" screen (pingdotgg/t3code reads no hook state), so a hook the user had to approve there
-// would never run. Codex's own approval writes the same entry (its TUI's `config/batchWrite` of
-// `hooks.state`), and join writes it the way Codex computes it (codex-rs/hooks discovery.rs,
-// hook_hash, and codex-rs/config fingerprint.rs, version_for_toml, at rust-v0.166.0 and
-// rust-v0.167.0). If a Codex
-// release computes it differently, the hook stops running with no error: the daemon shows that as
-// "hook not running" (hookOffLocked).
+// Codex's hook (#225). Join puts it in hooks.json in each Codex home, for every project, and
+// records it as trusted in that home's config.toml, so Codex runs it without asking: Tyler's
+// decision (2026-11-08), as T3 Code never shows Codex's review screen (docs/design/clients.md).
+// Join writes the entry Codex's own approval does, the way Codex computes it (codex-rs/hooks
+// discovery.rs, hook_hash, and codex-rs/config fingerprint.rs, version_for_toml, at rust-v0.166.0
+// and rust-v0.167.0). If a Codex release computes it differently, the hook stops running with no
+// error: the daemon shows that as "hook not running" (hookOffLocked).
 
 // codexHookEvents are the events the hook is installed on, the fewest that do its work: a prompt
 // marks the session at work, a tool call too and brings the notices, and Stop ends the turn,
@@ -50,13 +47,12 @@ const codexHookTimeout = 30
 var hookName = brand.Product
 
 // agentHookCommand is the command line of the hook for agent ("codex", "grok") with Murmur's binary
-// at exe. The agent runs it through a shell: on Windows Codex uses PowerShell (cmd where it finds
-// none, codex-rs shell_detect.rs at rust-v0.167.0), where a quoted path followed by arguments is a
-// parse error ("Unexpected token", so the hook exits 1: seen with Codex 0.166.0, 2026-11-08). So
-// the path goes bare, with its own backslashes, which both shells run as a command (cmd would read
-// a forward slash as a switch); in its short form if it has a character either shell would take
-// as syntax; and with PowerShell's call operator if even that has one. Elsewhere it is
-// single-quoted for sh.
+// at exe. On Windows Codex runs it through PowerShell (cmd where it finds none, codex-rs
+// shell_detect.rs at rust-v0.167.0), where a quoted path followed by arguments is a parse error
+// (seen with Codex 0.166.0, 2026-11-08). So the path goes bare, with its own backslashes, which
+// both shells run (cmd would read a forward slash as a switch); in its short form if it has a
+// character either shell would take as syntax; and with PowerShell's call operator if even that has
+// one.
 func agentHookCommand(exe, agent string) string {
 	if runtime.GOOS == "windows" {
 		if bareSafe(exe) {

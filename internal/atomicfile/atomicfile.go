@@ -1,8 +1,5 @@
 // Package atomicfile writes a file whole or not at all, and rides out the moment on Windows when
-// another process has a file open. It is the one version of what Murmur's packages each wrote for
-// themselves (#1383): some flushed and some didn't, some left their temporary file behind on a
-// failure, two writers in different processes could share one temporary name, and Windows' refusal
-// of a rename over a file someone was reading failed some writes outright.
+// another process has a file open.
 package atomicfile
 
 import (
@@ -101,11 +98,11 @@ func WriteFunc(path string, write func(io.Writer) error, perm os.FileMode, o Opt
 var rename = os.Rename
 
 // replace renames tmp, this write's own temporary file, over path, tried again for up to wait (0 is
-// a second) on Windows while path is open elsewhere, or while tmp reads as missing: being this
-// write's own, it is there, and Windows can show a file as missing for a moment while another is
-// renamed onto path (clones has relied on that since #479). Windows refuses a rename over a folder
-// or a read-only file with the same "access denied" as over an open file; that one can't succeed,
-// so it fails at once rather than hold a caller, such as the daemon under its lock, for the wait.
+// a second) on Windows while path is open elsewhere, or while tmp reads as missing: Windows can
+// show a file as missing for a moment while another is renamed onto path (#479). Windows refuses a
+// rename over a folder or a read-only file with the same "access denied" as over an open file; that
+// one can't succeed, so it fails at once rather than hold a caller, such as the daemon under its
+// lock, for the wait.
 func replace(tmp, path string, wait time.Duration) error {
 	return retry(wait, func(err error) bool {
 		return errors.Is(err, os.ErrNotExist) || Busy(err) && replaceable(path)
@@ -119,8 +116,8 @@ func replaceable(path string) bool {
 }
 
 // unflushable says err is a file system that doesn't flush, as some network and FUSE ones refuse
-// to. The write goes on unflushed, as these writes did before they were flushed at all; a flush
-// that fails any other way, as on an I/O error, fails the write.
+// to. The write goes on unflushed; a flush that fails any other way, as on an I/O error, fails the
+// write.
 func unflushable(err error) bool {
 	var errno syscall.Errno
 	if !errors.As(err, &errno) {
@@ -161,11 +158,10 @@ func markSwept(key string) (already bool) {
 }
 
 // sweep removes the temporary files that writes to dir with pattern left when their process was
-// killed between making one and renaming it. Nothing else would: they stay beside the file for
-// good, some holding old key material. Such a file comes only from a process that is gone, so it
-// looks once a process, on the first write, for each folder and pattern. It touches only names the
-// pattern makes, the * as the digits os.CreateTemp puts there, and only ones older than staleTemp,
-// so another process's write in progress is left alone.
+// killed before renaming them. Nothing else would, and some hold old key material. It looks once a
+// process for each folder and pattern, and touches only names the pattern makes, the * as the
+// digits os.CreateTemp puts there, and only ones older than staleTemp, so another process's write
+// in progress is left alone.
 func sweep(dir, pattern string) {
 	if markSwept(dir + "\x00" + pattern) {
 		return

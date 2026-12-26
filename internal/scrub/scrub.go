@@ -99,12 +99,11 @@ var assignment = sync.OnceValue(func() *regexp.Regexp {
 })
 
 // passwordName is a name whose quoted value may be a passphrase, words with spaces between them,
-// all of which is the secret (#948). Only its first word used to be checked, so
-// "purple monkey 42 dishwasher" passed, and stayed in the bus's history. The name ends in the
-// word, as `db_password` and `SMTP_PASSWD2` do: `passwordExpired` or `password_hint` holds text
-// about a password ("Expired 30 days ago"), not one, and so do a form's own `reset_password` or
-// `forgot_password` ("Link expires in 24 hours"), named by that alone: `ADMIN_RESET_PASSWORD` is
-// a config's password, and `change_password` is often the field a new one is sent in.
+// all of which is the secret (#948). The name ends in the word, as `db_password` and `SMTP_PASSWD2`
+// do: `passwordExpired` or `password_hint` holds text about a password ("Expired 30 days ago"), not
+// one, and so do a form's own `reset_password` or `forgot_password` ("Link expires in 24 hours"),
+// named by that alone: `ADMIN_RESET_PASSWORD` is a config's password, and `change_password` is
+// often the field a new one is sent in.
 var (
 	passwordName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)PASS(WORD|WD|PHRASE)_?[0-9]*$`) })
 	passwordForm = sync.OnceValue(func() *regexp.Regexp {

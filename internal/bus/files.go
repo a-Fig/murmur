@@ -160,11 +160,8 @@ func CleanFiles(in []File) []File {
 }
 
 // sameFile is what two names a disk may take for one file have in common: their case, as Windows
-// and macOS ignore it, and their Unicode normalization, as macOS does (#712). FileName leaves only
-// letters, digits and three marks, so a combining accent is already gone, but canonical twins of
-// letters stay: Hangul syllables and their jamo, Greek with oxia and with tonos, CJK compatibility
-// ideographs and their unified forms. APFS folds case fully, beyond what ToLower does: σ and ς,
-// µ and μ, ß and ss were each one file on macOS 12. ToLower stays inside, so no names an older
+// and macOS ignore it, and their Unicode normalization, as macOS does (#712). APFS folds case
+// fully, beyond what ToLower does, so Fold is used. ToLower stays inside, so no names an older
 // sender made distinct are taken for one here. A Caser isn't safe to share, so each call makes one.
 func sameFile(name string) string {
 	return norm.NFC.String(cases.Fold().String(strings.ToLower(norm.NFC.String(name))))
@@ -361,17 +358,16 @@ func (r *Repo) ReadPack(ctx context.Context, rev string, max int64) ([]byte, err
 	return []byte(out), nil
 }
 
-// FetchFiles fetches the commit a files ref holds on the remote and returns it. Nothing local
-// names it after, whatever the clone's own refspecs say (--refmap=): the objects are read once.
-// ErrNoFile if the ref isn't on the remote. The fetch asks for the ref by name, as not every server
-// gives an object asked for by its ID; a ref that moves between the listing and the fetch reads as
-// files that aren't there.
+// FetchFiles fetches the commit a files ref holds on the remote and returns it. Nothing local names
+// it after, whatever the clone's own refspecs say (--refmap=): the objects are read once. ErrNoFile
+// if the ref isn't on the remote. The fetch asks for the ref by name, as not every server gives an
+// object asked for by its ID; a ref that moves between the listing and the fetch reads as files
+// that aren't there.
 //
-// The fetch is stopped once what it has written passes what a pack of max bytes takes on the wire,
-// and ErrTooLarge returned (#707): anyone who can push could point a files ref at a gigabyte, and
-// every device it is for would download it, and only then find it too large. Git has no such limit
-// for a fetch (receive.maxInputSize is a push's), so the pack being written is watched: it is kept
-// as one pack, which grows as it arrives, rather than unpacked into objects in memory.
+// Git has no size limit for a fetch, so the pack is watched as it grows, and the fetch stopped with
+// ErrTooLarge once it passes what a pack of max bytes takes on the wire (#707,
+// docs/design/files.md). fetch.unpackLimit=1 has git keep even a few objects as one pack: unpacked,
+// they would be written outside the pack directory, where nothing watches.
 func (r *Repo) FetchFiles(ctx context.Context, ref string, max int64) (string, error) {
 	sha, err := r.RemoteRef(ctx, ref)
 	if err != nil {
@@ -466,9 +462,8 @@ func (r *Repo) FetchFiles(ctx context.Context, ref string, max int64) (string, e
 			}
 		}
 	}()
-	// RunTree, as stopping git alone leaves its children: index-pack writing the pack, and over
-	// protocol 0 or 1 by HTTPS a fetch-pack of git-remote-https's own, downloading (#726). Protocol
-	// 2 is asked for too, which leaves less to stop.
+	// RunTree, as stopping git alone leaves its children writing the pack or downloading (#726).
+	// Protocol 2 is asked for too, which leaves less to stop.
 	_, err = r.Git.RunTree(fctx, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.version=2",
 		"-c", "fetch.unpackLimit=1", "-c", "core.bigFileThreshold=1m", "fetch", "--quiet",
 		"--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=",

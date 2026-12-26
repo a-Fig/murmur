@@ -9,21 +9,18 @@ import (
 	"strings"
 )
 
-// A presence says which device wrote it, and anyone who can push can write any ref, so on its own
-// that is only a claim. The box key a presence carries is what teammates encrypt to (see Box), so
-// that claim has to be a fact (#156): each device has an Ed25519 key and seals its presence with
-// it, bound to the ref it goes on. Readers pin a device's key the first time they read a sealed
-// presence from it (see the daemon's keys.go).
+// Each device has an Ed25519 key and seals its presence with it, bound to the ref it goes on, as
+// anyone who can push can write any ref and teammates encrypt to the box key a presence carries
+// (#156, docs/design/encryption.md). Readers pin a device's key the first time they read a sealed
+// presence from it (the daemon's keys.go).
 //
 // The seal is the last member of the record's JSON object, `"seal":{...}`, and what it signs is the
 // object as it was before that member was added, byte for byte. A reader checks the bytes it read,
 // never a re-encoding, so a field it doesn't know, written by a newer version, is covered too.
-// A daemon from before seals ignores the member, as it ignores any field it doesn't know.
 //
 // Events are sealed the same way (#1430), bound to the log they are on and to the commit before
-// them, so that a reader takes an event as a device's only if that device wrote it there, in that
-// place: copied to another log, or put back later on its own, it no longer holds. What an event's
-// seal signs opens with another context than a record's, so neither passes for the other.
+// them: copied to another log, or put back later, a seal no longer holds. What an event's seal
+// signs opens with another context than a record's, so neither passes for the other.
 
 // Seal is what a signed record carries: who signed it, with which key, and the signature.
 type Seal struct {

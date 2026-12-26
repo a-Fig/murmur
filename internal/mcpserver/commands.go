@@ -24,15 +24,13 @@ import (
 	"github.com/a-Fig/murmur/internal/view"
 )
 
-// The shell commands (#913, #1118): `mur who`, `mur send`, `mur inbox`, `mur status`, `mur lookup`, `mur tags` and `mur mute`, the
-// tools of the same names for a harness Murmur has no tools in. Every harness can run a command, and one T3 Code
-// runs gives the commands of its thread's shell the thread's ID (T3CODE_THREAD_ID): T3's Claude,
-// Codex, Pi, Antigravity, Kiro, fx and ACP-registry drivers do; its Grok, OpenCode, Muse and Cursor
-// drivers don't (T3 0.1.11, read 2026-11-21). The session is the thread's, at the address the
-// thread's own server would register (threadID), and the daemon holds it while the thread is in use
-// (proto.Hello.Command), so a session that only ever runs these keeps its name and gets messages as
-// turns through `t3 thread send`, as any T3 thread does. Where the thread already has a session, its
-// MCP server's, the commands act as that one.
+// The shell commands (#913, #1118): `mur who`, `mur send` and the rest, the tools of the same names
+// for a harness Murmur has no tools in. T3 Code gives the commands of a thread's shell the thread's
+// ID (T3CODE_THREAD_ID) under its Claude, Codex, Pi, Antigravity, Kiro, fx and ACP-registry
+// drivers, not its Grok, OpenCode, Muse and Cursor ones (T3 0.1.11, read 2026-11-21). The session
+// is the thread's, at the address the thread's own server would register (threadID), and the daemon
+// holds it while the thread is in use (proto.Hello.Command). Where the thread already has a
+// session, its MCP server's, the commands act as that one.
 
 // errNoThread is a command run where no T3 thread names its session.
 var errNoThread = fmt.Errorf("this command finds its session from %s, which T3 Code sets in a thread's shell, and it isn't set here. "+
@@ -164,16 +162,11 @@ func lookupRequest(args []string) (proto.Request, error) {
 	return req, nil
 }
 
-// sendRequest is `mur send TO TEXT`: the message as one text, whose subject subjectFor makes, as
-// the page does for a person (#1027). Agents wrote `mur send TO "<paragraph>"` to the old
-// `mur send TO SUBJECT [BODY]` anyway (#1021), so the one text is the default and --subject S, the
-// option, gives a subject of the agent's own, with the text as the body.
+// sendRequest is `mur send TO TEXT`: the message as one text, whose subject subjectFor makes
+// (#1027), or with --subject S, the text as the body under a subject of the agent's own.
 //
-// The old form, with three words after send, is the one v0.5.1 documents and agents and scripts
-// already run, and the new form has two, so three still mean SUBJECT BODY, as they did. A note on
-// stderr gives the new form. Only `TO -`, which now reads stdin, a call with a word that is -- or
-// the option, which now mean what they say here, and a SUBJECT over 72 characters, which is now
-// refused (#876), are taken differently than before.
+// Three words after send still mean the old form, SUBJECT BODY, which v0.5.1 documents and agents
+// and scripts already run. A note on stderr gives the new form.
 func sendRequest(args []string, stdin io.Reader, stderr io.Writer) (proto.Request, error) {
 	var words []string
 	subject, given := "", false
@@ -261,12 +254,11 @@ func sendText(word string, stdin io.Reader) (string, error) {
 // make a request as it. The hello's connection closes as soon as it is answered: the daemon holds
 // the session (proto.Hello.Command).
 //
-// The thread's own MCP server can register between the hello and a request, at an ID of its own,
-// as Codex's does, and the daemon then lets the command's session go (#953). A request the daemon
-// refuses as not registered (proto.NotRegistered) is made again, once, after a new hello, which
-// finds the thread's session as it is then. That refusal comes before the request does anything,
-// so the second try can't send a message twice. A request that fails any other way, a lost
-// connection included, isn't made again: it may have done what it asked.
+// The thread's own MCP server can register between the hello and a request, and the daemon then
+// lets the command's session go (#953). So a request refused as not registered
+// (proto.NotRegistered) is made again, once, after a new hello: that refusal comes before the
+// request does anything. One that fails any other way isn't made again: it may have done what it
+// asked.
 func commandSession(ctx context.Context) (func(proto.Request) (proto.Response, error), error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -316,8 +308,7 @@ func registerCommand(ctx context.Context, place join.Place, h proto.Hello) (func
 		cancel()
 		if err != nil {
 			// A daemon kept as older (#1197) refuses what it doesn't know, such as a hello keyed by
-			// Native (`mur tool`): why it was kept is said too, beside the refusal, which may have
-			// another cause.
+			// Native (`mur tool`), so why it was kept is said too.
 			if why := c.Kept(); why != "" {
 				return "", fmt.Errorf("not registered with the %s daemon: %w (%s)", brand.Product, err, why)
 			}
@@ -363,9 +354,8 @@ var commandThreadState = t3db.StateOf
 var t3Above = func() string { return t3.Above(os.Getppid(), 12, exec.LookPath) }
 
 // commandAgentsAbove counts the agents' programs above the command, through shells and the like
-// (see agentAbove). The thread's own agent is one. Two say the command's agent was started by
-// another, in whose thread's shell T3CODE_THREAD_ID was set, and which may be another clone's or
-// none of T3's. A variable, for tests.
+// (see agentAbove). The thread's own agent is one. Two say another agent started the command's, and
+// T3CODE_THREAD_ID names the other's thread. A variable, for tests.
 var commandAgentsAbove = func() int {
 	pids := proc.Ancestors(os.Getppid(), 12)
 	return agentsInChain(len(pids), func(i int) (exe, comm string, ok bool) {

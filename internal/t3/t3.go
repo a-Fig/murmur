@@ -23,9 +23,8 @@ import (
 )
 
 // ErrNotStarted is what Send's error wraps when the command never started, so that nothing can have
-// reached T3: the one failure that is safe to try again. Any other but ErrRefused leaves open whether T3
-// took the message before it failed (it timed out, or exited with an error after it had accepted
-// it, or its output was lost), and `t3 thread send` has no key that would make a second call
+// reached T3: the one failure that is safe to try again. Any other but ErrRefused leaves open
+// whether T3 took the message, and `t3 thread send` has no key that would make a second call
 // harmless: it would be a second turn.
 var ErrNotStarted = errors.New("couldn't start the command")
 
@@ -87,12 +86,11 @@ func Homes(cli, home string) []string {
 const ThreadEnv = "T3CODE_THREAD_ID"
 
 // Serving is the `t3` that runs a thread's client, Claude Code, from the client's parent, if it
-// could be read, and whether the client is the thread at all. `t3 serve` starts Claude Code
-// itself, so a parent that is t3 is the thread's, used while it is still on disk; one that is gone
-// (an update pruned its version) gives way to the t3 on PATH, which follows updates. A parent that
-// is node may be the npm t3, so it too goes to PATH, as does one that can't be read. Any other
-// parent means the client isn't the thread but was started inside it, by tmux or an editor, say,
-// and only inherited its variable: it keeps its own route (#780).
+// could be read, and whether the client is the thread at all. `t3 serve` starts Claude Code itself,
+// so a parent that is t3 is the thread's; one gone from disk (an update pruned its version) gives
+// way to the t3 on PATH. So does a node, which may be the npm t3, and a parent that can't be read.
+// Any other parent means the client was started inside the thread, by tmux or an editor, say, and
+// only inherited its variable: it keeps its own route (#780).
 func Serving(parent string, read bool, lookPath func(string) (string, error)) (string, bool) {
 	if read {
 		switch programName(parent) {

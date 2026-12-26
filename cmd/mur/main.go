@@ -45,11 +45,9 @@ import (
 
 var version = "0.1.0-dev"
 
-// usage spells the names as they are, so its columns line up; the replacer keeps it in step with
-// package brand ("Murmur" first, so the "mur" inside it isn't taken for the command). The MCP tools
-// are listed from the server's own list (#1103), once the commands are known, to say which of them
-// are commands too. It is made when it is first shown: every process of mur's would hold it
-// otherwise, and agents keep one open for each session (#1580).
+// usage goes through the replacer to keep in step with package brand ("Murmur" first, so the "mur"
+// inside it isn't taken for the command). It is made when it is first shown: agents keep a mur
+// process open for each session, and every one would hold it otherwise (#1580).
 var usage = sync.OnceValue(func() string {
 	return withTools(strings.NewReplacer("Murmur", brand.Product, "mur", brand.Command).Replace(usageText))
 })
@@ -245,10 +243,8 @@ func errorText(err error) string {
 }
 
 // leadingDirs takes the -C DIR options that come before the command, as git does: `mur -C DIR stop`
-// acts where `mur stop -C DIR` does (#373). Until 2026-11-10 only the second worked, and the first
-// said `unknown command "-C"`. main changes to each directory in turn, each relative to the one
-// before, as git's do, so every command takes it, the hook included, and a -C after the command is
-// then relative to it. The flag package's other spellings, --C and -C=DIR, are taken too.
+// acts where `mur stop -C DIR` does (#373). main changes to each in turn, each relative to the one
+// before, and a -C after the command is then relative to them. --C and -C=DIR are taken too.
 func leadingDirs(args []string) (dirs, rest []string, err error) {
 	for len(args) > 0 {
 		name, value, hasValue := strings.Cut(args[0], "=")
@@ -331,9 +327,8 @@ func runTool(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 }
 
 func runMCP(ctx context.Context, args []string) error {
-	// One of these runs for every open session, and it does one thing at a time: pass a call to the
-	// daemon and wait. One processor is enough for that, and Go keeps memory and threads for each
-	// one it may use, a third of what a joined session's process held (#1580).
+	// One of these runs for every open session, and only passes calls to the daemon and waits. Go
+	// keeps memory and threads for each processor it may use (#1580).
 	runtime.GOMAXPROCS(1)
 	fs, dir := flags("mcp")
 	agent := fs.String("agent", "", "the agent's name as teammates see it (default: detected)")
@@ -347,10 +342,9 @@ func runMCP(ctx context.Context, args []string) error {
 }
 
 func runDaemon(ctx context.Context, args []string) error {
-	// The daemon waits on git, sockets and timers all day, and never has work for every processor.
-	// Go keeps stacks, allocator caches and collector threads for each one it may use, and lets the
-	// heap double before it collects, so left alone it holds far more than it needs: with these two,
-	// about a quarter less under load, and as quick (#1580). GOGC=50 lets the heap grow by half.
+	// Go keeps stacks, allocator caches and collector threads for each processor it may use, and
+	// lets the heap double before it collects. The daemon mostly waits, so it needs neither
+	// (#1580). GOGC=50 lets the heap grow by half.
 	runtime.GOMAXPROCS(min(2, runtime.GOMAXPROCS(0)))
 	debug.SetGCPercent(50)
 	return runDaemonWith(ctx, args, daemon.Run, client.StartDaemon)
@@ -408,12 +402,9 @@ func runDaemonWith(ctx context.Context, args []string, run func(context.Context,
 			return err
 		}
 	}
-	// Every start of a daemon ends here: a command, an MCP server or a hook, `mur daemon` typed, a
-	// restart onto an update, which an older daemon does with its own environment. Whoever started
-	// this one may have run in a git hook or `rebase --exec` and passed git's repository variables
-	// on, and a daemon that kept them would answer for that one repository for as long as it runs
-	// (#1369). The clone is found above, from them if need be, as git would for a person typing the
-	// command, and settled by --git-dir from here on.
+	// Whoever started this daemon may have run in a git hook or `rebase --exec` and passed git's
+	// repository variables on. A daemon that kept them would answer for that one repository for as
+	// long as it runs (#1369). The clone is found above, from them if need be, as git would.
 	gitx.ClearRepoEnv()
 	// A daemon publishes this machine's presence to the team, which only a user who joined in this
 	// clone has agreed to. Whoever started this one (a stale client, a script) doesn't change that.
@@ -955,10 +946,8 @@ func runStop(ctx context.Context, args []string, out io.Writer) error {
 }
 
 // appShows says the app's window is open on the clone at gitDir: its record names a live window,
-// the clone it last showed (last.json) is this one, and the clone hasn't left, as the window starts
-// no daemon for one that has. Neither file is made if it isn't there. last.json can lag the window
-// by up to desktop.FollowEvery: a move from the page's repo menu is recorded at the window's next
-// check, and a window just opened records its clone once that clone's daemon has started.
+// the clone it last showed (last.json) is this one, and the clone hasn't left. Neither file is made
+// if it isn't there. last.json can lag the window by up to desktop.FollowEvery.
 func appShows(gitDir string) bool {
 	if !join.Joined(gitDir) {
 		return false

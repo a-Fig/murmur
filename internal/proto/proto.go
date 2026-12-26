@@ -62,67 +62,10 @@ const (
 // client that finds a daemon with a lower number than its own stops it and starts its own, since an
 // upgraded mur would otherwise keep talking to the daemon the old one left running, which answers
 // ping and not what came after. A daemon from before the number reports none, which reads as 0.
-// Raise it with any change to a request or a reply that an older daemon can't serve:
+// Raise it with any change to a request or a reply that an older daemon can't serve, and say below
+// what the new number is for, in place of the last (git log has the earlier ones). An optional
+// field that an older daemon can ignore needs no new number.
 //
-//	1: OpRoute, and delivering a message as a turn (#56, #57)
-//	2: the conversation's title as the default status line, which needs the transcript the hook
-//	   reports and the Codex thread ID in the route (#66)
-//	3: OpTurnEnd, OpNotices's Unread and Subagent: a session the hook runs in gets notices while it
-//	   is at work, and turns only when it isn't (#202)
-//	4: OpNotices's Read (on the wire, "delivered"): a busy session may be given its messages whole by the hook (#204)
-//	5: OpTurnEnd's Continues and Read: the Stop hook keeps the turn going with the messages
-//	   that would have gone in as a turn after it (#202)
-//	6: session tags: OpTags, and who's search by tags (#198)
-//	7: the page's own token, pageToken in daemon.json, so that an upgraded `mur ui` replaces a
-//	   daemon whose page still takes the sessions' token (#42)
-//	8: a person's account on the page (#242): an upgraded `mur ui` replaces a daemon whose page
-//	   can't send
-//	9: the hook's Agent and Ancestors, for Codex's and Grok's hooks, and SessionView's HookOff (#225)
-//	10: OpPageKey, so another clone's page can switch to this one's (#348)
-//	11: the hook's Native: Pi's extension runs the hook, which names its session by Pi's own ID
-//	    (#205)
-//	12: the daemon's proof (#371): a ping that carries a nonce is answered with Proof, before any
-//	    token is checked, and the connection then takes one more request. A client sends nothing
-//	    else to a listener until it has proved itself, so a daemon of 11 or less (0.2) is taken for
-//	    no daemon at all. 0.3 ended one by its process; that went in #1414.
-//	13: MessageView's Explained: a person's message says in full that they see only what the
-//	    agent sends the first time a session has one from them, and ends as an agent's after (#345)
-//	14: OpRotate, and a bus encrypted for a team key (#156): a daemon of 13 or less writes in the
-//	    clear, so an upgraded mur replaces it where it may.
-//	15: OpNick, a device's nickname (#190): a daemon of 14 or less answers `mur nickname` with
-//	    "unknown op", so the command replaces it where it may.
-//	16: the route's CodexCLI and OpenCodeCLI: a Codex or OpenCode session outside T3 is handed a
-//	    message as a turn by its client's own command line (#135)
-//	17: groups (#184): OpSend to a group's tag, and OpTags's For. A daemon of 16 or less refuses
-//	    the first and, not knowing For, would put the tags meant for others on the caller.
-//	18: OpMute (#27): a session's MCP server from this version on asks it of the daemon.
-//	19: a hook's Child and ParentNative: the session is one another session started, and goes
-//	    through it (#452)
-//	20: the route's Child and ParentNative: a Codex tool call says its thread is a subagent's, and
-//	    the session is a child from that call on (#487)
-//	21: receipts (#26): a daemon of 20 or less writes no marks for its sessions, and its page shows
-//	    none for its person's messages, so an upgraded mur replaces it where it may.
-//	22: a hello's ByThread (#642): the daemon may register a T3 thread at the address its name
-//	    already has. One of 21 or less would register it at a new one.
-//	23: a send's Files (#570): a daemon of 22 or less would send the message without them.
-//	24: a hello's Command (#913): a session `mur who` or `mur send` registers stays while its T3
-//	    thread is in use. A daemon of 23 or less would drop it a minute after the command exits.
-//	25: a hello's From (#1145): a Pi session that moved to another conversation keeps its address,
-//	    and a message to its old name reaches it. A daemon of 24 or less registers a new session.
-//	26: a command's hello keyed by Native, with no T3 thread: `mur tool` for Murmur's Hermes plugin
-//	    (#975). A daemon of 25 or less refuses it.
-//	27: such a session's route names the socket Murmur's Hermes plugin opened for it, and the session
-//	    is held while the socket answers (#1184). A daemon of 26 holds it for 30 idle minutes.
-//	28: OpOwner and owner-only rotation in meshes set up by a daemon that verifies signed policy
-//	    records (#1263). An older local daemon cannot enforce ownership.
-//	29: OpTransferOwner carries the next owner's device ID.
-//	30: OpRepoMode and per-repo encryption modes (#1264).
-//	31: OpRepoMode's RequireSigned (#1430). A daemon of 30 or less would ignore it and say the mode.
-//	32: OpRepoMode's RequireSigned as v0.5.7 has it (#1471): on is refused, and off writes nothing
-//	    over a policy with no setting. A daemon of 31 (a nightly, or v0.5.7-rc.1) would turn it on,
-//	    or write an Off that outlasts the release.
-//	33: OpSubagents and OpRepoMode's AllowSubagents (#1499): per-device and per-repo switches for
-//	    letting subagents use Murmur, and automatic subagent tagging.
 //	34: OpRepoMode can turn RequireSigned on and writes an explicit Off over an unset policy (#1473).
 const Protocol = 34
 
@@ -207,11 +150,11 @@ type Info struct {
 	PID    int    `json:"pid"`
 	Device string `json:"device"`
 	// Web is the address the daemon serves the page for humans on, host:port on loopback. Empty
-	// when it couldn't be served, and for a daemon from before the page.
+	// when it couldn't be served.
 	Web string `json:"web,omitempty"`
-	// PageToken is the page's own secret (#42), apart from Token. The page's address carries it,
-	// so it reaches the browser's history and extensions; Token, which lets a caller send as this
-	// device, never does. Empty for a daemon from before the page had its own, whose page takes Token.
+	// PageToken is the page's own secret (#42), apart from Token. The page's address carries it, so
+	// it reaches the browser's history and extensions; Token, which lets a caller send as this
+	// device, never does.
 	PageToken string `json:"pageToken,omitempty"`
 }
 
@@ -241,8 +184,8 @@ type Request struct {
 	Subject string `json:"subject,omitempty"`
 	Body    string `json:"body,omitempty"`
 	// TellMe is, on OpSend, the state the sender asks to be told its message reached: "delivered"
-	// or "read" (#276), or "" for nothing. A daemon from before it ignores it, and its reply has no
-	// Telling, which is how the sender learns it won't be told.
+	// or "read" (#276), or "" for nothing. An older daemon ignores it, and its reply has no
+	// Telling.
 	TellMe string `json:"tellMe,omitempty"`
 	// Files is, for OpSend, the full paths of the files to send with the message (#570). The daemon
 	// reads them: it runs as the same user, on the same machine.
@@ -283,14 +226,13 @@ type Request struct {
 	// MuseTurn identifies the turn on Muse's start and failure hooks. An async Interrupt may
 	// reach the daemon after the next turn has started.
 	MuseTurn string `json:"museTurn,omitempty"`
-	// Whole says, on OpNotices, that the hook prints the reply's Read. A hook from before it
-	// prints only Messages, so the daemon gives it a message's subject, and keeps the message in the
-	// inbox, even where the page says to give it whole (#229). An older daemon ignores it, and gives
-	// messages whole to a hook that sends it, which prints them: no new Protocol number.
+	// Whole says, on OpNotices, that the hook prints the reply's Read. Without it the daemon gives
+	// a message's subject, and keeps the message in the inbox, even where the page says to give it
+	// whole (#229).
 	Whole bool `json:"whole,omitempty"`
 	// Prompt is, on OpNotices from a hook's UserPromptSubmit, the start of the prompt the turn
 	// began with (MaxPrompt bytes at most). A message handed over as a turn is read once a prompt
-	// holds it (#611). An older daemon ignores it.
+	// holds it (#611).
 	Prompt string `json:"prompt,omitempty"`
 	// Agent is, on a hook's request, the agent it runs for where that isn't Claude Code: "codex" or
 	// "grok", from the hook's command line (#225). ClaudeSession then holds that agent's own ID for the
@@ -334,8 +276,7 @@ type Request struct {
 
 	// Issues is, on the hook's OpNotices after a tool call, the GitHub issues the call filed or
 	// closed, as the hook read them from the call's input and output (#510). The daemon keeps those
-	// in its own repository for the page's Recent view. An older daemon ignores it, and the page
-	// names the issue's GitHub login, as before: no new Protocol number.
+	// in its own repository for the page's Recent view.
 	Issues []Issue `json:"issues,omitempty"`
 
 	// Route is what an OpRoute carries: what the session's MCP server has learned about how to
@@ -376,9 +317,8 @@ type Route struct {
 	// thread's name in Codex's state.
 	Native string `json:"native,omitempty"`
 	// CodexHome is the Codex state directory of that client (CODEX_HOME, else ~/.codex), as its MCP
-	// server sees it: one daemon serves every client on the device, and they may not share a
-	// Codex home. A server names one, ~/.codex where it has no CODEX_HOME; only a server from before
-	// #88 leaves it empty, and the daemon then takes its own CODEX_HOME, else ~/.codex.
+	// server sees it: one daemon serves every client on the device, and they may not share a Codex
+	// home. Where it is empty the daemon takes its own CODEX_HOME, else ~/.codex.
 	CodexHome string `json:"codexHome,omitempty"`
 	// CodexCLI and OpenCodeCLI are the client's own program, where its command line can put a
 	// message in the session as a turn outside T3 (package clientcli): the Codex that runs the
@@ -389,9 +329,9 @@ type Route struct {
 	OpenCodeCLI string `json:"openCodeCli,omitempty"`
 	// OpenCodeState is where OpenCodeCLI's command looks for the shared server (XDG_STATE_HOME):
 	// the state directory the session's server found that server registered in, ~/.local/state
-	// where it has no XDG_STATE_HOME. As with CodexHome, one daemon serves every client, and its own
-	// XDG_STATE_HOME is that of whichever session started it (#486). Only a server from before #486
-	// leaves it empty, and the command then has the daemon's.
+	// where it has no XDG_STATE_HOME. As with CodexHome, one daemon serves every client, and its
+	// own XDG_STATE_HOME is that of whichever session started it (#486); the command has the
+	// daemon's where this is empty.
 	OpenCodeState string `json:"openCodeState,omitempty"`
 	// MuseCLI is the Muse executable that started the server. Its directories can differ from
 	// the daemon's when sessions run with separate configurations.
@@ -427,8 +367,8 @@ type Hello struct {
 	Reconnect bool `json:"reconnect,omitempty"`
 	// ByThread says ID was made from Route.T3Thread, which T3 gave the server in its environment
 	// (#642), and that the server takes the session ID the reply's Self names: the daemon may
-	// register the thread at the address its name already has. A server from before it, still
-	// running after an update, sends the thread it found too, but keeps its own ID.
+	// register the thread at the address its name already has. An older server sends the thread
+	// too, but keeps its own ID.
 	ByThread bool `json:"byThread,omitempty"`
 	// Command says a shell command (`mur who`, `mur send`) registers the session, for a harness
 	// with no Murmur tools (#913). Its connection closes with the command, so the daemon keeps the
@@ -472,9 +412,8 @@ type Response struct {
 	Telling   bool `json:"telling,omitempty"`
 	TellKnown bool `json:"tellKnown,omitempty"`
 	// Refused says what a send's refusal is about (#541): RefusedRecipient or RefusedSend. A send
-	// to a list goes on past the first and stops at the second. A daemon from before it says
-	// neither, and an MCP server goes by the refusal's words (refusedRecipient), so it needed no
-	// new Protocol number.
+	// to a list goes on past the first and stops at the second. An older daemon says neither, and
+	// an MCP server goes by the refusal's words (refusedRecipient).
 	Refused string `json:"refused,omitempty"`
 	// ClaudeSession is the Claude Code session ID the daemon holds for the calling session, which
 	// a hook may have corrected since the MCP server started. The server sends it in any later
@@ -482,8 +421,8 @@ type Response struct {
 	ClaudeSession string `json:"claudeSession,omitempty"`
 	// ThreadUnread says, in the reply to a hello or an OpRoute that names a T3 thread, that the
 	// daemon couldn't read the thread's state, so it doesn't know whether another thread started it
-	// (#980). A T3 Codex session's MCP server then tells it the route again before its first change,
-	// and goes on whatever the answer (#993). A daemon from before it never says so.
+	// (#980). A T3 Codex session's MCP server then tells it the route again before its first
+	// change, and goes on whatever the answer (#993).
 	ThreadUnread bool `json:"threadUnread,omitempty"`
 
 	Devices []Device `json:"devices,omitempty"`

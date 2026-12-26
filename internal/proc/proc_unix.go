@@ -32,14 +32,11 @@ func lock(path string, how int) (*Held, error) {
 	return &Held{f}, nil
 }
 
-// unlock releases the flock itself instead of leaving it to the descriptor's close. A flock belongs
-// to the open file description, not to the descriptor, so closing the descriptor releases it only
-// if no other descriptor refers to the same description. A process that forks (to run git, say)
-// gives its child a copy of every descriptor, and the copy lives until the child's exec closes it,
-// which can be a while on a busy machine. A lock closed in that window stays held, and a daemon
-// started a moment later is refused with ErrLocked: the daemon tests restart one device while the
-// other devices' daemons, in the same process, keep running git (the macOS runner, 2026-10-30).
-// LOCK_UN on any one descriptor releases the lock for all of them.
+// unlock releases the flock itself instead of leaving it to the descriptor's close. A process that
+// forks (to run git, say) gives its child a copy of every descriptor until the child's exec, and
+// the flock stays held while any copy is open: a daemon started a moment later would be refused
+// with ErrLocked (seen on the macOS runner, 2026-10-30). LOCK_UN on any one descriptor releases the
+// lock for all of them.
 func unlock(f *os.File) {
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }

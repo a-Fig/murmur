@@ -257,8 +257,7 @@ type fixtures struct {
 	account  web.Account
 	repo     string // the repo's name, for the picker
 	slug     string // its owner/name, as the page names it
-	// receipts is how far each of the person's messages got (#26). sam-thinkpad stands for a device
-	// on an older Murmur, which sends none.
+	// receipts is how far each of the person's messages got (#26).
 	receipts map[string][]web.Receipt
 	// picks is the colour each device's person picked (#573), by device; the rest are chosen.
 	picks map[string]bus.ColorPick
@@ -812,8 +811,7 @@ func (f *fixtures) Send(ctx context.Context, to, text string, files []web.Upload
 }
 
 // receive gives m a receipt per recipient (#26), and moves each along as a recipient's device would
-// mark it: queued, then delivered or handed over, then for some, read. A recipient on sam-thinkpad
-// sends none. Caller holds mu.
+// mark it: queued, then delivered or handed over, then for some, read. Caller holds mu.
 func (f *fixtures) receive(m web.Message) {
 	var rs []web.Receipt
 	for _, d := range f.devices {

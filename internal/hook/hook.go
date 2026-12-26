@@ -1,33 +1,21 @@
-// Package hook is the Claude Code hook. After each tool call and each prompt it asks the daemon
-// for messages this session hasn't been told about, and adds one line per message (sender and
-// subject) to the agent's context, with how many are unread; or, where the page's setting says to,
-// each message whole, as its turn would read (#204). Before and after each
-// tool call that could run a command it also tells the daemon, which finds the commits the call
-// made (#21); after any call, it tells the daemon of a GitHub issue the call filed or closed
-// (#510). Those calls and prompts tell the daemon the session is at work. At the end of a turn
-// (Stop) the hook asks for what the session was told of and hasn't read, and anything that came
-// during the turn, and if there is any it keeps the turn going with it, as each message's turn
-// would read; if not, the session is idle (#202).
+// Package hook is the Claude Code hook. After each tool call and each prompt it asks the daemon for
+// messages this session hasn't been told about, and adds one line per message to the agent's
+// context, or each message whole where the page's setting says to (#204). Around each tool call
+// that could run a command it tells the daemon, which finds the commits the call made (#21), and
+// after any call, of a GitHub issue the call filed or closed (#510). At the end of a turn (Stop) it
+// asks for what the session was told of and hasn't read, and anything that came during the turn,
+// and keeps the turn going with it; if there is none, the session is idle (#202).
 //
 // The agents run it in every project, whatever repo the session works in, so it first finds the
 // clone the session is in Murmur in (sessionClone), and does nothing where there is none (#422).
 //
-// Pi has no hooks of this kind, so Murmur's Pi extension runs this one (`mur hook --agent pi`) at
-// the same moments, with a payload of Claude Code's shape whose session_id is the Pi session's
-// file, and reads its answer as Claude Code would (internal/join/pi.go, #205).
+// Code of Murmur's inside Pi, OpenCode and Hermes runs this hook at the same moments, with a
+// payload of Claude Code's shape (byExtension; internal/join's pi.go, opencodeplugin.go and
+// hermes.go).
 //
-// OpenCode has none either, and Murmur's plugin there does the same (`mur hook --agent opencode`):
-// in OpenCode 2 with OpenCode's session ID, saying which sessions another session started (#431,
-// #455), and in OpenCode 1 with the ID the plugin gave the MCP server for the process's sessions,
-// which OpenCode 1 doesn't tell apart (#446; internal/join/opencodeplugin.go).
-//
-// Hermes has hooks of its own, which run in its gateway; Murmur's Hermes plugin runs this one there
-// (`mur hook --agent hermes`) with Hermes' session ID, and `mur hook` first registers the session as
-// `mur tool` does (internal/mcpserver, #975, #1184).
-//
-// It never blocks or fails the agent: any problem, including no daemon running, means it
-// gives no instructions to the agent and exits 0. The time it can hold a tool call up is bounded
-// by BracketTimeout. Antigravity's hook returns an event-specific JSON response.
+// It never blocks or fails the agent: any problem, including no daemon running, means it gives no
+// instructions to the agent and exits 0. The time it can hold a tool call up is bounded by
+// BracketTimeout. Antigravity's hook returns an event-specific JSON response.
 package hook
 
 import (
@@ -243,18 +231,14 @@ func findClone(ctx context.Context, cwd string) (string, error) {
 // its daemon; "" where there is none, and the hook does nothing. placed says it came from the
 // session's own record, and so may not be the repository the hook runs in.
 //
-// The session's MCP server publishes where it is (package here), and `mur join -C` can have moved
-// it to a clone the session doesn't work in (#200), so the working directory doesn't say. The
-// record is found by the agent's process: Claude Code's CLAUDE_PID, or for another agent the
-// nearest of the hook's ancestors that started a server (ownRecord). It settles it with no git
-// process and no daemon asked: its clone, or nothing for a server outside any repository, which is
-// every tool call in a folder that isn't one. A server in a repo that hasn't joined names its
-// clone, and the hook stops at the daemon that isn't there.
+// `mur join -C` can have moved the session to a clone it doesn't work in (#200), so the record its
+// MCP server publishes (package here) comes before the working directory. It is found by the
+// agent's process: Claude Code's CLAUDE_PID, or for another agent the nearest of the hook's
+// ancestors that started a server (ownRecord). A server outside any repository has a record that
+// names no clone.
 //
-// Where no record is surely the session's, the working directory answers, as it did before #422:
-// no directory for records, a server from before they were written or one that isn't running, or
-// a process whose sessions can't be told apart. Pi's extension and OpenCode's plugin run the hook
-// only in a clone their user joined, by its working directory.
+// Where no record is surely the session's, the working directory answers. Pi's extension and
+// OpenCode's plugin run the hook only in a clone their user joined, by its working directory.
 func sessionClone(ctx context.Context, agent string, in input, who proto.Request) (gitDir string, placed bool) {
 	if !byExtension(agent) {
 		if dir, err := here.DefaultDir(); err == nil {
@@ -280,14 +264,11 @@ func sessionClone(ctx context.Context, agent string, in input, who proto.Request
 // ownRecord picks the hook's session from the records of the nearest ancestor with live servers.
 //
 // Claude Code names its own process (CLAUDE_PID), which runs one session, so its one record is the
-// session's. Another agent's hook has only its ancestors to go by, and a record found among them
-// doesn't say whose it is. The nearest may be the process of an agent that started this one (a
-// Codex run from Claude Code's shell, whose own server has published nothing); or the agent's own
-// process with several sessions, each with a server (Codex's app server, in T3 and outside it), of
-// which this session's hasn't published. Taking such a record would send the hook to the wrong
-// clone's daemon, where it could be taken for the record's session and given its messages
-// (internal/daemon, agentHookSessionsLocked), or stop it where that session is in no repository.
-// Matching the agent and the native or T3 thread ID identifies the record even in a shared client.
+// session's. A record found among another agent's ancestors may be someone else's: an agent's that
+// started this one, or a sibling session's in one process (Codex's app server). Taking it would
+// send the hook to the wrong clone's daemon, where it could be taken for that session and given its
+// messages (internal/daemon, agentHookSessionsLocked). So the agent and the native or T3 thread ID
+// must match.
 func ownRecord(agent, native, t3Thread string, recs []here.Session) (here.Session, bool) {
 	if agent == "" {
 		if len(recs) == 1 {
@@ -614,12 +595,11 @@ func turnEnd(agent string, in input, who proto.Request, stdout io.Writer) {
 	if err != nil {
 		return
 	}
-	// Grok's Stop at the session's close can't keep anything going, nor can Pi's or OpenCode's after
-	// Escape or an error: the messages are left to be handed over as a turn, as after a turn the user interrupted.
-	// Hermes' plugin keeps nothing going either: it would have to put the messages in with
-	// inject_message, which Hermes may refuse after the daemon has marked them all read. Left in the
-	// inbox, they go to the idle session through the plugin's socket, where a refusal loses the one
-	// message the socket took, and the socket closes, so the rest wait (#1184).
+	// Grok's Stop at the session's close can't keep anything going, nor can Pi's or OpenCode's
+	// after Escape or an error: the messages are left to be handed over as a turn. Hermes' plugin
+	// would have to put them in with inject_message, which Hermes may refuse after the daemon has
+	// marked them all read, so they go to the idle session through the plugin's socket instead
+	// (#1184).
 	who.Op, who.Continues = proto.OpTurnEnd, (in.Reason == "" || in.Reason == "end_turn") && !in.Interrupted && agent != Hermes
 	resp, err := c.Do(ctx, who)
 	if err != nil || len(resp.Read) == 0 || !who.Continues {
@@ -641,11 +621,10 @@ func turnEnd(agent string, in input, who proto.Request, stdout io.Writer) {
 // ancestors, among which is the agent's process (proc.Ancestors).
 func identify(agent string, in input) proto.Request {
 	if byExtension(agent) {
-		// The session is named by its file (Pi) or its session ID (OpenCode), which its MCP server
-		// registered with too, never by a Claude Code ID or process: a Pi started from a Claude Code
-		// session's shell inherits that session's CLAUDE_PID. Nothing of theirs is a transcript of
-		// Claude Code's form. Pi's extension brackets a shell call with a tool_use_id of its own; no
-		// OpenCode call is bracketed, so its commits aren't credited to it.
+		// The session is named by the ID it registered with, never by a Claude Code ID or process:
+		// a Pi started from a Claude Code session's shell inherits that session's CLAUDE_PID. Pi's
+		// extension brackets a shell call with a tool_use_id of its own; no OpenCode call is
+		// bracketed, so its commits aren't credited to it.
 		if agent == Hermes {
 			return proto.Request{Native: HermesNative(in.SessionID)}
 		}

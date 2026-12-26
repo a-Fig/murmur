@@ -6,18 +6,16 @@ import (
 	"strings"
 )
 
-// repoEnv is the variables that point git at one repository, one index or one object store. Git
-// sets them for the hooks it runs and for `rebase --exec` and `bisect run`, and takes them out
-// itself before it runs a command in another repository. It is
-// `git rev-parse --local-env-vars` (git 2.53), less GIT_CONFIG_COUNT, plus two that list lacks:
-// GIT_NAMESPACE, which changes which refs a command reads and writes, and GIT_QUARANTINE_PATH, which
-// git sets for pre-receive hooks and which makes git refuse every ref update, a fetch's included.
+// repoEnv is the variables that point git at one repository, one index or one object store, which
+// git sets for the hooks it runs and for `rebase --exec` and `bisect run`. It is `git rev-parse
+// --local-env-vars` (git 2.53), less GIT_CONFIG_COUNT, plus two that list lacks: GIT_NAMESPACE,
+// which changes which refs a command reads and writes, and GIT_QUARANTINE_PATH, which git sets for
+// pre-receive hooks and which makes git refuse every ref update, a fetch's included.
 //
 // What isn't here is on purpose. GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n are
-// settings a person sets for every git they run (a credential helper, say), and the first is on
-// git's list only because git treats it as per-repository. GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM,
-// GIT_SSH, GIT_SSH_COMMAND, GIT_ASKPASS, the proxy and TLS settings and the author and committer
-// names are about who the user is and how they sign in, not which repository.
+// settings a person sets for every git they run (a credential helper, say). GIT_CONFIG_GLOBAL,
+// GIT_CONFIG_SYSTEM, GIT_SSH, GIT_SSH_COMMAND, GIT_ASKPASS, the proxy and TLS settings and the
+// author and committer names are about who the user is and how they sign in, not which repository.
 // GIT_CEILING_DIRECTORIES and GIT_DISCOVERY_ACROSS_FILESYSTEM only limit how far up a search goes.
 var repoEnv = []string{
 	"GIT_ALTERNATE_OBJECT_DIRECTORIES",

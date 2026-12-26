@@ -71,10 +71,8 @@ func TestExecQuote(t *testing.T) {
 	}
 }
 
-// The launcher is put in place once, left as it is while it is right, made again when mur moves,
-// and taken out. Each system's home for it is pointed at a temporary directory first.
-// testHome points each system's home for the launcher at a temporary directory, and lets a
-// launcher point at a build in one, which is what the test has.
+// testHome points each system's home for the launcher at a temporary directory, and lets a launcher
+// point at a build in one, which is what the test has.
 func testHome(t *testing.T) {
 	t.Helper()
 	if !Supported {
@@ -92,6 +90,8 @@ func testHome(t *testing.T) {
 	}
 }
 
+// The launcher is put in place once, left as it is while it is right, made again when mur moves,
+// and taken out.
 func TestInstallLauncher(t *testing.T) {
 	testHome(t)
 	dir := t.TempDir()

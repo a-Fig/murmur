@@ -13,77 +13,48 @@ import (
 	"github.com/a-Fig/murmur/internal/jsonedit"
 )
 
-// Pi (the pi coding agent, 0.99) has MCP built in: servers in mcp.json in its agent directory
-// (~/.pi/agent, or $PI_CODING_AGENT_DIR), one server process per session, with Pi's environment.
-// But nothing in that process says which session it is: Pi gives the session's ID and file only to
-// its own shell tools, and T3 Code knows a Pi thread by the session's file. So join registers
-// Murmur's server through a Pi extension instead, a file of Murmur's own in the agent directory's
-// extensions/, which Pi loads in every session: it registers the server as Pi loads it, which makes
-// it a server Pi waits for before the first prompt, and again at each session's start with the
-// session's file in MURMUR_PI_SESSION_FILE (pi.registerMcpServer, docs/extensions.md and
-// docs/mcp.md of Pi's package, read 2026-11-01; Pi 0.99.0 showed it connected with its five tools,
-// 2026-11-01). "exposure": "direct" lists the tools themselves; Pi's
-// default hides them behind a tool of its own. After /new, /resume or /fork, which move the
-// session to another file in the same process, the server is also given the file the session left
-// (session_start's previousSessionFile, in MURMUR_PI_PREVIOUS_SESSION_FILE), so the daemon keeps
-// the session at its address and reaches it at its old name (#1145). Pi asks before no tool call; in T3, T3's own Pi
-// extension asks before each one outside full-access mode. A server named murmur in mcp.json would
-// win over the extension's, and its sessions would all look like one.
+// Pi (the pi coding agent, 0.99) has MCP built in, with servers in mcp.json in its agent directory
+// (~/.pi/agent, or $PI_CODING_AGENT_DIR), one server process per session. But nothing in that
+// process says which session it is, and T3 Code knows a Pi thread by the session's file. So join
+// registers Murmur's server through a Pi extension instead, a file of Murmur's own in the agent
+// directory's extensions/, which Pi loads in every session: it registers the server as Pi loads it,
+// which makes it a server Pi waits for before the first prompt, and again at each session's start
+// with the session's file in MURMUR_PI_SESSION_FILE (pi.registerMcpServer, docs/extensions.md and
+// docs/mcp.md of Pi's package, read 2026-11-01). "exposure": "direct" lists the tools themselves;
+// Pi's default hides them behind a tool of its own. After /new, /resume or /fork the server is also
+// given the file the session left (session_start's previousSessionFile, in
+// MURMUR_PI_PREVIOUS_SESSION_FILE, #1145). A server named murmur in mcp.json would win over the
+// extension's, and its sessions would all look like one.
 
-// The extension also brings a session its messages, as Murmur's hook does in Claude Code (#202,
-// #205): Pi has no hooks of that kind, so the extension runs `mur hook --agent pi` at the same
-// moments, with Claude Code's event names and the session's file for its ID (package hook), and
-// opens a socket of its own that takes Claude Code's messaging-socket lines (package msgsock),
-// whose address and token it gives the MCP server in its environment as Claude Code does. From
-// Pi's docs/extensions.md and the types of @earendil-works/pi-coding-agent 1.5.0, read
-// 2026-11-09, and run with Pi 1.5.0 against a stub model the same day, in RPC mode and in its
-// terminal UI (the PR that added this says what was run):
+// The extension also brings a session its messages (#202, #205): it runs `mur hook --agent pi` at
+// the moments Claude Code's hook runs, with the session's file for its ID, and opens a socket that
+// takes Claude Code's messaging-socket lines (package msgsock). docs/design/handoff.md, "Pi's
+// extension", has the rest. From Pi's docs/extensions.md and the types of
+// @earendil-works/pi-coding-agent 1.5.0, read and run 2026-11-09:
+//
 //   - before_agent_start, which every prompt and every turn the extension starts goes through, is
-//     UserPromptSubmit: the session is at work, and a notice goes in as the run's message;
+//     UserPromptSubmit, and a notice goes in as the run's message;
 //   - tool_result is PostToolUse: a notice is sent with deliverAs "steer", which Pi puts in after
-//     the tool calls and before the next model request. A shell or MCP call's input and output go
-//     with it, as Claude Code's hook is given them, so an issue the call filed or closed is the
-//     session's on the page (#510, #864);
+//     the tool calls and before the next model request;
 //   - tool_call, which fires before a tool runs and which Pi waits for, is PreToolUse for a shell
-//     call: the daemon snapshots the branches there and at the call's end (PostToolUse), and
-//     credits the session with the commits between, as for Claude Code (#868). Both carry the call's
-//     ID (toolCallId), which pairs them. Only shell calls are bracketed, as in a Pi a commit comes
-//     from one; a commit an MCP tool makes isn't credited. A call that never runs (another
-//     extension blocks it after this one, or Escape aborts it first) gets no tool_result, and its
-//     start waits out the daemon's expiry;
+//     call (#868), paired with its tool_result by toolCallId. A call that never runs (another
+//     extension blocks it, or Escape aborts it first) gets no tool_result, and its start waits out
+//     the daemon's expiry;
 //   - agent_before_settle, the last point at which Pi lets an extension add entries and continue,
-//     is Stop: what the hook gives back keeps the work going, as a custom_message entry and
-//     continue: true. After an error, which ends Pi's run whatever it asks, and after an abort
-//     (Escape), which skips agent_before_settle and shows as agent_settled's aborted, the hook's
-//     Stop says it was interrupted instead: the daemon takes the session for idle, gives nothing
-//     back, and hands over what is unread as a turn, as for a T3 turn the user stopped;
+//     is Stop: what the hook gives back goes in as a custom_message entry and continue: true. After
+//     an error, which ends Pi's run whatever it asks, and after an abort (Escape), which skips
+//     agent_before_settle and shows as agent_settled's aborted, the Stop says it was interrupted;
 //   - a message on the socket is sent with triggerTurn, which starts a turn in an idle session, and
 //     deliverAs "followUp", which holds it until a busy one finishes rather than steering it.
-// Everything Murmur says goes in as a custom message with customType "murmur", shown in the
-// session, which the model reads in the user's role but which Pi doesn't take for the user's
-// typing, as it would sendUserMessage's (#205). The extension is in every Pi session, so it runs
-// the hook and opens the socket only in a clone the user joined (its .git/murmur/joined.json):
-// elsewhere a tool call doesn't wait on a process of Murmur's. It looks for the consent as the
-// session starts, then each second and at each prompt and tool call until it is there, since the
-// user often joins from inside a running session; the socket's address and token are chosen at the
-// start and given to the MCP server, which registers only once the clone is joined. Under T3
-// the socket is there too, and unused: the daemon reaches a T3 session through T3
-// (internal/daemon, viaOf). An update doesn't run join again, so Pi's MCP server rewrites an
-// older extension (RefreshPi), which Pi loads from its next session. A session without a file
-// (`pi --no-session`) has nothing to give the hook, so it gets no notices, only turns through the
-// socket, which a busy one takes when it finishes. A shell call costs one more `mur hook` before it
-// runs, as in Claude Code, in a joined clone only.
 //
-// Pi has no subagents of its own (its docs and source, 0.99.0, read 2026-11-11). Packages add
-// them. pi-subagents (0.31.0, the one `pi install npm:pi-subagents` gives) runs each subagent as a
-// child `pi --mode json -p`, with the user's extensions unless the agent's definition lists its
-// own, and PI_SUBAGENT_CHILD=1 in its environment: such a child would load this extension,
-// register Murmur's server, and show in who as a session, one per subagent (#457). The extension
-// does nothing in a process with that variable, so the child has no Murmur tools, hook or socket
-// and never reaches the daemon; a T3 delegate does, and the daemon keeps it off (#188). Not covered: @gotgenes/pi-subagents (16.6.0), which makes its
-// subagents inside the parent's process with Pi's SDK and binds the parent's extensions to each.
-// Nothing in the environment tells such a session from its parent, and the parentSession its file
-// records is what a /fork records too.
+// Everything Murmur says goes in as a custom message with customType "murmur", which the model
+// reads in the user's role but which Pi doesn't take for the user's typing, as it would
+// sendUserMessage's.
+//
+// pi-subagents (0.31.0) runs each subagent as a child `pi` that loads the user's extensions, with
+// PI_SUBAGENT_CHILD=1 in its environment (#457): the extension does nothing there unless the
+// clone's settings allow subagents, and then registers it as a child (#1499,
+// docs/design/delegates.md).
 
 // piExtension is the extension's text for the mur at exe.
 func piExtension(exe string) string {

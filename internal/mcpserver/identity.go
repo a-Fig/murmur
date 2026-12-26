@@ -18,16 +18,14 @@ import (
 	"github.com/a-Fig/murmur/internal/t3"
 )
 
-// helloFor is the registration this process makes. The Claude Code session ID in its environment
-// is only what it was when this process started: the daemon corrects it from the hook (see
-// link.learn). The parent's PID is the Claude Code process when Claude Code started this server
-// itself, and the hook's CLAUDE_PID is how the daemon pairs the two.
+// helloFor is the registration this process makes. The Claude Code session ID in its environment is
+// only what it was when this process started: the daemon corrects it from the hook (see
+// link.learn), pairing the two by the parent's PID here and the hook's CLAUDE_PID.
 //
-// Claude Code's variables count only for Claude Code itself (the agent "claude-code", or none
-// given): Pi and OpenCode pass their own environment on to their MCP servers, and one started from
-// a Claude Code session has that session's CLAUDE_CODE_SESSION_ID, which isn't theirs (seen
-// 2026-11-01). The agents that give their session's ID in the environment (Muse, Pi, Grok, and
-// OpenCode 1 through Murmur's plugin; see nativeEnv) are registered with it, and an ID made from it.
+// Claude Code's variables count only for Claude Code itself: Pi and OpenCode pass their own
+// environment on to their MCP servers, and one started from a Claude Code session has that
+// session's CLAUDE_CODE_SESSION_ID (seen 2026-11-01). Agents with a variable of their own
+// (nativeEnv) are registered with that ID, and an ID made from it.
 func helloFor(agent, cwd string) proto.Hello {
 	var claude string
 	if isClaude(agent) {
@@ -61,12 +59,11 @@ const threadEnv = t3.ThreadEnv
 
 // agentAbove says whether an agent's program runs above the client that started this server. Every
 // process under a T3 thread inherits threadEnv, so a claude run from the thread's shell, perhaps in
-// another clone, has the thread's variable without being the thread: its own client has an agent
-// above it (the thread's), through shells and the like, where T3 runs the thread's client itself.
-// The walk stops at any other program, or one it can't read: past T3 is the desktop's process,
-// whose parent may have exited and its PID gone to anything since. A variable, for tests: their
-// own process runs under whatever agent started them. An agent run through a program the walk
-// stops at isn't seen; on one daemon the thread's address being in use catches it.
+// another clone, has the thread's variable without being the thread. The walk goes through shells
+// and the like, and stops at any other program or one it can't read: past T3 is the desktop's
+// process, whose parent may have exited and its PID gone to anything since. An agent run through a
+// program the walk stops at isn't seen; on one daemon the thread's address being in use catches it.
+// A variable, for tests.
 var agentAbove = func(agent string) bool {
 	pids := proc.Ancestors(os.Getppid(), 10)
 	return agentInChainFor(agent, len(pids), func(i int) (exe, comm string, ok bool) {
@@ -105,14 +102,11 @@ func agentInChainFor(agent string, n int, at func(i int) (exe, comm string, ok b
 	return false
 }
 
-// agentPrograms are the agents' programs agentAbove looks for, by name. Antigravity, as T3 runs it
-// in release 1.4.5, is agy_acp_server, whose localharness_external runs the agent's shell commands:
-// seen on Windows, 2026-11-16 (#709), as powershell under localharness_external.exe under
-// agy_acp_server.exe. Elsewhere T3's agy_acp_server is agy_acp_server.par, not listed: what runs it,
-// and so the name the walk would read, hasn't been seen; localharness_external, a native program
-// there too, is reached first. Release 1.5.13 runs directly as agy (seen on Windows, 2026-11-20,
-// #889: powershell.exe under agy.exe under T3), so agy is listed too alongside the 1.4.5 names.
-// Kiro CLI 3.4.0 runs as kiro-cli (which launches node acp-server.js, seen on Windows 2026-11-22).
+// agentPrograms are the agents' programs agentAbove looks for, by name. Antigravity under T3 is agy
+// (release 1.5.13, seen on Windows, 2026-11-20, #889), and in 1.4.5 agy_acp_server over
+// localharness_external, which runs its shell commands (2026-11-16, #709); off Windows that server
+// is agy_acp_server.par, not listed, as localharness_external is reached first. Kiro CLI 3.4.0 is
+// kiro-cli (2026-11-22).
 var agentPrograms = map[string]bool{"claude": true, "codex": true, "grok": true, "muse": true,
 	"opencode": true, "pi": true, "gemini": true, "agy": true, "agy_acp_server": true, "localharness_external": true,
 	"kiro-cli": true}
@@ -145,9 +139,7 @@ func programName(exe string) string {
 
 // threadID is the session's Murmur ID inside T3, made from its thread (#642). A thread keeps its ID
 // for good, while the client's session under it changes when T3 moves the thread to another
-// provider instance (another Claude account or config home): each instance has a session of its
-// own for the thread. So a server that registers by the thread is the thread's session again after
-// a move, at the same address, and other devices never see an address they can't name. Hashed, as
+// provider instance, so a server that registers by the thread keeps its address. Hashed, as
 // nativeID is, and kept apart from it.
 func threadID(thread string) string { return nativeID("t3:" + thread) }
 
@@ -164,14 +156,10 @@ func takesThreadEnv(agent string) bool {
 
 // nativeEnv names, for each agent that has one, the variable its MCP servers get the session's own
 // ID in: the ID T3 Code keeps for the thread's provider session, and so how the thread is found.
-// Muse sets MUSE_SESSION_ID, which T3 makes when it starts the thread (seen on Muse 1.4.14,
-// 2026-11-01); Grok sets GROK_SESSION_ID (read in its source, not seen run); Antigravity sets
-// ANTIGRAVITY_CONVERSATION_ID in what it runs (seen in a T3 thread's shell, 2026-11-15). Pi has no
-// such variable: the extension join writes for it registers the server with the session's file in
-// MURMUR_PI_SESSION_FILE, and the file's path is what T3 records (internal/join/pi.go). OpenCode 1
-// names no session in a call, as OpenCode 2 does in its _meta, and the plugin join writes for it
-// gives the server MURMUR_OPENCODE_SESSION, an ID it makes for the process's sessions, which are
-// one to Murmur (internal/join/opencodeplugin.go).
+// Muse sets MUSE_SESSION_ID (seen on Muse 1.4.14, 2026-11-01), Grok GROK_SESSION_ID (read in its
+// source, not seen run), and Antigravity ANTIGRAVITY_CONVERSATION_ID in what it runs (seen in a T3
+// thread's shell, 2026-11-15). Pi and OpenCode 1 have none: Murmur's extension and plugin there set
+// theirs (internal/join/pi.go, opencodeplugin.go).
 var nativeEnv = map[string]string{"muse": "MUSE_SESSION_ID", "pi": "MURMUR_PI_SESSION_FILE",
 	"grok": "GROK_SESSION_ID", "opencode": "MURMUR_OPENCODE_SESSION", "antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
 
@@ -179,12 +167,10 @@ var nativeEnv = map[string]string{"muse": "MUSE_SESSION_ID", "pi": "MURMUR_PI_SE
 func nativeID(native string) string { return proto.NativeID(native) }
 
 // routeWith is what this process's environment says about reaching its client: inside T3, T3's
-// command line; in Claude Code, the messaging socket and the token for it; in Pi and OpenCode 1,
-// the socket Murmur's extension or plugin opens, which takes the same lines (internal/join/pi.go,
-// opencodeplugin.go); for Codex and OpenCode 2 outside T3, the client's own program, whose command
-// line takes a message (#135, package clientcli). T3's thread is in the environment of most agents
-// T3 runs (threadEnv), and helloFor takes it; where it isn't, link.seek finds it. The daemon keeps
-// all of this to itself (see proto.Route). t3 is what t3Of found.
+// command line; in Claude Code, Pi and OpenCode 1, a messaging socket and the token for it; for
+// Codex and OpenCode 2 outside T3, the client's own program, whose command line takes a message
+// (#135, package clientcli). The daemon keeps all of this to itself (see proto.Route). t3 is what
+// t3Of found.
 func routeWith(agent string, t3 t3Seen) proto.Route {
 	r := proto.Route{T3CLI: t3.cli, T3Home: os.Getenv("T3CODE_HOME")}
 	switch {
@@ -229,18 +215,14 @@ type t3Seen struct {
 	thread bool
 }
 
-// t3Of looks once at whether agent's session is in T3: the walk up the processes in agentAbove is
-// made once, so the hello's parts can't disagree. T3's app names its command line in
-// T3CODE_CLI_PATH, but its headless server (`t3 serve`, 0.1.9, seen 2026-11-16) doesn't: it gives
-// the Claude Code it runs the thread's ID and T3CODE_HOME. Taken for outside T3 without one, such a
-// session was handed messages through the messaging socket, which starts no turn under T3, and
-// they were lost (#780). Antigravity receives T3CODE_THREAD_ID from T3 too (seen 2026-11-20, #886),
-// so takesThreadEnv covers both Claude Code and Antigravity. Codex's server has neither variable,
-// as Codex starts it with only what join forwards, and the thread's ID reaches only the commands
-// Codex runs: there T3CODE_HOME, which join forwards too, says to look for the t3 above Codex, and
-// the thread comes from the tool calls' _meta as in T3's app (#802). A codex run from a thread's
-// shell inherits T3CODE_HOME: agentAbove finds the thread's own codex above it, and codexT3 takes
-// only a t3 that runs Codex itself, for the walk can stop short of that codex, at a tmux, say.
+// t3Of looks once at whether agent's session is in T3, so the hello's parts can't disagree. T3's
+// app names its command line in T3CODE_CLI_PATH. Its headless server (`t3 serve`, 0.1.9, seen
+// 2026-11-16) gives the client only the thread's ID and T3CODE_HOME: taken for outside T3, such a
+// session would be handed messages through a messaging socket, which starts no turn under T3, and
+// lose them (#780). Codex's server gets only the T3CODE_HOME join forwards, which says to look for
+// the t3 above Codex (#802). A codex run from a thread's shell inherits it too: agentAbove finds
+// the thread's own codex above it, and codexT3 takes only a t3 that runs Codex itself, for the walk
+// can stop short of that codex, at a tmux, say.
 func t3Of(agent string) t3Seen {
 	seen := t3Seen{cli: os.Getenv("T3CODE_CLI_PATH")}
 	seen.thread = takesThreadEnv(agent) && os.Getenv(threadEnv) != "" && !agentAbove(agent)
@@ -286,8 +268,8 @@ func servingT3Parent(agent string, n int, at func(i int) (exe, comm string, ok b
 // codexT3 is the `t3` that runs Codex, the server's parent: Codex's own parent, only if it is t3,
 // as `t3 serve` runs Codex's native program itself (seen 2026-11-16, #802). Unlike Serving, it
 // takes no node and no t3 from PATH on a guess: npm's codex runs the native one under node, so a
-// codex that tmux started in a thread's shell would be taken for the thread. A t3 an update has
-// deleted gives way to the one on PATH, as in Serving. A variable, so that tests needn't have T3.
+// codex that tmux started in a thread's shell would be taken for the thread. A variable, so that
+// tests needn't have T3.
 var codexT3 = func() string {
 	pids := proc.Ancestors(os.Getppid(), 2)
 	if len(pids) != 2 {
@@ -309,11 +291,10 @@ var parentProgram = func() (pid int, exe string) {
 	return pid, exe
 }
 
-// clientProgram is the program that started this server, if it is the client name: the Codex or
-// OpenCode that runs the session, which is the one whose command line reaches it. The name on
-// PATH may be another install, and on Windows it is npm's .cmd shim, which can't carry a
-// message's text. "" for a server started by anything else (a wrapper, a shell): the session then
-// has no such way in, as before.
+// clientProgram is the program that started this server, if it is the client name. The name on PATH
+// may be another install, and on Windows it is npm's .cmd shim, which can't carry a message's text.
+// "" for a server started by anything else (a wrapper, a shell): the session then has no such way
+// in.
 func clientProgram(name string) string {
 	_, exe := parentProgram()
 	return programNamed(exe, name)
@@ -343,17 +324,14 @@ func openCodeClient() string {
 }
 
 // openCodeService is the OpenCode that started this server, if it is the background server every
-// OpenCode 2 client shares, which is the one `opencode api` asks, and the state directory that
-// server is registered in. OpenCode 2 registers that server's process in service.json in its state
-// directory ($XDG_STATE_HOME/opencode, else ~/.local/state/opencode, on Windows too; {"pid": ...},
-// seen on 2.2.0, 2026-11-11), and `opencode api` looks for it there, in the XDG_STATE_HOME it is
-// run with (read in 2.3.0's source, 2026-11-15). The server keeps the state directory it started
-// with, and this process has its environment, so the directory is the one to run the command
-// with: the daemon's may be another session's (#486). It is named in full where XDG_STATE_HOME is
-// unset, for the same reason. A session of any other server gets "": one started with
-// --standalone or --server, where `opencode api` would start the shared server only to be told it
-// has no such session, and OpenCode 1, which has no `api` command. If a later OpenCode keeps the
-// file elsewhere, its sessions are back to the inbox.
+// OpenCode 2 client shares, which is the one `opencode api` asks, and the state directory it is
+// registered in. OpenCode 2 registers that server's process in service.json there
+// ($XDG_STATE_HOME/opencode, else ~/.local/state/opencode, on Windows too; {"pid": ...}, seen on
+// 2.2.0, 2026-11-11, and read in 2.3.0's source, 2026-11-15). The command must run with this
+// process's state directory, named in full: the daemon's may be another session's (#486). A session
+// of any other server gets "": one started with --standalone or --server, where `opencode api`
+// would start the shared server only to be told it has no such session, and OpenCode 1, which has
+// no `api` command.
 func openCodeService() (exe, state string) {
 	pid, exe := parentProgram()
 	if exe = programNamed(exe, "opencode"); exe == "" {
@@ -381,9 +359,8 @@ func openCodeService() (exe, state string) {
 }
 
 // sessionID derives the session's ID from Claude Code's, when there is one, so the ID stays the
-// same if the MCP server restarts within the session, or the conversation is resumed. It is hashed,
-// as nativeID is for the other agents: it used to be the first six hex characters of Claude Code's
-// ID, which put 24 bits of it in every address on the bus (#51). Otherwise it is random.
+// same if the MCP server restarts or the conversation is resumed. It is hashed, so that no part of
+// Claude Code's ID is in an address on the bus (#51). Otherwise it is random.
 func sessionID(claude string) string {
 	if claude == "" {
 		return bus.RandHex(6)

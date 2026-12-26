@@ -138,11 +138,9 @@ func (r *Repo) EmptyTree(ctx context.Context) (string, error) {
 	return r.emptyTree, nil
 }
 
-// utf8Commits has commit-tree label a bus commit's message UTF-8, as it is. commit-tree writes the
-// message's bytes as given, but labels them with the clone's i18n.commitEncoding: with that set to
-// Latin-1, a commit said "encoding ISO-8859-1" over UTF-8, and a reader that converted the message
-// read other bytes than were sealed (#1492). Readers take the bytes as stored (parseCommit), so a
-// commit written so before this still reads as it was sealed.
+// utf8Commits has commit-tree label a bus commit's message UTF-8. It writes the message's bytes as
+// given, but labels them with the clone's i18n.commitEncoding, and a reader that converted the
+// message by that label would read other bytes than were sealed (#1492).
 const utf8Commits = "i18n.commitEncoding=UTF-8"
 
 // NewCommit writes a commit with the empty tree and the given parent ("" for a root commit).
@@ -217,41 +215,25 @@ func (r *Repo) RemoteRef(ctx context.Context, ref string) (string, error) {
 	return "", nil
 }
 
-// Fetch copies the given remote refs to the same names locally. The local copies are a cache
-// for reading history; what the daemon has processed is tracked separately, so a fetch that
-// lands late and rewinds a local copy does no harm.
+// Fetch copies the given remote refs to the same names locally, and returns each ref's commit as it
+// brought it. The caller reads those, not the refs: by then another fetch may have set them (#979).
+// docs/design/transport.md has the reasons for the rules here.
 //
-// It offers the server only the bus commits it has (--negotiation-tip), as no commit Murmur writes
-// has a branch's commit in its history. By default git offers every local ref, and for a presence
-// commit, which has no parent, the server is never ready, so the clone lists the user's whole
-// history a batch per request (docs/design/transport.md, "A fetch offers only bus commits"). The
-// cost: a commit built on a branch and pushed onto a bus ref, junk to Murmur, brings its branch's
-// whole history, since the server isn't told the clone has it; on a large repo #15's slow fetch
-// takes it. A clone with no bus refs yet offers nothing, which git warns of on stderr, where it
-// leads the error of a fetch that fails.
+// It offers the server only the bus commits it has (--negotiation-tip), as by default git offers
+// every local ref and lists the user's whole history. A clone with no bus refs yet offers nothing,
+// which git warns of on stderr, where it leads the error of a fetch that fails.
 //
-// It writes only the refs it names (--refmap=). Otherwise git also writes wherever the remote's
-// own fetch refspecs map each ref it brings, and a refspec can map a bus ref onto a branch, which
-// a fetch would then move under whoever has it checked out (#950).
+// It writes only the refs it names (--refmap=), as the remote's fetch refspecs can map a bus ref
+// onto a branch (#950). Nor does it write through a symbolic ref, which could move a branch under
+// its checkout (#965): the fetch writes refs of its own (fetchPrefix), and a transaction then sets
+// the bus refs themselves (--no-deref), all or none.
 //
-// Nor does it write through a symbolic ref (#965). git fetch does: were refs/murmur/x a symbolic
-// ref to refs/heads/main, it would set main to the bus commit, under the checkout and index, and
-// the user's next commit would sit on bus history. So the fetch writes refs of its own, under a
-// name no other ref has (fetchPrefix), and a transaction then sets each bus ref itself
-// (--no-deref) to what the fetch brought. A symbolic bus ref is replaced, as UpdateLocal says. All
-// of a fetch's refs are set, or none, which costs little: the daemon fetches each ref of a batch
-// that failed on its own.
-//
-// It returns what it brought, each ref's commit, and that, not the ref, is what the caller reads:
-// by then another fetch may have set the ref (#979). Nor can an older write overwrite a newer one.
 // Of two writes to a ref, Fetches and UpdateLocals, the one begun later stands, whichever ends
-// first, so a slow fetch begun before a quick one can't rewind the ref when it lands. Writes are
-// put in order within this Repo; the daemon writes the bus refs through one.
+// first. Writes are put in order within this Repo; the daemon writes the bus refs through one.
 //
-// It removes none of its own refs, as a delete locks packed-refs, which another git can hold, and
-// on Git for Windows a delete waits for that lock even for a ref that isn't there; a sync's
-// fetches would each wait (#978). Tidy removes them. A ctx already done starts nothing, and leaves
-// nothing to remove.
+// It removes none of its own refs, as a delete locks packed-refs, which a sync's fetches would each
+// wait for (#978). Tidy removes them. A ctx already done starts nothing, and leaves nothing to
+// remove.
 func (r *Repo) Fetch(ctx context.Context, refs []string) (map[string]string, error) {
 	if len(refs) == 0 {
 		return map[string]string{}, nil
@@ -317,14 +299,11 @@ func (r *Repo) Fetch(ctx context.Context, refs []string) (map[string]string, err
 // the bus ref, and which of the fetch's own refs are there. of gives the bus ref each of those is
 // for.
 //
-// The kept reader is asked where there is one: a git for-each-ref for every fetch was 5% of git's
-// time in the daemon's tests on Windows (#1008), and the reader answers without a process being
-// started. Each of the fetch's refs has a name no fetch before it had, with 64 random bits that
-// never leave this clone, so the answer can't be an old one or another's ref, and a ref the reader
-// calls missing is confirmed by a new git (gitx.Reader.Refs). With no reader, a git too old for one
-// (before 2.36), a name it won't take, or any failure of it, the refs are listed with for-each-ref,
-// as they were. The reader has readerWait of the time, so that the listing has time left if the
-// reader is busy with another read: the rest, less what a git stopped mid-answer takes to end.
+// The kept reader is asked where there is one, as it answers without a process being started
+// (#1008). Its answer can't be an old one: each fetch's refs have names no fetch before had, and a
+// ref it calls missing is confirmed by a new git (gitx.Reader.Refs). With no reader, or any failure
+// of it, the refs are listed with for-each-ref. The reader has readerWait of the time, so that the
+// listing has time left if the reader is busy with another read.
 func (r *Repo) fetched(ctx context.Context, own string, of map[string]string) (tips map[string]string, wrote []string, err error) {
 	tips = map[string]string{}
 	if r.reader != nil {
@@ -366,12 +345,10 @@ var testBeforeSet func(refs []string)
 // setRefs sets each bus ref in tips to its commit, in one transaction, for the write'th write
 // (Fetch, UpdateLocal). A ref that a write begun later has set already is left as it is.
 //
-// Every Fetch and every send's UpdateLocal waits here, whatever ref it sets, so neither the wait
-// nor git's may be long (#998): the wait for setMu ends with ctx, and git waits at most 100 ms
-// (refLockWait) for a ref another git holds locked, not for as long as the clone's config says,
-// which -1 makes forever. A ref that stays locked fails its write: a Fetch's is tried again with
-// the next fetch, and an UpdateLocal's is logged, leaving the local copy as it was until the next
-// write.
+// Every Fetch and every send's UpdateLocal waits here, so neither the wait nor git's may be long
+// (#998): the wait for setMu ends with ctx, and git waits at most refLockWait for a ref another git
+// holds locked, whatever the clone's config says. A ref that stays locked fails its write, which
+// leaves the local copy as it was until the next one.
 func (r *Repo) setRefs(ctx context.Context, write uint64, tips map[string]string) error {
 	if err := r.setMu.lock(ctx); err != nil {
 		return err
@@ -434,14 +411,12 @@ func (m *ctxMutex) unlock() { <-m.ch }
 // or remote, gives one.
 const fetchPrefix = brand.RefRoot + "fetch-"
 
-// Tidy deletes the refs of the Fetches that have ended. With all, it deletes every ref under
-// fetchPrefix but those of Fetches still running: what a daemon stopped mid-fetch left, or another
-// process. A Fetch that couldn't list what it wrote makes the next Tidy look at all of them too.
-// Whoever fetches calls it now and then, apart from the fetches (the daemon, on a timer), as a
-// delete locks packed-refs: another git can hold that lock for a moment, or, if it was killed,
-// until someone removes it. Then Tidy fails, and what it was to delete waits for the next one.
-// Another daemon's fetch, in the moment two run in one clone, can lose its refs to an all, and
-// fail, to be tried again.
+// Tidy deletes the refs of the Fetches that have ended. With all, or after a Fetch that couldn't
+// list what it wrote, it deletes every ref under fetchPrefix but those of Fetches still running, so
+// also what a daemon stopped mid-fetch left. Whoever fetches calls it now and then, apart from the
+// fetches, as a delete locks packed-refs, which another git can hold. Then Tidy fails, and what it
+// was to delete waits for the next one. Another daemon's fetch in this clone can lose its refs to
+// an all, and fail, to be tried again.
 func (r *Repo) Tidy(ctx context.Context, all bool) error {
 	r.tidyMu.Lock()
 	defer r.tidyMu.Unlock()
@@ -501,15 +476,12 @@ func (r *Repo) Tidy(ctx context.Context, all bool) error {
 // the remote ref must have ("" meaning it must not exist), checked atomically by the server.
 //
 // Pushes skip the repo's hooks: a pre-push hook that runs the test suite on every message would
-// make the bus unusable, and these commits never reach a branch. Nor does a push of a bus ref
-// write a local ref (#950). After a push git sets, or deletes, the local ref that the remote's
-// fetch refspecs map the pushed ref to, and a refspec can map a bus ref onto a branch. So each
-// such push adds two refspecs of its own (noTracking).
+// make the bus unusable, and these commits never reach a branch. Nor does a push of a bus ref write
+// a local ref (noTracking).
 //
 // A push the server refuses as busy (see busyReasons) is sent again as it was, after a second or
-// so, up to pushTries times in all. Sending the same commit again can't write anything twice: if an
-// earlier try landed after all, the next one lands on what is already there, or is refused and the
-// look that follows every failure finds the ref at sha.
+// so, up to pushTries times in all. That can't write anything twice: if an earlier try landed after
+// all, the look that follows every failure finds the ref at sha.
 func (r *Repo) Push(ctx context.Context, sha, ref string, mode PushMode, expect string) error {
 	for try := 1; ; try++ {
 		busy, err := r.pushOnce(ctx, sha, ref, mode, expect)
@@ -599,15 +571,13 @@ func (r *Repo) pushOnce(ctx context.Context, sha, ref string, mode PushMode, exp
 	return busyReasons[reason], fmt.Errorf("push to %s %w: %s", ref, ErrRefused, refused)
 }
 
-// noTracking are the options that keep a push of a bus ref from writing a local ref (#950). git
-// asks the remote's fetch refspecs which local ref tracks each ref the server says it updated, and
-// a negative refspec makes the answer none. git checks a negative refspec against what the other
-// refspecs map that ref to, not against the ref itself: git 2.31 to 2.53 do, and a pattern refspec
-// such as refs/murmur/*:refs/heads/x/* then got past one alone (seen 2026-11-21). The identity
-// refspec beside it maps every ref to itself, so the negative one rules each out first; a git that
-// checked the ref itself would rule it out too. Both cover all of refs/, not just the bus refs: a
-// server with a proc-receive hook can report the push under another name, such as a branch's
-// (Opus review). Other pushes, `mur init`'s to a branch, keep git's update of the tracking ref.
+// noTracking are the options that keep a push of a bus ref from writing a local ref, which the
+// remote's fetch refspecs could map onto a branch (#950). A negative refspec makes git track none,
+// but git (2.31 to 2.53) checks it against what the other refspecs map a ref to, not the ref
+// itself, so a pattern such as refs/murmur/*:refs/heads/x/* gets past one alone. The identity
+// refspec beside it maps every ref to itself, so the negative one rules each out. Both cover all of
+// refs/, as a server with a proc-receive hook can report the push under another name, such as a
+// branch's. Other pushes, `mur init`'s to a branch, keep git's update of the tracking ref.
 func (r *Repo) noTracking(ref string) []string {
 	if !strings.HasPrefix(ref, brand.RefRoot) {
 		return nil
@@ -634,11 +604,9 @@ func (r *Repo) LocalRefs(ctx context.Context) (map[string]string, error) {
 }
 
 // UpdateLocal points a local bus ref at sha. A symbolic ref there is replaced, and the ref it
-// names left alone (--no-deref, #965); otherwise git would move that ref, which could be the
-// checked-out branch. Murmur replaces it rather than refusing: refs/murmur/ holds copies of the
-// remote's refs, which no symbolic ref is, and a refusal would leave that peer unread, or this
-// device unable to send, until someone found the ref and removed it by hand.
-// A Fetch begun earlier that ends later leaves it as this sets it (see Fetch).
+// names, which could be the checked-out branch, left alone (--no-deref, #965). It isn't refused,
+// which would leave that peer unread, or this device unable to send, until someone removed it by
+// hand. A Fetch begun earlier that ends later leaves it as this sets it (see Fetch).
 func (r *Repo) UpdateLocal(ctx context.Context, ref, sha string) error {
 	r.fetchMu.Lock()
 	r.writes++
@@ -707,13 +675,11 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 }
 
 // MaxRecord and MaxSnapshot bound the commits a reader reads: from a device's log or presence, and
-// from the names registry. Git stores a commit compressed, so a fetch that is quick can still bring
-// a message of any size, and reading one whole, as git hands it over, can run a reader out of
-// memory: a 64 MB message packed to 64 KB, and reading it took 448 MB (2026-11-09). A larger commit
-// isn't read, and is passed over as junk is. Neither limit comes near what Murmur writes. An event's
-// body is held to MaxBody, which JSON escapes to six times that at most, and a presence lists one
-// device's sessions. A registry snapshot lists every name its writer has seen, about 45 bytes each,
-// so MaxSnapshot holds some 700,000 of the 1.25 million names there are.
+// from the names registry. Git stores a commit compressed, so a quick fetch can bring a message of
+// any size, and reading it whole can run a reader out of memory. A larger commit isn't read, and is
+// passed over as junk is. Neither limit comes near what Murmur writes: an event's body is held to
+// MaxBody, which JSON escapes to six times that at most, and a registry snapshot takes about 45
+// bytes a name.
 const (
 	MaxRecord   = 1 << 20
 	MaxSnapshot = 32 << 20
@@ -735,11 +701,10 @@ var ErrTooLarge = errors.New("commit too large to read")
 // a caller passes over it as junk and its cursor moves past it. An error from page stops the read
 // and is returned.
 //
-// Only first parents are followed. Murmur writes every log commit with one parent, so a log is a
-// chain, and a cursor at the last commit of a page then stands for everything read before it. A
-// merge, which only someone writing by hand could put in a log, would break that: with a page
-// ending on one side of it, a read resumed from there would list the other side again, and its
-// messages would be delivered twice. Followed by first parents, a merge's other side isn't read.
+// Only first parents are followed, so that a cursor at the last commit of a page stands for
+// everything read before it. Murmur writes every log commit with one parent; with a merge someone
+// wrote by hand, a read resumed on one side of it would list the other side again, and deliver its
+// messages twice.
 func (r *Repo) Log(ctx context.Context, from, to string, max int64, page func([]Commit) error) error {
 	return r.LogListed(ctx, from, to, max, nil, page)
 }
@@ -825,15 +790,13 @@ var errEnough = errors.New("enough")
 // Recent reads the newest commits of the logs that end at tips, newest first by when each was
 // written, whichever log it is in, and calls page with them a page at a time: until page returns
 // false, limit commits have been read, or the logs run out. Each commit says which log it is in
-// (Commit.Tip). It is for looking back over what the logs hold, and Log is for reading them on: the
-// order across logs goes by their writers' clocks, so a device whose clock runs ahead comes first.
-// A tip that isn't a commit here is passed over, and one that isn't here at all is returned as
-// missing, so a caller can come back when it has been fetched. An oversize commit comes marked, and
-// only first parents are followed, as in Log.
+// (Commit.Tip). The order across logs goes by their writers' clocks, so a device whose clock runs
+// ahead comes first. A tip that isn't a commit here is passed over, and one that isn't here at all
+// is returned as missing, so a caller can come back when it has been fetched. An oversize commit
+// comes marked, and only first parents are followed, as in Log.
 //
-// It takes four git commands however many commits it reads, where Log takes two for every LogPage
-// of them: a page here is all the commits that fit in pageBytes, about 10,000 of Murmur's, as
-// nothing waits on a cursor between pages. Repo.Page, if set, still bounds a page.
+// It takes four git commands however many commits it reads. A page is all the commits that fit in
+// pageBytes, as nothing waits on a cursor between pages. Repo.Page, if set, still bounds a page.
 func (r *Repo) Recent(ctx context.Context, tips []string, limit int, max int64, page func([]Commit) bool) (missing []string, err error) {
 	if tips, missing, err = r.commitsAmong(ctx, tips); err != nil {
 		return nil, err
@@ -1053,15 +1016,13 @@ func (r *Repo) batch(ctx context.Context, names []string, each func(name, typ, r
 // (the Unix epoch if it doesn't say), its parents, and its message, which is everything after the
 // first empty line.
 //
-// The message is the bytes the commit holds, whatever encoding its header names and whatever bytes
-// it holds: a seal signs bytes (#1492). Murmur writes UTF-8, but a clone with a legacy
-// i18n.commitEncoding labelled it otherwise before utf8Commits.
+// The message is the bytes the commit holds, whatever encoding its header names: a seal signs bytes
+// (#1492), and a clone's i18n.commitEncoding may have labelled them otherwise.
 //
-// Its parents are git's: only the parent lines straight after the tree line. A parent line later in
-// the header is no parent to git, which walks the log as if it weren't there, so it mustn't be one
-// to a seal either. A commit git can't parse, with no tree line first or a parent that isn't an
-// object name, comes back with only its SHA: no message, so its reader skips it, as it would any
-// record it can't decode.
+// Its parents are git's: only the parent lines straight after the tree line. A later one is no
+// parent to git, so it mustn't be one to a seal either. A commit git can't parse, with no tree line
+// first or a parent that isn't an object name, comes back with only its SHA: no message, so its
+// reader skips it.
 func parseCommit(sha, raw string) Commit {
 	head, body, _ := strings.Cut(raw, "\n\n")
 	line, rest, _ := strings.Cut(head, "\n")

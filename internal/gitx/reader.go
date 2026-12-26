@@ -31,15 +31,12 @@ type Object struct {
 }
 
 // Reader answers what objects a repository holds, and reads them, through one git that stays
-// running between questions (`git cat-file --batch-command`), where Git.Run starts a git for each.
-// Starting a process is most of what a small git command costs on Windows: 110 to 240 ms on CI's
-// runners (#623), for a read that takes git a millisecond.
+// running between questions (`git cat-file --batch-command`): on Windows, starting a process is
+// most of what a small git command costs (#623).
 //
-// The git is started by the first question and ends once none has come for the linger given, so a
-// burst of reads shares one and an idle daemon keeps none. Kept short, that also bounds how long
-// one process has the repository's pack files open: a Git for Windows that can't delete a pack
-// another process holds asks its user whether to try again. Git 2.53 for Windows deleted packs
-// under a live reader (2026-11-15); older ones weren't tried.
+// The git is started by the first question and ends once none has come for the linger given. That
+// is kept short, as a Git for Windows that can't delete a pack another process holds open asks its
+// user whether to try again.
 //
 // A Reader is safe for concurrent use; questions wait their turn, each for no longer than its own
 // context lasts.
@@ -97,8 +94,7 @@ func (r *Reader) Contents(ctx context.Context, names []string, max int64) ([]Obj
 //     hold it to that for loose refs, for refs made after a packing, and for reftable.
 //   - A ref that has moved, or gone, can be answered at where it was. Git takes its copy of
 //     packed-refs for current by the file's size and time, and on Windows a rewrite within the
-//     same second, at the same size, isn't seen (found in review, 2026-11-23). So don't ask twice
-//     about one name.
+//     same second, at the same size, isn't seen. So don't ask twice about one name.
 //   - A name that is no ref can be answered by something else. Git takes a name for a revision,
 //     and looks for refs/X under refs/, refs/tags/, refs/heads/ and refs/remotes/ too (there also
 //     as X/HEAD), so another's tag named refs/X would answer for it; and where file names ignore
@@ -445,9 +441,7 @@ func (t *tailBuffer) String() string {
 // operator ("..", "@{", "^", "~", ":") can be in it.
 //
 // Nor may it end as git describe's output does, in "-g" and hex digits: where no ref has such a
-// name, git takes the hex for an object's short name, and answers with that object, whatever it is
-// (found in review, 2026-11-23; "evil-1-gd466" answered with a commit, "a-0-g4b825d" with the
-// empty tree).
+// name, git takes the hex for an object's short name, and answers with that object, whatever it is.
 func IsRefName(s string) bool {
 	rest, ok := strings.CutPrefix(s, "refs/")
 	if !ok || len(s) > 1024 || describeEnd(s) {

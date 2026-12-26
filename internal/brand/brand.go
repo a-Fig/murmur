@@ -1,6 +1,5 @@
 // Package brand holds the product's name and every identifier built from it, so no other package
-// spells the name out: a rename happens here, plus the module path. The product was called t4
-// until 2026-11-01, when it became Murmur (docs/names.md).
+// spells the name out: a rename happens here, plus the module path (docs/names.md).
 package brand
 
 // Name is the product's name in identifiers. It reaches the remote in ref names, so once a team
@@ -42,10 +41,7 @@ const (
 	AppID = "dev.afig." + Name
 
 	// JoinDoc and UseDoc are the pages the marker in a repo's AGENTS.md and CLAUDE.md sends an
-	// agent to, as raw text: how to join (docs/agents/join.md) and how to use the tools
-	// (docs/agents/use.md). SetupDoc (docs/agents/setup.md) is how an agent sets Murmur up in a
-	// repo that doesn't use it yet, for a user who asked; the README points to it. They read
-	// without login, as the repo is public.
+	// agent to; the README points to SetupDoc. They must read without a login.
 	JoinDoc  = "https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/join.md"
 	UseDoc   = "https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/use.md"
 	SetupDoc = "https://raw.githubusercontent.com/a-Fig/murmur/main/docs/agents/setup.md"

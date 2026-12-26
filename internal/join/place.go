@@ -1,8 +1,8 @@
 // Package join is what makes Murmur start in a repo: the user's consent, kept per clone, and the
-// per-user setup that goes with it (registering the MCP server with Claude Code and Codex, and the
-// notice hook for this repo only). Nothing here is committed, and nothing starts without consent:
-// the MCP server is registered for the user in every repo they open, so what keeps it from
-// publishing their presence into repos they didn't join is Place.Joined.
+// per-user setup that goes with it (the MCP server or plugin, the hook and the skills of each agent
+// join knows). Nothing here is committed, and nothing starts without consent: the MCP server is
+// registered for the user in every repo they open, so what keeps it from publishing their presence
+// into repos they didn't join is Place.Joined.
 package join
 
 import (

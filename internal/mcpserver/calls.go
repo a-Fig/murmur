@@ -125,9 +125,9 @@ func (s *server) noteMeta(ctx context.Context, req *mcp.CallToolRequest) {
 }
 
 // maxRecipients is the most recipients one send can name. Each is a push of its own, one after
-// another, and a client that stops waiting for the tool call partway leaves the sender with no
-// result and some recipients with the message, so a send that tried again would repeat it. Ten
-// pushes fit inside the minute Codex waits for a tool call (2026-11-13).
+// another, and a client that stops waiting partway leaves the sender not knowing who got it, so a
+// second try would repeat the message. Ten fit inside the minute Codex waits for a tool call
+// (2026-11-13).
 const maxRecipients = 10
 
 // recipients splits send's to into the recipients it names (#520): one, or several separated by
@@ -147,18 +147,15 @@ func recipients(to string) []string {
 	return out
 }
 
-// sendEach sends one message to each of several recipients, as a send to each would (#520): every
-// one gets an ordinary message of its own, and none is told who else got it. So the daemon needs
-// nothing new, and an older one takes a list too. A group or everyone can't be in a list: a message
-// there is one conversation that all of its members see, which a list is not.
+// sendEach sends one message to each of several recipients, as a send to each would (#520): none is
+// told who else got it. A group or everyone can't be in a list: a message there is one conversation
+// that all of its members see.
 //
 // Names go first, and addresses after, so that an address of a session already sent to by its name
-// is known for one and skipped: the daemon says which address a name reached. Two names for the
-// same session (one it had before a move, #36) would each send, as would a device and one of its
-// sessions. A refusal that isn't the recipient's alone (refusedRecipient) is about the message or
-// this session (no subject, a key in the body, not registered, no daemon) and would be the same for
-// the rest, so the rest aren't tried: a session waiting to register would otherwise wait once per
-// recipient.
+// is skipped: the daemon says which address a name reached. Two names for the same session (one it
+// had before a move, #36) would each send. A refusal that isn't the recipient's alone
+// (refusedRecipient) would be the same for the rest, so the rest aren't tried: a session waiting to
+// register would otherwise wait once per recipient.
 func (s *server) sendEach(ctx context.Context, mreq *mcp.CallToolRequest, to []string, subject, body, tell string, files []string) (*mcp.CallToolResult, any, error) {
 	out, sent, _ := sendEachVia(func(req proto.Request) (proto.Response, error) { return s.callFrom(ctx, mreq, req) },
 		to, subject, body, tell, files)
@@ -268,10 +265,9 @@ func text(s string) *mcp.CallToolResult {
 // could otherwise make a request too long to be read at all.
 func oneLine(s string) string { return bus.OneLine(s, maxLine) }
 
-// statusLine is the status a session sets, cut to the line the daemon keeps (oneLine), after it
-// is checked for secrets as written: only the cleaned line goes to the daemon, and dropping a
-// zero-width space can join a key to the next word, which the daemon's check of the cleaned line
-// then misses (#1048), as for a subject (subjectAndBody).
+// statusLine is the status a session sets, cut to the line the daemon keeps (oneLine). It is
+// checked for secrets as written: dropping a zero-width space can join a key to the next word,
+// which the daemon's check of the cleaned line then misses (#1048).
 func statusLine(doing string) (string, error) {
 	if err := scrub.Check(doing); err != nil {
 		return "", err
@@ -280,19 +276,14 @@ func statusLine(doing string) (string, error) {
 }
 
 // subjectAndBody is what a send carries of the subject and body an agent gave. A subject over
-// maxSubject characters is refused, and nothing is sent (#876): an agent that has to fit what it
-// means in a line writes a short one, where a subject cut for it ran on to the page's edge. Nothing
-// of it is cut, or moved into the body, as the agent still has its text to say again. The length is
-// counted as the daemon keeps the subject, cleaned onto one line and without the invisible
-// characters it drops, so a subject of several lines that fits once joined is joined, as before.
-// where is what the refusal calls the place for the rest: "body" for the tool, "TEXT" for
-// `mur send --subject`, "BODY" for the old form.
+// maxSubject characters is refused, not cut, as the agent still has its text to say again (#876).
+// The length is counted as the daemon keeps the subject: on one line, without the invisible
+// characters it drops. where is what the refusal calls the place for the rest: "body" for the tool,
+// "TEXT" for `mur send --subject`, "BODY" for the old form.
 //
-// The subject is checked for secrets here as the agent wrote it, before its length, as only its
-// cleaned line goes to the daemon, which checks that. The daemon checks a body both ways, as
-// dropping a zero-width space can join a key to the next word, so that AKIA…EXAMPLE<U+200B>note
-// ends in no word boundary: as a subject, a key so written went out (#1044). A body is the
-// daemon's to judge, and one over its cap is its refusal.
+// The subject is checked for secrets as the agent wrote it, before its length: only its cleaned
+// line goes to the daemon, and dropping a zero-width space can join a key to the next word, which
+// the daemon's check then misses (#1044). The daemon checks a body both ways, and its size.
 func subjectAndBody(subject, body, where string) (string, string, error) {
 	if err := scrub.Check(subject); err != nil {
 		return "", "", err
@@ -308,16 +299,13 @@ func subjectAndBody(subject, body, where string) (string, string, error) {
 // daemon's own would name a body the agent never gave (#1037).
 var errTooLong = fmt.Errorf("not sent: the message is over %d KB, and the bus keeps everything forever; split it into several messages", bus.MaxBody>>10)
 
-// subjectFor makes the subject of a message an agent wrote as one text, and the body that goes
-// with it, for `mur send TO TEXT`. The agent wrote no subject, so there is none to refuse (#876):
-// Murmur makes one, as the page does for a person (web.SplitText). A first line that fits is the
-// subject and the rest is the body; otherwise the opening words are the subject, cut at a word to
-// maxSubject characters, and the body has the whole text. The first line is the first with
-// something the daemon keeps, and it fits or not as the daemon keeps it, without the invisible
-// characters it drops, which take no room (#1037). The body is the text as written, not as
-// cleaned: the daemon checks it for secrets both ways, as dropping a zero-width space can join a
-// key to the next word. A first line that ends in "…" and starts the rest, as a cut one would,
-// keeps the whole text in the body, as a turn shows the body alone then (view.RepeatsSubject).
+// subjectFor makes the subject of a message an agent wrote as one text, and the body that goes with
+// it, for `mur send TO TEXT`, as the page does for a person (web.SplitText). A first line that fits
+// is the subject and the rest is the body; otherwise the opening words are the subject, and the
+// body has the whole text. The first line is the first with something the daemon keeps, measured as
+// it keeps it (#1037). The body is the text as written: the daemon checks it for secrets both ways.
+// A first line that ends in "…" and starts the rest keeps the whole text in the body, as a turn
+// shows the body alone then (view.RepeatsSubject).
 func subjectFor(text string) (subject, body string, err error) {
 	whole := strings.TrimSpace(text)
 	first, rest := "", text
@@ -345,10 +333,8 @@ func subjectFor(text string) (subject, body string, err error) {
 }
 
 // maxSubject is the longest subject a send has: what fits on one line of a message on the page in
-// the app's default window (#876). A subject an agent writes over it is refused; one Murmur makes
-// of a text, as web.SplitText does for a person's, is cut to it. maxLine is the longest
-// line the daemon keeps, of a status or a subject, which the subject of an older sender still
-// reaches.
+// the app's default window (#876). maxLine is the longest line the daemon keeps, of a status or a
+// subject, which the subject of an older sender still reaches.
 const (
 	maxSubject = web.MaxSubject
 	maxLine    = 120
@@ -369,11 +355,11 @@ func cutLine(s string) (line, rest string) {
 	return s[:i], s[i+n:]
 }
 
-// fullPath makes a path a send names a full one, from this server's working directory, which is
-// the agent's: the daemon that reads the files runs somewhere else. On Windows an agent in Git Bash
-// writes C:\Users as /c/Users, which is put back. Any other path there that starts at a root with
-// no drive, such as Git Bash's /tmp, is left as it is, and the daemon refuses it as no full path:
-// Windows would read it on the current drive, where another file of that name may be.
+// fullPath makes a path a send names a full one, from this server's working directory, the agent's:
+// the daemon that reads the files runs somewhere else. Git Bash's /c/Users is put back to C:\Users.
+// Any other path on Windows that starts at a root with no drive, such as Git Bash's /tmp, is left
+// for the daemon to refuse: Windows would read it on the current drive, where another file of that
+// name may be.
 func fullPath(p string, windows bool) string {
 	if windows && len(p) >= 3 && p[0] == '/' && p[2] == '/' &&
 		(p[1] >= 'a' && p[1] <= 'z' || p[1] >= 'A' && p[1] <= 'Z') {

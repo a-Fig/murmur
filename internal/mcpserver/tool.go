@@ -21,19 +21,13 @@ import (
 )
 
 // `mur tool` runs one of Murmur's tools for an agent whose plugin gives it the tools itself, one
-// process a call: Hermes Agent (#975, #1183). Every Hermes session runs in one gateway process,
-// which would share one MCP server among all its sessions and repos, and no MCP call says which
-// session made it; a plugin's tool handler knows its session, and runs `mur tool` with the
-// session's ID in hermesSessionEnv and the session's working directory as its own.
+// process a call: Hermes Agent (#975, #1183; docs/design/clients.md, "Hermes", has why). The plugin
+// gives it the session's ID in hermesSessionEnv and the session's working directory as its own.
 //
-// The tool is the MCP server's own: `mur tool --list` lists the tools as the server does, which the
-// plugin registers, and a call goes through the server's handler for it, in this process over an
-// in-memory transport, so its arguments, checks and text are the MCP tool's and can't drift from
-// them. Only where the handler reaches the daemon is different: the session is registered as the
-// shell commands' sessions are (#913), by a hello that closes as the call ends, and the daemon
-// holds it while it is in use (proto.Hello.Command). It is keyed by its native ID,
-// "hermes:<session ID>", hashed as other agents' IDs are (nativeID), so each call finds the same
-// session, at the same address and name.
+// `mur tool --list` lists the tools as the MCP server does, and a call goes through the server's
+// handler for it, in this process over an in-memory transport, so the two can't drift apart. The
+// session is registered as the shell commands' sessions are (#913, proto.Hello.Command), keyed by
+// its native ID, "hermes:<session ID>", so each call finds the same session.
 
 // hermesSessionEnv is the variable Murmur's Hermes plugin gives `mur tool` the session's ID in.
 // hermesSocketEnv and hermesTokenEnv are the socket it opened for the session and the token that
@@ -226,12 +220,11 @@ func hermesHello(id, cwd string) proto.Hello {
 }
 
 // HermesHook is `mur hook --agent hermes`, which Murmur's Hermes plugin runs as Hermes' hooks fire
-// (#1184). As a turn starts and ends, and for a socket the plugin has just opened, it registers the
-// session its payload names, as `mur tool` does, so a session that has called no tool yet is on the
-// mesh and has its socket known; then, as for every other hook, it runs the hook for it. In a
-// clone that hasn't joined it does nothing, and as any hook it never fails: what goes wrong means no
-// answer. registered is false only where it tried to register the session and couldn't, so the
-// plugin knows the daemon may not have the socket yet (`mur hook` exits 3; Hermes never sees it).
+// (#1184). It registers the session its payload names, as `mur tool` does, so a session that has
+// called no tool yet is on the mesh with its socket known; then it runs the hook for it. In a clone
+// that hasn't joined it does nothing, and it never fails: what goes wrong means no answer.
+// registered is false only where it tried to register the session and couldn't, so the plugin knows
+// the daemon may not have the socket yet (`mur hook` exits 3; Hermes never sees it).
 func HermesHook(event string, stdin io.Reader, stdout io.Writer) (registered bool) {
 	registered = true
 	defer func() { recover() }()
@@ -250,11 +243,9 @@ func HermesHook(event string, stdin io.Reader, stdout io.Writer) (registered boo
 	if os.Getenv(hermesPluginVersionEnv) == "" {
 		_, _ = join.RefreshHermes()
 	}
-	// Registered as each turn starts and ends, by each `mur tool`, and when the plugin opens a new
-	// socket: a daemon that restarted mid-turn knows the session again by the turn's end, and a socket
-	// the plugin opened again is known at once. A hook for a tool call otherwise doesn't spend the
-	// few git processes registering takes. The plugin names the event in the payload; a hook command
-	// may name it instead.
+	// Only as each turn starts and ends, and when the plugin opens a new socket: registering takes
+	// a few git processes, too much for every tool call's hook. The plugin names the event in the
+	// payload; a hook command may name it instead.
 	if event == "" {
 		event = p.Event
 	}

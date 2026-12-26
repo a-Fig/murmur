@@ -23,10 +23,7 @@ import (
 )
 
 const (
-	// DoNotDisturb keeps a session's messages queued in its inbox: while it has the tag none is
-	// handed over as a turn, and the hook gives neither a notice nor the whole message. They are
-	// read when the session reads its inbox, or by whichever route applies once the tag comes
-	// off.
+	// DoNotDisturb keeps a session's messages queued in its inbox (see the package comment).
 	DoNotDisturb = "do-not-disturb"
 	// Human marks a person's account on the page (#242), at a device's address device/human, and
 	// nothing else: an agent at a glance can tell who it is talking to (#267). It is worked out from

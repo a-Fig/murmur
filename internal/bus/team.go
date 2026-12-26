@@ -14,14 +14,11 @@ import (
 	"time"
 )
 
-// The team key (#156, Tyler's decision of 2026-11-10). Every event and presence is encrypted for one
-// X25519 key the whole team shares, so every device that can push, and has published its box key,
-// reads everything ever sent: a device that was away reads what it missed, and one that joins later
-// reads the history. The key is versioned. An epoch record on the team ref publishes a team public
-// key and wraps its private half for devices; a grant record wraps every team private key there has
-// been for one device. A new epoch (a rotation) is how a collaborator who has lost push access stops
-// reading what is new: the epoch is granted only to devices that publish a presence after it, which
-// takes push access. docs/design/encryption.md has the reasons and the costs.
+// The team key (#156, Tyler's decision of 2026-11-10). Every event and presence is encrypted for
+// one X25519 key the whole team shares, which is versioned. An epoch record on the team ref
+// publishes a team public key and wraps its private half for devices; a grant record wraps every
+// team private key there has been for one device. docs/design/encryption.md has the reasons and the
+// costs.
 
 // Team record types.
 const (
@@ -55,15 +52,14 @@ type TeamRecord struct {
 	NextOwnerKey string      `json:"nextOwnerKey,omitempty"`
 }
 
-// RepoPolicy is the owner's repo-wide settings. Team encryption, file transfers and allowing
-// subagents are the defaults. Readers support additional values as they implement those behaviors.
-// SubagentsOff is nil (subagents allowed) unless the owner explicitly sets it (#1499). Using *bool
-// lets readers distinguish an older owner omitting the field (nil) from an explicit false (on).
+// RepoPolicy is the owner's repo-wide settings. SubagentsOff is nil (subagents allowed) unless the
+// owner sets it (#1499): readers tell an older owner omitting the field from an explicit false.
 //
 // RequireSigned is "require signed messages" (#1430). A nil value leaves it off, and leaves a later
-// release free to turn it on (#1473), which an explicit false doesn't. While it is on, a reader takes an event from
-// a device's log only if the device sealed it there, or it has no seal and is SignedTips' commit for
-// that log or one before it, by first parents: the logs' tips when it was turned on.
+// release free to turn it on (#1473), which an explicit false doesn't. While it is on, a reader
+// takes an event from a device's log only if the device sealed it there, or it has no seal and is
+// SignedTips' commit for that log or one before it, by first parents: the logs' tips when it was
+// turned on.
 type RepoPolicy struct {
 	EncryptionMode string            `json:"encryptionMode"`
 	AllowFiles     bool              `json:"allowFiles"`

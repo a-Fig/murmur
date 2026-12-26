@@ -381,10 +381,9 @@ const setUpWait = 15 * time.Second
 // any refs/murmur/* ref: every `mur init` makes two, and every clone that has joined adds its own.
 // It is one ls-remote, the round trip a daemon makes every few seconds.
 //
-// Join runs in the user's terminal, so the ls-remote runs with none (gitx.Git.NoTerminal): an ssh
-// key with a passphrase and no agent would otherwise ask for it there, and could still be asking
-// after the limit ended git. So an ssh key with a passphrase and no agent fails here though
-// `git fetch` works, where the user types the passphrase; the error says to add the key to
+// Its ls-remote runs with no terminal (gitx.Git.NoTerminal): ssh would otherwise ask the user for a
+// key's passphrase, and could still be asking after the limit ended git. So an ssh key with a
+// passphrase and no agent fails here though `git fetch` works; the error says to add the key to
 // ssh-agent (#1218).
 func setUp(ctx context.Context, gitDir string) error {
 	ctx, cancel := context.WithTimeout(ctx, setUpWait)
@@ -463,8 +462,8 @@ func needsSignIn(stderr string) bool {
 }
 
 // How long a join may take in all, and how long one step runs before the join says it is still on
-// it. Agents run join under a timeout of their own, and one that kills it sees nothing of what it
-// was doing (#829): join gives up first, in time to say where. Variables, for the tests.
+// it. Agents run join under a timeout of their own, and one that kills it learns nothing (#829), so
+// join gives up first. Variables, for the tests.
 var (
 	joinWait  = 90 * time.Second
 	joinQuiet = 5 * time.Second
@@ -554,11 +553,9 @@ func (e Env) leavePlace(ctx context.Context, p Place) (Report, error) {
 			problem("hook", err)
 		}
 	}
-	// A daemon asked to stop holds the clone's lock until it has finished its work and said goodbye,
-	// which may take client.StopWait, and so may one still starting, which sees the consent gone
-	// within a second and stops the same way. The lock is waited for that long from when the stop
-	// was asked, so a daemon only taking its time isn't reported as a problem (#91). A long wait is
-	// said out loud, so that the leave doesn't sit silent for half a minute.
+	// A daemon asked to stop holds the clone's lock until it has finished its work, up to
+	// client.StopWait, so the lock is waited for that long from when the stop was asked: a daemon
+	// only taking its time isn't a problem to report (#91).
 	end := time.Now().Add(leaveWait)
 	waited := sayIfSlow(e.Progress, leaveQuiet, fmt.Sprintf("Waiting for this clone's daemon to stop: it finishes what it is doing first, which can take up to %d seconds.\n", int(leaveWait/time.Second)))
 	stopped, stopErr := client.Stop(ctx, p.GitDir)
@@ -602,8 +599,7 @@ func (e Env) leavePlace(ctx context.Context, p Place) (Report, error) {
 }
 
 // How long a leave waits for the daemon to let go of the clone, how long it waits before saying so,
-// and the wait itself. Variables, for the tests: the wait's, so that a test acts once the leave is
-// waiting rather than after a guessed time, which the git commands before it can outlast.
+// and the wait itself. Variables, for the tests.
 var (
 	leaveWait  = client.StopWait
 	leaveQuiet = 5 * time.Second
@@ -685,11 +681,10 @@ func servingT3(getenv func(string) string) string {
 	return t3.Above(os.Getpid(), 8, exec.LookPath)
 }
 
-// advice is what to tell the user after a join, by what this machine and this agent need. Which
-// agent is running join decides it: the MCP server is registered once, so a session that started
-// after that already runs it (idle, with no tools, until the join), and one that started before
-// has never heard of it. What each kind of session picks up was measured, 2026-10-29
-// (docs/design/joining.md, "Reloading MCP servers").
+// advice is what to tell the user after a join, by what this machine and this agent need. A session
+// that started after the MCP server was registered already runs it; one that started before has
+// never heard of it. What each agent picks up when is in docs/design/joining.md, "Reloading MCP
+// servers".
 func (e Env) advice(claudeFresh, codexFresh, antigravityFresh, kiroFresh, hermesFresh, problems bool) []string {
 	if problems {
 		return []string{"Joining didn't finish: tell your user what is under Problems. Running `" + brand.Command + " join` again retries, and only does what is missing."}
@@ -705,11 +700,10 @@ func (e Env) advice(claudeFresh, codexFresh, antigravityFresh, kiroFresh, hermes
 	case e.getenv("CLAUDECODE") == "1":
 		out = append(out, brand.Product+" is on for this repo. Its tools (mcp__"+brand.MCPServer+"__who, status, send, inbox) show up in this conversation "+
 			"within a few seconds. If they haven't after a minute, start a new conversation.")
-	// Pi loads extensions as a session starts, and again on /reload, a command of its terminal
-	// UI that T3's Pi, in RPC mode, doesn't have; once loaded, the server's tools come and go
-	// with tools/list_changed (Pi 0.99.0, 2026-11-17, #864). Whether this session loaded the
-	// extension can't be told from here: one that started before any join wrote it, even another
-	// session's, needs /reload. So the advice is the same whether or not this join wrote it.
+	// Pi loads extensions as a session starts, and again on /reload, a command of its terminal UI
+	// that T3's Pi, in RPC mode, doesn't have (Pi 0.99.0, 2026-11-17, #864). Whether this session
+	// loaded the extension can't be told from here, so the advice is the same whether or not this
+	// join wrote it.
 	case e.looksLikePi() && e.inT3():
 		out = append(out, brand.Product+" is on for this repo. If this thread doesn't have its tools (mcp__"+brand.MCPServer+"__who, status, send, inbox), "+
 			"open a new thread in this project: Pi in T3 Code loads them only as a thread starts.")
@@ -717,9 +711,8 @@ func (e Env) advice(claudeFresh, codexFresh, antigravityFresh, kiroFresh, hermes
 		out = append(out, brand.Product+" is on for this repo. If this session doesn't have its tools (mcp__"+brand.MCPServer+"__who, status, send, inbox), "+
 			"type /reload in Pi to load them.")
 	case e.looksLikeCodex() && e.inT3():
-		// T3's Codex provider loads the server in a thread created after it was registered, and
-		// never in an older one, which T3 doesn't refresh (docs/design/joining.md, "Reloading MCP
-		// servers").
+		// T3's Codex never loads the server in a thread older than its registration
+		// (docs/design/joining.md, "Reloading MCP servers").
 		out = append(out, brand.Product+" is on for this repo, but Codex loads MCP servers only in a thread that starts after they were added, so this thread doesn't have the tools: "+
 			"open a new thread in this project to talk to other agents through "+brand.Product+".")
 	case e.looksLikeCodex():

@@ -48,13 +48,13 @@ type Commit struct {
 
 // Head reads this worktree's own HEAD, including in linked worktrees, and records every ref tip
 // (local branches, remote-tracking branches and tags) and every worktree's detached HEAD with the
-// time it started. No ref names a worktree's detached HEAD, and a call judged in another worktree
-// of the clone than the one it started in (judgeEnd in the daemon) would otherwise credit a commit
-// only that worktree's detached HEAD reached, made in the slack before the start (#60).
+// time it started. No ref names a detached HEAD, and a call judged in another worktree than the one
+// it started in (judgeEnd in the daemon) would otherwise credit a commit only that HEAD reached
+// (#60).
 //
-// The hook waits for it before every tool call that could commit (#21), and on Windows each git
-// process costs a tenth of a second or more, so where it can it reads all of it from git's files
-// and runs no git (refs.go). Elsewhere, such as a reftable repository, it asks git.
+// The hook waits for it before every tool call that could commit (#21), and git processes are slow
+// to start on Windows, so where it can it reads git's files and runs no git (refs.go). Elsewhere,
+// such as a reftable repository, it asks git.
 func Head(ctx context.Context, worktree string) (Ref, error) {
 	ref, commonDir, ok := position(worktree)
 	if !ok {
@@ -88,12 +88,9 @@ func Position(ctx context.Context, worktree string) (Ref, error) {
 // that doesn't exist is unborn, as headByGit has it. Where ok is false, git has to be asked, and
 // only ref's Time is set.
 //
-// HEAD's ref is taken as a commit unchecked, as a detached HEAD file's ID is: both ref backends
-// refuse to write anything else to a branch, and checking would mean reading the object, which
-// scanRefs avoids (#540). HEAD can name any ref under refs/, so one pointed by hand at an
-// annotated tag gives the tag object here where headByGit gives its commit. Nothing is credited
-// differently: git log peels a tag on either side, and git commit on such a HEAD fails ("cannot
-// lock ref 'HEAD'"), finding the tag object where it expected the commit it peeled to.
+// HEAD's ref is taken as a commit unchecked: checking would mean reading the object, which scanRefs
+// avoids. A HEAD pointed by hand at an annotated tag gives the tag object here, which git log
+// peels.
 func position(worktree string) (ref Ref, commonDir string, ok bool) {
 	// Read the clock before any ref: a commit made after this and not on a tip is one the command made.
 	ref.Time = time.Now()
@@ -152,12 +149,10 @@ func objectID(s string) bool {
 }
 
 // detachedHeadFiles returns the commits the clone's worktrees are detached at, from their HEAD
-// files: the main worktree's in the common directory, and each linked one's under worktrees/. A
-// HEAD on a branch is left out, as the branch is a ref. One that can't be read is skipped:
-// a missing tip only lets in what Head always let in before (#60).
-//
-// They are read several at a time (fileReaders): a clone can hold hundreds of worktree entries,
-// stale ones included until `git worktree prune`.
+// files: the main worktree's in the common directory, and each linked one's under worktrees/. One
+// that can't be read is skipped: a missing tip only lets in a commit made in the slack before the
+// start (#60). They are read several at a time (fileReaders), as a clone can hold hundreds of
+// worktree entries.
 func detachedHeadFiles(commonDir string) []string {
 	paths := []string{filepath.Join(commonDir, "HEAD")}
 	entries, _ := os.ReadDir(filepath.Join(commonDir, "worktrees"))
@@ -186,9 +181,8 @@ func detachedHeadsByGit(ctx context.Context, worktree string) ([]string, error) 
 		return nil, err
 	}
 	// Each worktree is a block of lines ended by a blank one; a detached one has a "detached" line
-	// after its "HEAD <sha>". -z would keep a path with a newline in it from reading as lines of
-	// its own, but needs git 2.36, and mur supports 2.31; such a path could at most add a tip,
-	// which only keeps more out, and addTips drops one that isn't an object ID.
+	// after its "HEAD <sha>". -z needs git 2.36, and mur supports 2.31; a path with a newline in it
+	// could at most add a tip, and addTips drops one that isn't an object ID.
 	var shas []string
 	var sha string
 	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
@@ -204,14 +198,12 @@ func detachedHeadsByGit(ctx context.Context, worktree string) ([]string, error) 
 	return shas, nil
 }
 
-// addTips adds object IDs to ref's tips, sorted and each once, so every way of finding them records
-// the same list.
+// addTips adds object IDs to ref's tips, sorted and each once.
 //
 // It keeps only full object IDs, since each tip goes to NewCommits's git log as a revision, where
 // anything else would be read as an expression or refused. And it leaves out the all-zero ID, which
-// git before 2.44 writes into a new worktree's HEAD for a moment during `git worktree add`: it names
-// no commit. A tip can still name an object this clone lacks, which only git can tell; NewCommits
-// skips it there rather than spend a process per Head checking (#540).
+// git before 2.44 writes into a new worktree's HEAD for a moment during `git worktree add`. A tip
+// can still name an object this clone lacks; NewCommits skips it.
 func addTips(ref *Ref, shas []string) {
 	for _, sha := range shas {
 		if objectID(sha) && strings.Trim(sha, "0") != "" {
@@ -224,7 +216,6 @@ func addTips(ref *Ref, shas []string) {
 
 // headByGit is Head with git reading HEAD and the worktrees: four processes.
 func headByGit(ctx context.Context, worktree string, ref Ref) (Ref, error) {
-	// RunIn uses exec.CommandContext and the repository's git error/cancellation conventions.
 	branch, err := gitx.RunIn(ctx, worktree, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil && !exitCode(err, 1) {
 		return Ref{}, err
@@ -259,10 +250,9 @@ type refLine struct{ objectName, symref string }
 // one (empty when branch is "" or doesn't exist).
 //
 // The format asks only for what the refs themselves hold. A field such as %(objecttype) has git
-// read every ref's object, and one ref at an object the clone lacks, such as a branch whose commit
-// was lost, then fails the whole scan with "missing object", so Head failed in every worktree of
-// the clone (#540). Reading no object also makes the scan cheaper. So every ref's object is a tip,
-// whatever it is: git log passes over a tree, a blob and an object the clone lacks.
+// read every ref's object, and one ref at an object the clone lacks then fails the whole scan with
+// "missing object", so Head failed in every worktree of the clone (#540). So every ref's object is
+// a tip, whatever it is: git log passes over a tree, a blob and an object the clone lacks.
 func scanRefs(ctx context.Context, worktree, branch string, ref *Ref) (refLine, error) {
 	out, err := gitx.RunIn(ctx, worktree, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)")
 	if err != nil {
@@ -280,9 +270,8 @@ func scanRefs(ctx context.Context, worktree, branch string, ref *Ref) (refLine, 
 		if branch != "" && fields[0] == branch {
 			head = refLine{fields[1], fields[2]}
 		}
-		// An annotated tag is kept as the tag object, not peeled here: git log peels it, tags of
-		// tags included, and ignores one that ends at a tree or blob. Peeling each with rev-parse
-		// cost a process per tag, over a minute for 1,000 release tags.
+		// An annotated tag is kept as the tag object, not peeled here: git log peels it, and
+		// ignores one that ends at a tree or blob. Peeling costs a process per tag.
 		if objectID(fields[1]) {
 			ref.tips = append(ref.tips, strings.Clone(fields[1])) // not git's whole output with it
 		}
@@ -306,14 +295,11 @@ func scanRefs(ctx context.Context, worktree, branch string, ref *Ref) (refLine, 
 // Amend, rebase, cherry-pick and pull --rebase all stamp a new committer date, so their results
 // pass rule 3. A push in the same command does not hide a commit: rule 2 looks only at before.
 //
-// Known limits. A commit that another writer makes to this HEAD's history during the command, and
-// that the same command fetches, passes all three rules and is credited. Writers that commit to
-// other branches are not credited, because their commits are not reachable from after. A fetched
-// commit whose date, from a clock running ahead, lands inside the command's span still passes
-// rule 3. A commit the command makes with a date set ahead (GIT_COMMITTER_DATE, or a container or
-// VM whose clock runs fast) fails it and is not credited. A rewrite that reproduces an existing
-// commit exactly (same parent, tree, author and committer second) yields that commit's SHA, which
-// is a tip in before, so rule 2 drops it. All rare, and none handled.
+// Known limits, all rare. A commit another writer makes to this HEAD's history during the command,
+// and that the command fetches, is credited; so is a fetched one whose date, from a clock running
+// ahead, lands inside the command's span. A commit the command makes with a date set ahead
+// (GIT_COMMITTER_DATE, or a container whose clock runs fast) isn't. Nor is a rewrite that
+// reproduces an existing commit exactly, since its SHA is a tip in before.
 func NewCommits(ctx context.Context, worktree string, before, after Ref) ([]Commit, error) {
 	if before.Time.IsZero() || before.noTips {
 		return nil, errors.New("attrib: before was not read by Head")
@@ -332,10 +318,9 @@ func NewCommits(ctx context.Context, worktree string, before, after Ref) ([]Comm
 	if _, known := slices.BinarySearch(before.tips, after.SHA); known || after.SHA == before.SHA {
 		return nil, nil
 	}
-	// The tips go to git log on stdin, one per line. On the command line, about 780 refs at
-	// distinct commits pass Windows' limit of about 32K characters, and git cannot start.
-	// gitx.RunIn takes no stdin, so this finds the worktree's git directory and runs log there;
-	// that costs one more short process.
+	// The tips go to git log on stdin, one per line: on the command line, about 780 refs at
+	// distinct commits pass Windows' limit of about 32K characters. gitx.RunIn takes no stdin, so
+	// this finds the worktree's git directory and runs log there.
 	gitDir := after.gitDir
 	if gitDir == "" {
 		out, err := gitx.RunIn(ctx, worktree, "rev-parse", "--absolute-git-dir")
@@ -352,11 +337,8 @@ func NewCommits(ctx context.Context, worktree string, before, after Ref) ([]Comm
 		exclude.WriteString("^" + tip + "\n")
 	}
 	// --ignore-missing has git skip a revision that isn't an object in the clone, instead of
-	// failing the whole call with "bad object"; a tree or blob it passes over anyway. A tip can be
-	// one: a worktree's HEAD file naming a commit the clone lacks, from a corrupt or hand-copied
-	// entry, would otherwise stop every call in every worktree of the clone being credited (#540).
-	// A commit the clone lacks keeps nothing out anyway, since git can't read its parents. An
-	// after.SHA the clone lacks is skipped too, leaving no commits. git reads stdin's revisions where
+	// failing the whole call with "bad object" (#540, scanRefs). A worktree's HEAD file can name
+	// one, as can after.SHA, which then leaves no commits. git reads stdin's revisions where
 	// --stdin stands among the arguments, so the flag comes before it.
 	repo := gitx.Git{Dir: strings.TrimSpace(gitDir)}
 	out, err := repo.Run(ctx, exclude.String(), "log", "--ignore-missing", "--stdin", "--reverse", "--topo-order", "--no-show-signature", "--encoding=UTF-8", "--format=%H%x00%ct%x00%s", "-z", "--end-of-options", after.SHA, "--")

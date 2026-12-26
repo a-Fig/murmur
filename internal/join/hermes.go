@@ -18,14 +18,11 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 )
 
-// Hermes Agent (#975, #1183; Nous Research's hermes-agent at 8da31006, read 2026-11-23, and run from
-// source on Windows with a stand-in model) runs every session, from its classic CLI, TUI, Desktop or
-// ACP, in one gateway process per profile, and that process runs the profile's MCP servers: one
-// `mur mcp` would serve every Hermes session in every repo, and no MCP call says which session made
-// it. Its plugins run in the gateway too, but a plugin's tool handler is given its session's ID and
-// can read the session's working directory. So join writes a plugin of Murmur's own, which registers
-// Murmur's seven tools with Hermes, and no MCP entry: each call runs `mur tool` with the session's ID
-// and folder (internal/mcpserver, tool.go), which answers as the MCP tool does.
+// Hermes Agent (#975, #1183; Nous Research's hermes-agent at 8da31006, read 2026-11-23, and run
+// from source on Windows with a stand-in model). One gateway process runs every session of a
+// profile, so join writes a plugin that runs `mur tool`, not an MCP entry. docs/design/clients.md,
+// "Hermes", has why, and docs/design/handoff.md, "Hermes' plugin", how it brings a session its
+// messages.
 //
 //   - Where: plugins/murmur/ (plugin.yaml and __init__.py) in Hermes' home, $HERMES_HOME, else
 //     %LOCALAPPDATA%\hermes on Windows and ~/.hermes elsewhere (hermes_constants.py), and in each of
@@ -36,26 +33,12 @@ import (
 //     (user-guide/features/plugins.md, "Plugins are opt-in"), so join adds it there, editing the
 //     file as text (hermesyaml.go). A plugin the user put in plugins.disabled stays off: join says
 //     so and leaves it.
-//   - When: the gateway discovers plugins once, as it starts, for every session it runs
-//     ("Project-local plugins"), so sessions get the tools after `hermes gateway restart`.
-//   - The tools are named murmur_who and so on: who and send alone could meet a tool of Hermes' own
-//     or another plugin's, and Hermes refuses a second tool of one name.
-//   - They are there in every session, in any folder, and a call outside a joined clone answers that
-//     Murmur is off there, as the MCP server's passive tools do. They can't be left out where the
-//     session's folder isn't joined, as the MCP server leaves them out: Hermes keeps one list of
-//     tools for the whole process (get_tool_definitions in model_tools.py), checked about every 30
-//     seconds, so one session's folder would decide every session's tools (seen 2026-11-23). By
-//     default Hermes shows a plugin's tools only as a line each, in its tool_search tool, and loads
-//     a tool's schema when the model asks (user-guide/features/tool-search.md), so they cost little.
-//   - A subagent (delegate_task) acts as the session that started it, which the plugin learns from
-//     Hermes' subagent_start hook: its calls go as its parent's, as other agents' subagents do
-//     (docs/design/delegates.md), so it never shows as a session of its own.
+//   - The tools can't be left out where the session's folder isn't joined: Hermes keeps one list of
+//     tools for the whole process (get_tool_definitions in model_tools.py), so one session's folder
+//     would decide every session's tools (seen 2026-11-23).
+//   - A subagent (delegate_task) is a session of its own, named as its parent's child
+//     (docs/design/delegates.md, #1499).
 //   - Skills go in skills/ of each home, which Hermes scans for SKILL.md files.
-//
-// The plugin brings a session its messages as Claude Code's hook does (#1184): it runs `mur hook
-// --agent hermes` (internal/mcpserver, HermesHook) from Hermes' plugin hooks, and opens a socket for
-// the session that the daemon hands an idle session's messages to. How, and why so:
-// docs/design/handoff.md, "Hermes' plugin".
 
 // hermesProfileFiles are the files that make a folder under profiles/ a profile to Hermes: one is
 // enough (user-guide/profiles.md).

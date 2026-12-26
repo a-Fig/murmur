@@ -14,20 +14,15 @@ import (
 	"github.com/a-Fig/murmur/internal/proc"
 )
 
-// One check per machine (#1177). Every daemon on a machine checks at its start and hourly, and
-// each used to ask GitHub itself. Now whichever asks first records GitHub's answer for its channel
-// (the release, with its assets, or why the ask failed) in the machine's shared directory, under a
-// lock, and every other daemon takes that answer while it is younger than its hour. A check a
-// person asked for (a changed setting, Update now) asks GitHub all the same, and its answer is
-// recorded for the rest. A daemon that sees the record change checks soon after (Run), taking the
-// answer and reading the setting again, so a change on one clone's page reaches every clone's.
+// One check per machine (#1177; docs/design/updating.md). Whichever daemon asks first records
+// GitHub's answer for its channel (the release, with its assets, or why the ask failed) in the
+// machine's shared directory, under a lock, and every other daemon takes that answer while it is
+// younger than its hour. A check a person asked for (a changed setting, Update now) asks GitHub all
+// the same. A daemon that sees the record change checks soon after (Run) and reads the setting
+// again, so a change on one clone's page reaches every clone's.
 //
-// A daemon that finds the lock held waits for it, up to sharedWait: daemons that start together
-// check together, and one that went to GitHub on its own instead made as many asks as there were
-// clones. A failed ask is taken for sharedFailLife only, so one blip doesn't stop every clone's
-// updates for the hour. A recorded release says which URLs the binary and SHA256SUMS come from,
-// and whoever can write the record could point them elsewhere: one whose download URLs aren't
-// the release's own on GitHub is no answer (recordedAssetsOK).
+// Whoever can write the record could point its download URLs elsewhere: a release whose URLs aren't
+// its own on GitHub is no answer (recordedAssetsOK).
 
 const (
 	sharedFile = "releases.json"
@@ -151,9 +146,9 @@ func takeable(o Options, key string, rel *release) bool {
 
 // recordedTag is the only shape of tag a recorded release may have: a release version, with no
 // build metadata. version() drops what follows a "+", so a tag such as
-// v99.0.0+/../../../../../evil/repo/releases/download/v1 passed it, and its assets' URLs, built on
-// it, matched exactly; GitHub resolves the dot segments and redirects to the other repo's asset
-// (dandy-mulberry's re-check of #1315).
+// v99.0.0+/../../../../../evil/repo/releases/download/v1 would pass it, and its assets' URLs, built
+// on it, would match; GitHub resolves the dot segments and redirects to the other repo's asset
+// (#1315).
 var recordedTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 
 // recordedAssetsOK says every asset of a release from the record downloads from where GitHub

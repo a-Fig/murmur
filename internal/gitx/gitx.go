@@ -46,10 +46,9 @@ type Git struct {
 }
 
 // Error is a failed git command, with what it printed to stderr. Error() gives that text cleaned
-// for a terminal (termtext): a remote chooses its "remote:" lines, and the message reaches people's
-// terminals (#1332). It also takes the user and password, the query and the fragment out of any URL
-// in the text (logfile.Redact), since git prints a remote's URL in some of its messages as it was
-// typed. Stderr and Args keep what git printed and ran, for code that reads them.
+// for a terminal, as a remote chooses its "remote:" lines (#1332), and with the user and password,
+// the query and the fragment taken out of any URL (logfile.Redact), as git prints a remote's URL as
+// it was typed. Stderr and Args keep what git printed and ran, for code that reads them.
 type Error struct {
 	Args   []string
 	Stderr string
@@ -74,14 +73,13 @@ func (g Git) Run(ctx context.Context, stdin string, args ...string) (string, err
 }
 
 // dirArgs are the options every command run against Dir starts with: Dir itself, and a hooks
-// directory that nothing creates, so no command runs the clone's hooks (#950). A fetch, a push or
-// an update-ref of a bus ref runs the reference-transaction hook, and a hook can do anything to
-// the checkout people are working in, or take seconds on every message. git looks for each hook
-// by name in core.hooksPath and runs none it can't find; a directory under Murmur's own state
-// directory is one only Murmur would write to, and on Windows it avoids what /dev/null becomes.
-// The few commands that want the user's hooks, such as `mur init`'s fast-forward, go through
-// RunIn. Hooks defined in config (hook.<name>.command), which git has planned, would not be
-// stopped by this; git 2.53 looks for hooks only in the hooks directory.
+// directory that nothing creates, so no command runs the clone's hooks (#950). Writing a bus ref
+// runs the reference-transaction hook, and a hook can do anything to the checkout people are
+// working in, or take seconds on every message. The directory is under Murmur's own state
+// directory, which only Murmur would write to; on Windows that also avoids what /dev/null becomes.
+// The few commands that want the user's hooks, such as `mur init`'s fast-forward, go through RunIn.
+// Hooks defined in config (hook.<name>.command), which git has planned, would not be stopped by
+// this; git 2.53 has none.
 func (g Git) dirArgs() []string {
 	dir := g.Dir
 	if abs, err := filepath.Abs(dir); err == nil {

@@ -17,9 +17,7 @@
 //   - The server never writes to the bus: refs are the daemon's, and an off server reaches none.
 //
 // Two things run in every repo, both in the user's own directories and outside any repo: the
-// session's record for `mur join` (move.go), and Run's refresh of Pi's and OpenCode's plugin
-// files. The tests of all this are TestPassive*, TestJoinThenLeaveWhileRunning and the leave
-// tests in mcpserver_test.go, and lifecycle_test.go.
+// session's record for `mur join` (move.go), and Run's refresh of Pi's and OpenCode's plugin files.
 
 package mcpserver
 

@@ -109,9 +109,8 @@ type winNative struct {
 	tray   bool
 }
 
-// beforeWindow runs WebView2's GPU work in its browser process rather than a process of its own:
-// about 120 MB less private memory at idle (measured 2026-11-15, docs/design/desktop.md), and a page
-// of text and a few images needs no isolated GPU. Compositing is done in software with it: with GPU
+// beforeWindow runs WebView2's GPU work in its browser process rather than a process of its own,
+// which saves memory (docs/design/desktop.md). Compositing is done in software with it: with GPU
 // compositing in the browser process, the right-click menu never reaches the screen (#1272), though
 // it opens and takes keys. Someone who sets the variable themselves is left to it. The runtime
 // reads it as the web view is made; what it returns puts it back, so what the app starts later

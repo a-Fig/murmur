@@ -3,27 +3,21 @@
 // and a busy one takes the message as its next turn, interrupting nothing.
 //
 //   - Codex: `codex queue --thread <thread> --message <text>` adds the message to the thread's
-//     queue, in the Codex home the thread is kept in. A thread that is open takes it at once: seen
-//     on Codex 0.167.0 (2026-11-11), in a terminal session that sat idle, where the message showed
-//     as a prompt and the turn ran. A thread nobody has open keeps it until it is next resumed,
-//     which is why the daemon asks for the session's MCP server to be connected first.
+//     queue, in the Codex home the thread is kept in. A thread that is open takes it at once (Codex
+//     0.167.0, 2026-11-11). One nobody has open keeps it until it is next resumed, which is why the
+//     daemon asks for the session's MCP server to be connected first.
 //   - OpenCode 2: `opencode api session.prompt --param sessionID=<session>` with the body
-//     {"text": ..., "delivery": "queue"} asks the background server every OpenCode 2 client shares
-//     (POST /api/session/{sessionID}/prompt), the one registered in the state directory the command
-//     is run with (XDG_STATE_HOME). "queue" waits behind a running turn; the default,
-//     "steer", goes into it. Seen on OpenCode 2.2.0 the same day: the turn ran, and the terminal
-//     UI open on the session showed the message and the answer. `session.synthetic` takes the
-//     same body and starts a turn too, but the terminal UI doesn't show its text, so the user
+//     {"text": ..., "delivery": "queue"} asks the background server every OpenCode 2 client shares,
+//     the one registered in the state directory the command is run with (XDG_STATE_HOME). "queue"
+//     waits behind a running turn; the default, "steer", goes into it (OpenCode 2.2.0, 2026-11-11).
+//     `session.synthetic` starts a turn too, but the terminal UI doesn't show its text, so the user
 //     would see their agent answer something they can't read.
 //
-// Codex and OpenCode do not read the text from standard input or a file (`opencode api -d -` and
-// `-d @file` were tried), so it goes on the command line. That is why the program has to be the
-// client's real one (proc.Exe of the process that started the MCP server) and not the name on
-// PATH: npm's Windows shims are .cmd files, and cmd.exe has no quoting that carries a newline.
-//
-// A command line can be read by the machine's other users while the command runs (about a second;
-// /proc/<pid>/cmdline on Linux), and is recorded by process auditing where that is on. The other
-// ways in give the text to the client over a pipe or a socket.
+// Neither reads the text from standard input or a file, so it goes on the command line. That is why
+// the program has to be the client's real one (proc.Exe of the process that started the MCP server)
+// and not the name on PATH: npm's Windows shims are .cmd files, and cmd.exe has no quoting that
+// carries a newline. The machine's other users can read a command line while the command runs, and
+// process auditing records it. The other ways in use a pipe or a socket.
 package clientcli
 
 import (

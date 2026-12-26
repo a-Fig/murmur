@@ -8,11 +8,10 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 )
 
-// On macOS the launcher is Murmur.app in ~/Applications, where Launchpad and Spotlight find it.
-// Its executable is a symbolic link to the installed mur, so mur's self-update, which replaces
-// the binary where it is, updates the app too; a copy would stay at the version it was copied at.
-// Started from the bundle, mur runs the window itself (FromBundle), so the Dock's icon is the
-// bundle's and a second click on it brings the window forward, as for any app.
+// On macOS the launcher is Murmur.app in ~/Applications, where Launchpad and Spotlight find it. Its
+// executable is a symbolic link to the installed mur. Started from the bundle, mur runs the window
+// itself (FromBundle), so the Dock's icon is the bundle's and a second click on it brings the
+// window forward, as for any app.
 
 func launcherPath() string {
 	home, err := os.UserHomeDir()

@@ -20,17 +20,15 @@ import (
 const Max = 4 << 20
 
 // MaxRecord is the most of one write that reaches the file; the rest is cut, with a note of how
-// much. git's stderr is kept whole in an error, and one error that size would take the file past
-// Max on its own, and the .old file after it.
+// much. git's stderr is kept whole in an error, and one that size would take the file past Max
+// alone.
 const MaxRecord = 64 << 10
 
 // Writer writes a daemon's log to out, its standard error, which a starter set to daemon.log (or
 // the daemon did, for --log). Once the file would pass a size, Writer copies it to path+".old" and
-// empties it. Renaming it would be simpler, but Windows doesn't rename a file that is open, and
-// out stays open: it is the process's standard error, which a panic's trace goes to too.
-// After emptying the file, Writer moves out's offset back to its start. Both starters open the
-// file to append, so their writes go to its end wherever that now is, but a daemon whose stderr a
-// shell opened with `2>` would write on at the old offset, behind a hole of NUL bytes.
+// empties it, as Windows doesn't rename a file that is open. It then moves out's offset back to the
+// start: a daemon whose stderr a shell opened with `2>`, not to append, would write on at the old
+// offset, behind a hole of NUL bytes.
 type Writer struct {
 	mu   sync.Mutex
 	out  *os.File
@@ -98,15 +96,12 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// rotate copies the file to path+".old" and empties it. A daemon started after this one, by an
-// update, moves the file aside itself when it starts; this one then stops moving it, rather than
-// empty the file the new daemon writes. A copy that fails doesn't stop the emptying: the limit
-// holds, what the file held is lost, and a line at its start says so. Emptying that fails leaves the
-// size as it is and tries again in a minute, not on every line, since each try copies the file;
-// meanwhile the lines that don't fit are dropped, and once it is emptied a line says how much.
-// What reaches the file other than through this Writer while it is copied (a panic's trace, a
-// starter's line) is lost when it is emptied. It says whether there is room now, which is so
-// unless emptying failed. Caller holds mu.
+// rotate copies the file to path+".old" and empties it, and says whether there is room now. A
+// daemon started after this one, by an update, moves the file aside itself when it starts; this one
+// then stops moving it, rather than empty the file the new daemon writes. A copy that fails doesn't
+// stop the emptying: the limit holds, and what the file held is lost. Emptying that fails is tried
+// again in a minute, not on every line, since each try copies the file. What reaches the file other
+// than through this Writer during the copy (a panic's trace) is lost. Caller holds mu.
 func (w *Writer) rotate() bool {
 	if _, ok := same(w.out, w.path); !ok {
 		w.path, w.size = "", 0
@@ -157,19 +152,15 @@ func copyFile(from, to string) error {
 var userinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@`)
 
 // rawSlash is an http(s) URL whose password holds a raw /, ? or # (`http://user:AAA/BBB@host/x`),
-// which is no valid URL. For a raw /, git reads `AAA` as a port, fails, and prints the whole
-// address; userinfo can't take that out, since it stops at the first /. For ? and #, git prints the
-// address without its login, and what showed it was Murmur's own join message. A non-digit in the
-// "port" tells it from a real one, so `http://host:8080/a@b` stays; the user name may be empty. It
-// goes before userinfo, and only for http and https: with every scheme it would shorten
-// `ssh://git@host:org/repo@v1` a second time, and errors are cleaned twice. Even so a second pass
-// can change http(s) text again (`https://git@github.com:org/repo@v1` becomes
-// `https://github.com:org/repo@v1`, then `https://v1`): text is lost, no login shows. The text up
-// to the last @ before a space or quote goes, so `http://localhost:3000,http://localhost:5173/@vite/client`
-// becomes `http://vite/client`. Not covered, as a pattern can't tell it from a host and a path: a
-// password of digits only before its first / or ?, a raw / in the user name or token, a password
-// that starts with /, a raw @ in the password before its first raw /, one with a quote as well,
-// and any with a space in it. A placeholder such as `http://host:PORT/a@b` loses its middle.
+// which is no valid URL. Git prints one with a raw / whole in its errors, and Murmur's own messages
+// can show the others; userinfo can't take that login out, since it stops at the first of those
+// characters. A non-digit in the "port" tells it from a real one, so `http://host:8080/a@b` stays;
+// the user name may be empty. It goes before userinfo, and only for http and https: with every
+// scheme it would shorten `ssh://git@host:org/repo@v1` a second time, and errors are cleaned twice.
+// The text up to the last @ before a space or quote goes, so some text that is no login is lost.
+// Not covered, as a pattern can't tell it from a host and a path: a password of digits only before
+// its first / or ?, a raw / in the user name or token, a password that starts with /, a raw @ in
+// the password before its first raw /, one with a quote as well, and any with a space in it.
 var rawSlash = regexp.MustCompile(`((?i:https?)://)[^\s/?#@:\[\]'"]*:[^\s/?#@'"]*[^\s/?#@'"0-9][^\s/?#@'"]*[/?#][^\s'"]*@`)
 
 // afterPath is a URL's query and fragment, up to the next space. A remote's URL can carry a token in

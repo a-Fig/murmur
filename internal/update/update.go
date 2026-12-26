@@ -253,8 +253,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 			continue
 		}
 		// At every check, not only as the daemon starts: a backup stays while a process still runs
-		// it, an MCP server for days, and went only at the next daemon start after that process
-		// ended, which an update's restart is the usual cause of (#1171).
+		// it, an MCP server for days (#1171).
 		cleanup(o.Executable, o.OS)
 		want, now := asked, asked != ""
 		asked = ""
@@ -296,7 +295,7 @@ func Run(ctx context.Context, o Options, restart func()) {
 				}
 				waiting = true
 				if now {
-					// A person's Update now is answered, not left saying "Installing" (Sol's review).
+					// A person's Update now is answered, not left saying "Installing".
 					report(Status{Failed: true, Asked: true, Error: "another binary was put in place, and it doesn't run yet"})
 				}
 				timer.Reset(nextCheck(answered, o.Every))
@@ -611,7 +610,7 @@ func clearSkip(ctx context.Context, o Options, version string) {
 // heldNightly), which those releases still read.
 func takeHoldOff(ctx context.Context, o Options) {
 	// The record first: to those releases, a record left without the hold would take the next Back
-	// for one already gone back from (Opus review).
+	// for one already gone back from.
 	for _, key := range []string{backKey, skipKey} {
 		if last(configValues(ctx, o.GitDir, key), "global").value == "" {
 			continue // as at almost every check: git is asked only to read
@@ -717,17 +716,13 @@ type files struct {
 var osFiles = files{renameRetried, os.Link}
 
 // renameRetried is os.Rename, tried again for up to renameTries on Windows while the file it
-// replaces is open. Every daemon on the machine looks at the binary every few seconds (watch.go),
-// and Windows refuses to rename a file over one that any process has open, whatever it shares:
-// another daemon's install that met a look failed, and waited an hour for its next check.
-// Antivirus opens a new binary to scan it as well.
+// replaces is open, which Windows refuses: every daemon on the machine looks at the binary every
+// few seconds (watch.go), and antivirus scans a new one.
 //
 // One still refused at the end is errRenameBusy, not the access-denied error Windows gives, which
-// Go reports as os.ErrPermission: Run takes that to mean the folder can't be written and stops
-// updating until the daemon restarts, where the next hour's try would likely work (#1375).
-//
-// Windows gives the same error for a rename over a file marked read-only, which no wait fixes, so
-// that one is returned as it came, at once, and Run stops on it as before #1375 (#1545).
+// Run takes to mean the folder can't be written, and stops updating until the daemon restarts
+// (#1375). Windows gives the same error for a rename over a file marked read-only, which no wait
+// fixes, so that one is returned as it came, at once (#1545).
 func renameRetried(from, to string) error {
 	err := os.Rename(from, to)
 	if err != nil && runtime.GOOS == "windows" && busy(err) && readOnly(to) {
@@ -771,12 +766,11 @@ var errNoLink = errors.New("can't hard-link the running binary, so it can't be r
 // That one rename is the whole swap, so a kill at any moment leaves the path naming a whole binary,
 // the old release or the new one (#944); cleanup takes what a kill leaves beside it.
 //
-// Windows refuses that rename while the path is a running program's only name, but not while the
-// program has a second one (tested on Windows 11, 2026-11-21). So replace first links the running
-// binary to a backup name, unique because a still-running old MCP server may hold an earlier backup
-// open. The backup goes once nothing runs it. Renaming the running binary aside instead, as the
-// updater did before, left no binary at the path for a moment, and a kill in that moment left none
-// at all. Where the volume has no links (FAT), replace refuses rather than open that gap again.
+// Windows refuses that rename while the path is a running program's only name (tested on Windows
+// 11, 2026-11-21), so replace first links the running binary to a backup name, unique because a
+// still-running old MCP server may hold an earlier backup open. Renaming the running binary aside
+// instead would leave none at the path for a moment. Where the volume has no links (FAT), replace
+// refuses.
 //
 // The staged file's name carries the binary's, so cleanup takes only what this binary's updates
 // left, under the lock they hold.
@@ -827,18 +821,11 @@ func replace(path string, data []byte, goos string, fs files) error {
 // update lock first, so as not to take another updater's staged file, and does nothing if another
 // holds it.
 //
-// The lock covers the updater's own backups: one is made and done with under it, so any found here
-// is left over. install.ps1 takes the same lock for its swap since #1198, so this check never sees
-// a swap half done, but an install killed mid-swap leaves what a swap leaves, and an installer
-// older than that takes no lock. Its backup is its hard link to mur.exe from the
-// moment it makes one until it renames the new file over mur.exe. Taken in between, with nothing
-// running mur.exe to make Windows refuse, the link's loss sends the installer to its two-step
-// swap, which a held file can leave with no mur.exe at all (Sol's review of #1173). Where it can't
-// link, it moves mur.exe aside under the backup's name, and for a moment that is the only copy.
-// So an installer's backup that is still a second name of the binary at path stays, and so does
-// every one while there is no binary at path: once a swap is done its backup is an older binary.
-// One left as a link to the binary by an install that was stopped stays until the binary is next
-// replaced.
+// An installer's backup that is still a second name of the binary at path stays: an install.ps1
+// from before #1198 takes no lock, and one that finds its link gone may move mur.exe aside to swap
+// it, which can leave none in place (#1173). Every installer's backup stays while there is no binary
+// at path: one may be the only copy, and the next install puts it back (#1198). One left as a link
+// to the binary stays until the binary is next replaced.
 func cleanup(path, goos string) {
 	dir := filepath.Dir(path)
 	entries, _ := os.ReadDir(dir)
@@ -874,9 +861,9 @@ func cleanup(path, goos string) {
 	}
 	for _, p := range installers {
 		// Asked just before each removal, so that as little as can be happens between, and by
-		// opening each file (Identity): os.Stat on Windows keeps only the path, and SameFile
-		// then opens it again later and says "not the same" of a path that has gone meanwhile,
-		// which is the moment a backup is the only copy (Opus's review of #1173).
+		// opening each file (Identity): os.Stat on Windows keeps only the path, and SameFile then
+		// opens it again later and says "not the same" of a path that has gone meanwhile, which is
+		// the moment a backup is the only copy (#1173).
 		current, err := Identity(path)
 		if err != nil {
 			return
