@@ -20,7 +20,7 @@ func TestRunProgramRunsACmdShim(t *testing.T) {
 		t.Fatalf("out %q, err %v", out, err)
 	}
 	e := Env{Run: runProgram}
-	if s := e.openCodeShapeFor(context.Background(), agentHome{Bin: shim}); !s.v2() {
+	if s := openCodeShapeOf(e.openCodeMajorFor(context.Background(), agentHome{Bin: shim})); !s.v2() {
 		t.Error("a 2.2.0 shim: not OpenCode 2")
 	}
 }

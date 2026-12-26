@@ -443,20 +443,10 @@ var errBusy = errors.New("another updater is checking")
 // errTurnedOff says updates were turned off while the release downloaded, so it wasn't installed.
 var errTurnedOff = errors.New("updates were turned off")
 
-// attempt installs the latest release if it is newer than this one. latest is that release's
-// version, once the check has read it.
-func attempt(ctx context.Context, o Options, original os.FileInfo) (done bool, latest string, err error) {
-	return install(ctx, o, original, "")
-}
-
-// install is attempt, and if want isn't "", installs only that release: a person asked for it.
-func install(ctx context.Context, o Options, original os.FileInfo, want string) (done bool, latest string, err error) {
-	done, _, latest, err = installFrom(ctx, o, original, want)
-	return done, latest, err
-}
-
-// installFrom is install, and says whether a binary in place is its own (own) or one another
-// updater or an installer put there, which hasn't been seen to run.
+// installFrom installs the latest release if it is newer than this one, and if want isn't "", only
+// that release: a person asked for it. latest is the latest release's version, once the check has
+// read it. own says whether a binary in place is its own or one another updater or an installer put
+// there, which hasn't been seen to run.
 func installFrom(ctx context.Context, o Options, original os.FileInfo, want string) (done, own bool, latest string, err error) {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv

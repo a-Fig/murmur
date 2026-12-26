@@ -525,7 +525,7 @@ func TestHookBracketsToolCalls(t *testing.T) {
 		t.Helper()
 		t.Setenv("CLAUDE_PID", strconv.Itoa(procP))
 		var out bytes.Buffer
-		hook.Run(strings.NewReader(payload(event, tool, toolUse)), &out)
+		hook.RunForEvent("", "", strings.NewReader(payload(event, tool, toolUse)), &out)
 		return out.String()
 	}
 
@@ -568,7 +568,7 @@ func TestHookBracketsToolCalls(t *testing.T) {
 	noCall, _ := json.Marshal(map[string]string{"session_id": "claude-hook", "hook_event_name": "PreToolUse", "cwd": wt})
 	for _, in := range []string{"", "not json", string(noCall)} {
 		var out bytes.Buffer
-		hook.Run(strings.NewReader(in), &out)
+		hook.RunForEvent("", "", strings.NewReader(in), &out)
 		if out.Len() != 0 {
 			t.Errorf("hook printed %q for input %q", out.String(), in)
 		}
@@ -644,7 +644,7 @@ func TestPiToolHooksCreditCommits(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		hook.RunFor(hook.Pi, bytes.NewReader(payload), &out)
+		hook.RunForEvent(hook.Pi, "", bytes.NewReader(payload), &out)
 	}
 	run(file, "PreToolUse", "bash", "call_1")
 	first := commitFile(t, wt, "pi.txt")
@@ -684,7 +684,7 @@ func TestPreToolUseWithTheDaemonDownIsSilent(t *testing.T) {
 	up, _ := json.Marshal(map[string]string{"session_id": "claude-down", "hook_event_name": "PreToolUse", "cwd": wt,
 		"tool_name": "Bash", "tool_use_id": "toolu_up"})
 	var upOut bytes.Buffer
-	hook.Run(bytes.NewReader(up), &upOut)
+	hook.RunForEvent("", "", bytes.NewReader(up), &upOut)
 	if upOut.Len() != 0 || !a.look("aaaaaa", name).LastActive.After(before) {
 		t.Fatalf("PreToolUse with the daemon up printed %q and didn't reach it", upOut.String())
 	}
@@ -695,7 +695,7 @@ func TestPreToolUseWithTheDaemonDownIsSilent(t *testing.T) {
 			"tool_name": "Bash", "tool_use_id": "toolu_down"})
 		var out bytes.Buffer
 		start := time.Now()
-		hook.Run(bytes.NewReader(in), &out)
+		hook.RunForEvent("", "", bytes.NewReader(in), &out)
 		if out.Len() != 0 {
 			t.Errorf("%s printed %q with no daemon", event, out.String())
 		}

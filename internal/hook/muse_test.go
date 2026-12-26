@@ -18,7 +18,7 @@ func museRun(t *testing.T, fields map[string]any) string {
 	t.Helper()
 	payload, _ := json.Marshal(fields)
 	var out bytes.Buffer
-	hook.RunFor(hook.Muse, bytes.NewReader(payload), &out)
+	hook.RunForEvent(hook.Muse, "", bytes.NewReader(payload), &out)
 	return out.String()
 }
 

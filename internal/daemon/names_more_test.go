@@ -705,7 +705,7 @@ func TestSendByNameAcrossDevices(t *testing.T) {
 	if n := notices[0]; n.From != alice || n.FromName != aliceN || n.To != cleo || n.Subject != "to cleo" {
 		t.Fatalf("notice: %+v", n)
 	}
-	if text := view.Notices(notices, 0); !strings.Contains(text, "[Murmur] "+aliceN+" ("+alice+", test)") {
+	if text := view.Hook(nil, notices, 0); !strings.Contains(text, "[Murmur] "+aliceN+" ("+alice+", test)") {
 		t.Fatalf("notice text: %q", text)
 	}
 	inbox := c.do(proto.Request{Op: proto.OpInbox, Session: "cccccc"})

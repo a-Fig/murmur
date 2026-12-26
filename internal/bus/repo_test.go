@@ -392,14 +392,6 @@ func TestBusLeavesBranchesAndHooksAlone(t *testing.T) {
 	if symbolic(other) || git("rev-parse", other) != sha {
 		t.Errorf("the update didn't set %s itself to %s", other, sha)
 	}
-	point(other)
-	if err := r.DeleteLocal(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	mainStays("a delete")
-	if exec.Command("git", "-C", clone, "rev-parse", "--verify", "-q", other).Run() == nil {
-		t.Errorf("the delete left %s", other)
-	}
 	point(dev)
 	if err := r.Push(ctx, "", dev, bus.Force, ""); err != nil {
 		t.Fatalf("push deleting %s: %v", dev, err)

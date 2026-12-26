@@ -762,7 +762,7 @@ func TestHookRunDrivesASwitch(t *testing.T) {
 			"cwd": filepath.Dir(b.gitDir)})
 		t.Setenv("CLAUDE_PID", strconv.Itoa(procP))
 		var out bytes.Buffer
-		hook.Run(bytes.NewReader(payload), &out)
+		hook.RunForEvent("", "", bytes.NewReader(payload), &out)
 		return out.String()
 	}
 

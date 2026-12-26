@@ -53,7 +53,7 @@ func TestASenderIsToldOnceItsMessageIsRead(t *testing.T) {
 
 	told := a.awaitTold("aaaaaa")
 	t.Logf("send's result:\n%s\nthe inbox:\n%s\nthe hook's notice:\n%s\nas a turn:\n%s", view.Sent(r),
-		view.Inbox(proto.Response{Messages: []proto.MessageView{told}}), view.Notices([]proto.MessageView{told}, 1), view.Turn(told))
+		view.Inbox(proto.Response{Messages: []proto.MessageView{told}}), view.Hook(nil, []proto.MessageView{told}, 1), view.Turn(told))
 	if want := bobName + ` has read your message "Take #12 over?"`; told.Subject != want {
 		t.Errorf("the notice's subject is %q, want %q", told.Subject, want)
 	}

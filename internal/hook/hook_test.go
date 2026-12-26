@@ -165,7 +165,7 @@ func TestAnotherAgentsHookFindsItsSessionsClone(t *testing.T) {
 			publish(t, r)
 		}
 		wasTheirs, wasOwn := asked(theirs), asked(own)
-		hook.RunFor(hook.Codex, bytes.NewReader(payload), &bytes.Buffer{})
+		hook.RunForEvent(hook.Codex, "", bytes.NewReader(payload), &bytes.Buffer{})
 		gotTheirs, gotOwn := asked(theirs)-wasTheirs, asked(own)-wasOwn
 		if wantTheirs := map[bool]int{true: 1}[step.joined]; gotTheirs != wantTheirs || gotOwn != 1-wantTheirs {
 			t.Errorf("%s: the clone a record names was asked %d times, the repo the hook runs in %d", step.what, gotTheirs, gotOwn)
@@ -268,7 +268,7 @@ func run(event, cwd string) (string, time.Duration) {
 		"cwd": cwd, "tool_name": "Bash", "tool_use_id": "toolu_1"})
 	var out bytes.Buffer
 	start := time.Now()
-	hook.Run(bytes.NewReader(payload), &out)
+	hook.RunForEvent("", "", bytes.NewReader(payload), &out)
 	return out.String(), time.Since(start)
 }
 
@@ -350,7 +350,7 @@ func TestNoticesCarryTheTranscriptPath(t *testing.T) {
 	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
 	payload, _ := json.Marshal(map[string]string{"session_id": "claude-x", "hook_event_name": "UserPromptSubmit",
 		"cwd": repo, "transcript_path": "/home/u/.claude/projects/p/claude-x.jsonl"})
-	hook.Run(bytes.NewReader(payload), &bytes.Buffer{})
+	hook.RunForEvent("", "", bytes.NewReader(payload), &bytes.Buffer{})
 	for _, r := range requests() {
 		if r.Op == proto.OpNotices {
 			if r.Transcript != "/home/u/.claude/projects/p/claude-x.jsonl" {
@@ -400,7 +400,7 @@ func TestASubagentsCallIsMarked(t *testing.T) {
 	for _, event := range []string{"PreToolUse", "PostToolUse"} {
 		payload, _ := json.Marshal(map[string]string{"session_id": "claude-x", "hook_event_name": event,
 			"cwd": repo, "tool_name": "Bash", "tool_use_id": "toolu_2", "agent_id": "agent-1"})
-		hook.Run(bytes.NewReader(payload), &bytes.Buffer{})
+		hook.RunForEvent("", "", bytes.NewReader(payload), &bytes.Buffer{})
 	}
 	seen := map[string]bool{}
 	for _, r := range requests() {
@@ -436,7 +436,7 @@ func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
 			"cwd": repo, "tool_name": tool, "tool_use_id": "toolu_m1", "agent_id": agentID,
 		})
 		var out bytes.Buffer
-		hook.Run(bytes.NewReader(payload), &out)
+		hook.RunForEvent("", "", bytes.NewReader(payload), &out)
 		return out.String()
 	}
 	// Subagent with setting off: denied with permissionDecision "deny" and reason.
@@ -472,7 +472,7 @@ func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
 		"cwd": noDaemonRepo, "tool_name": "mcp__murmur__who", "tool_use_id": "toolu_m2", "agent_id": "agent-2",
 	})
 	var out bytes.Buffer
-	hook.Run(bytes.NewReader(payload), &out)
+	hook.RunForEvent("", "", bytes.NewReader(payload), &out)
 	var closed struct {
 		HookSpecificOutput struct {
 			PermissionDecision       string `json:"permissionDecision"`
@@ -575,7 +575,7 @@ func TestPiHookNamesItsSessionByItsFile(t *testing.T) {
 		}
 		payload, _ := json.Marshal(m)
 		var out bytes.Buffer
-		hook.RunFor("pi", bytes.NewReader(payload), &out)
+		hook.RunForEvent("pi", "", bytes.NewReader(payload), &out)
 		return out.String()
 	}
 	if out := pi("PreToolUse", map[string]string{"tool_use_id": "call_1"}); out != "" {
@@ -636,7 +636,7 @@ func TestAnInterruptedPiStopKeepsNothingGoing(t *testing.T) {
 	stopFor := func(agent string) (string, proto.Request) {
 		payload, _ := json.Marshal(map[string]any{"session_id": "/s/a.jsonl", "hook_event_name": "Stop", "cwd": repo, "interrupted": true})
 		var out bytes.Buffer
-		hook.RunFor(agent, bytes.NewReader(payload), &out)
+		hook.RunForEvent(agent, "", bytes.NewReader(payload), &out)
 		var last proto.Request
 		for _, r := range requests() {
 			if r.Op == proto.OpTurnEnd {
@@ -673,7 +673,7 @@ func TestOpenCodeHookNamesItsSessionAndItsParent(t *testing.T) {
 		payload["cwd"] = repo
 		b, _ := json.Marshal(payload)
 		var out bytes.Buffer
-		hook.RunFor(agent, bytes.NewReader(b), &out)
+		hook.RunForEvent(agent, "", bytes.NewReader(b), &out)
 		return out.String()
 	}
 	if out := run("opencode", map[string]any{"session_id": "ses_a", "hook_event_name": "PostToolUse"}); !strings.Contains(out, `\"hi\"`) {
@@ -725,7 +725,7 @@ func TestHookForAnUnknownAgentDoesNothing(t *testing.T) {
 	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
 	payload, _ := json.Marshal(map[string]string{"session_id": "x", "hook_event_name": "PostToolUse", "cwd": repo})
 	var out bytes.Buffer
-	hook.RunFor("kiro", bytes.NewReader(payload), &out)
+	hook.RunForEvent("kiro", "", bytes.NewReader(payload), &out)
 	if out.Len() != 0 || len(requests()) != 0 {
 		t.Errorf("printed %q, asked %+v", out.String(), requests())
 	}
@@ -740,9 +740,9 @@ func TestAnotherAgentsHook(t *testing.T) {
 	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
 	codex, _ := json.Marshal(map[string]string{"session_id": "thread-1", "hook_event_name": "PostToolUse",
 		"cwd": repo, "tool_name": "Bash", "tool_use_id": "call_1", "transcript_path": "/x/rollout.jsonl"})
-	hook.RunFor(hook.Codex, bytes.NewReader(codex), &bytes.Buffer{})
+	hook.RunForEvent(hook.Codex, "", bytes.NewReader(codex), &bytes.Buffer{})
 	grok, _ := json.Marshal(map[string]string{"sessionId": "grok-1", "hook_event_name": "Stop", "cwd": repo})
-	hook.RunFor(hook.Grok, bytes.NewReader(grok), &bytes.Buffer{})
+	hook.RunForEvent(hook.Grok, "", bytes.NewReader(grok), &bytes.Buffer{})
 	seen := map[string]proto.Request{}
 	for _, r := range requests() {
 		if r.Op == proto.OpPing {
@@ -771,9 +771,9 @@ func TestGroksStopAtTheSessionsClose(t *testing.T) {
 	repo := newRepo(t)
 	requests := fakeDaemon(t, filepath.Join(repo, ".git"), okToAll)
 	closing, _ := json.Marshal(map[string]string{"sessionId": "grok-1", "hook_event_name": "Stop", "reason": "shutdown", "cwd": repo})
-	hook.RunFor(hook.Grok, bytes.NewReader(closing), &bytes.Buffer{})
+	hook.RunForEvent(hook.Grok, "", bytes.NewReader(closing), &bytes.Buffer{})
 	camel, _ := json.Marshal(map[string]string{"sessionId": "grok-1", "hook_event_name": "Stop", "cwd": repo})
-	hook.RunFor(hook.Codex, bytes.NewReader(camel), &bytes.Buffer{})
+	hook.RunForEvent(hook.Codex, "", bytes.NewReader(camel), &bytes.Buffer{})
 	var ends []proto.Request
 	for _, r := range requests() {
 		if r.Op == proto.OpTurnEnd {
@@ -794,20 +794,20 @@ func TestTheHookTellsTheDaemonOfAnIssueFiled(t *testing.T) {
 	claude, _ := json.Marshal(map[string]any{"session_id": "claude-x", "hook_event_name": "PostToolUse", "cwd": repo,
 		"tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": map[string]any{"command": "gh issue create -t x -b y"},
 		"tool_response": map[string]any{"stdout": "https://github.com/a-Fig/murmur/issues/37\n", "stderr": "secret-ish"}})
-	hook.Run(bytes.NewReader(claude), &bytes.Buffer{})
+	hook.RunForEvent("", "", bytes.NewReader(claude), &bytes.Buffer{})
 	grok, _ := json.Marshal(map[string]any{"sessionId": "grok-1", "hook_event_name": "PostToolUse", "cwd": repo,
 		"toolName": "run_terminal_command", "toolInput": map[string]any{"command": "gh issue close 12"},
 		"toolResult": map[string]any{"type": "Bash"}, "tool_response": map[string]any{"type": "Bash", "output_for_prompt": "✓ Closed issue a-Fig/murmur#12 (x)"}})
-	hook.RunFor(hook.Grok, bytes.NewReader(grok), &bytes.Buffer{})
+	hook.RunForEvent(hook.Grok, "", bytes.NewReader(grok), &bytes.Buffer{})
 	grokResultOnly, _ := json.Marshal(map[string]any{"sessionId": "grok-2", "hook_event_name": "PostToolUse", "cwd": repo,
 		"toolName": "run_terminal_command", "toolInput": map[string]any{"command": "gh issue close 13"},
 		"toolResult": map[string]any{"type": "Bash", "output_for_prompt": "✓ Closed issue a-Fig/murmur#13 (y)"}})
-	hook.RunFor(hook.Grok, bytes.NewReader(grokResultOnly), &bytes.Buffer{})
+	hook.RunForEvent(hook.Grok, "", bytes.NewReader(grokResultOnly), &bytes.Buffer{})
 	// A prompt has no tool call, whatever its payload says.
 	prompt, _ := json.Marshal(map[string]any{"session_id": "claude-x", "hook_event_name": "UserPromptSubmit", "cwd": repo,
 		"tool_name": "Bash", "tool_input": map[string]any{"command": "gh issue create"},
 		"tool_response": map[string]any{"stdout": "https://github.com/a-Fig/murmur/issues/99\n"}})
-	hook.Run(bytes.NewReader(prompt), &bytes.Buffer{})
+	hook.RunForEvent("", "", bytes.NewReader(prompt), &bytes.Buffer{})
 	got := map[string][]proto.Issue{}
 	for _, r := range ops(requests(), proto.OpNotices) {
 		got[r.ClaudeSession+" "+r.Agent] = append(got[r.ClaudeSession+" "+r.Agent], r.Issues...)
@@ -845,7 +845,7 @@ func TestHermesHookNamesItsSessionAsMurToolDoes(t *testing.T) {
 		payload["session_id"], payload["cwd"] = "local-1", repo
 		b, _ := json.Marshal(payload)
 		var out bytes.Buffer
-		hook.RunFor("hermes", bytes.NewReader(b), &out)
+		hook.RunForEvent("hermes", "", bytes.NewReader(b), &out)
 		return out.String()
 	}
 	if out := run(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "terminal", "tool_use_id": "call_1"}); out != "" {

@@ -102,7 +102,7 @@ func TestTheHookReadsAPageMessageOnce(t *testing.T) {
 	if got := Hook([]proto.MessageView{m}, nil, 0); strings.Count(got, stem) != 1 {
 		t.Errorf("the hook's whole message:\n%s", got)
 	}
-	if got := Notices([]proto.MessageView{m}, 1); strings.Count(got, stem) != 1 || !strings.Contains(got, m.Subject) {
+	if got := notices([]proto.MessageView{m}, 1, InboxTool); strings.Count(got, stem) != 1 || !strings.Contains(got, m.Subject) {
 		t.Errorf("the notice:\n%s", got)
 	}
 }

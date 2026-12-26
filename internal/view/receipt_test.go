@@ -28,7 +28,7 @@ func TestAReceiptNoticeHasNoSenderToAnswer(t *testing.T) {
 	if strings.Contains(inbox, "Reply to") {
 		t.Errorf("the inbox says to reply to a notice:\n%s", inbox)
 	}
-	if got, want := Notices([]proto.MessageView{m}, 0), "["+brand.Product+"] "+m.Subject+"\n"; !strings.HasPrefix(got, want) {
+	if got, want := notices([]proto.MessageView{m}, 0, InboxTool), "["+brand.Product+"] "+m.Subject+"\n"; !strings.HasPrefix(got, want) {
 		t.Errorf("the hook's notice is %q, want it to start %q", got, want)
 	}
 }

@@ -50,7 +50,7 @@ func TestOffDuringADownload(t *testing.T) {
 	o := Options{Version: "1.2.3", GitDir: gitDir, Executable: exe, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Getenv: noEnv}
 	o.Log = log.New(io.Discard, "", 0)
 	original, _ := Identity(exe)
-	done, _, err := install(context.Background(), o, original, "1.2.4")
+	done, _, _, err := installFrom(context.Background(), o, original, "1.2.4")
 	if b, _ := os.ReadFile(exe); err != nil || !done || string(b) != "binary v1.2.4" {
 		t.Fatalf("Update now: done %v, err %v, binary %q", done, err, b)
 	}
@@ -77,7 +77,7 @@ func TestStableDuringANightlyDownload(t *testing.T) {
 			os.WriteFile(exe, []byte("old"), 0o755)
 			original, _ := Identity(exe)
 			o := Options{Version: "1.2.3", GitDir: gitDir, Executable: exe, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Getenv: noEnv, Log: log.New(io.Discard, "", 0)}
-			done, _, err := install(context.Background(), o, original, asked)
+			done, _, _, err := installFrom(context.Background(), o, original, asked)
 			if b, _ := os.ReadFile(exe); done || string(b) != "old" {
 				t.Fatalf("installed %q after the change to stable (err %v)", b, err)
 			}

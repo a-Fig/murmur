@@ -730,8 +730,8 @@ func TestCmdQuotePathEscapesPercent(t *testing.T) {
 		if got := cmdQuotePath(tc.in); got != tc.want {
 			t.Errorf("cmdQuotePath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
-		if !isKiroHookCommand(tc.want + " hook kiro") {
-			t.Errorf("isKiroHookCommand rejected %q", tc.want+" hook kiro")
+		if exe, ok := parseKiroHookCommand(tc.want + " hook kiro"); !ok || !isMurBinary(exe) {
+			t.Errorf("parseKiroHookCommand(%q) = %q, %v; want Murmur's binary", tc.want+" hook kiro", exe, ok)
 		}
 	}
 

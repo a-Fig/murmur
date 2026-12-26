@@ -62,8 +62,6 @@ func installLauncher(exe, dir, where string) error {
 // FromBundle says whether this process is the app started from its macOS bundle: never here.
 func FromBundle() bool { return false }
 
-func setProcessAppID() {}
-
 func allowForeground(int) {}
 
 func showHidden(int) {} // only Windows' v0.5.10 needs it
