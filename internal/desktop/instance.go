@@ -16,12 +16,10 @@ import (
 )
 
 // One window at a time (#616): a launcher clicked twice, or `mur app` typed while the app is open,
-// brings the open window forward rather than opening a second one. The window's process listens on
-// a loopback port and records it, with its process and a key, in a file in the app's directory; a
-// later `mur app` that finds the window there asks it to come forward, and to show a repo when one
-// was asked for, and stops. The key keeps any other local program from making the window jump,
-// which is all the port can do. The process claims the port as it starts, before the seconds a
-// daemon can take to start, so a second click in that time finds it too.
+// brings the open window forward. The window's process listens on a loopback port and records it,
+// with its process and a key, in a file in the app's directory; a later `mur app` that finds the
+// window there asks it to come forward, and to show a repo when one was asked for, and stops. The
+// key keeps any other local program from making the window jump, which is all the port can do.
 
 type instance struct {
 	PID  int    `json:"pid"`
@@ -271,8 +269,8 @@ func (in *Instance) Close() {
 
 // WindowOpen says a window is recorded at path, its process still runs, and something answers on
 // its port. It asks nothing of it: a connection that sends no request is closed unanswered. A
-// window that crashed leaves its record, and another program may take its port since: the process
-// is asked after too, so both must have happened (Opus review).
+// window that crashed leaves its record, and another program may since have its port, so both are
+// checked.
 func WindowOpen(path string) bool {
 	b, err := os.ReadFile(path)
 	if err != nil {

@@ -123,8 +123,7 @@ func release(obj unsafe.Pointer) {
 // AppUserModelID set through its property store, as Windows' own documentation does it.
 //
 // What COM is given a pointer to is made with new or as a string's UTF-16 copy, both on the heap,
-// where the garbage collector doesn't move them, and kept alive in keep until the end: a pointer
-// held only as a uintptr is no reference, and the memory under it could be freed (Opus review).
+// and kept alive in keep until the end: a uintptr is no reference (see call).
 func writeShortcut(path string, s shortcut) error {
 	runtime.LockOSThread() // COM's apartment is the thread's
 	defer runtime.UnlockOSThread()
