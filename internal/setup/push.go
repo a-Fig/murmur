@@ -199,8 +199,8 @@ func buildCommit(ctx context.Context, g, own gitx.Git, tip string) (sha string, 
 		}
 		e := s.edit(b, exists)
 		if e.change && len(e.data) > maxRepoFile {
-			// As writeOut refuses for a working tree: a file the edit took past what read reads would
-			// count as unmarked, and the next init would stop on it (Opus review of 29cf0f5d).
+			// As writeOut refuses for a working tree: a file the edit took past what read reads
+			// would count as unmarked, and the next init would stop on it.
 			return "", nil, nil, fmt.Errorf("%s would be over %d MiB, more than %s reads", s.name, maxRepoFile>>20, brand.Command)
 		}
 		if e.change {

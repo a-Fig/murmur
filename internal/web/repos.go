@@ -142,9 +142,8 @@ type keyResponse struct {
 }
 
 // postKey trades a key for the page's token. It is the one API call without the token, since the
-// token is what it gives. It takes JSON only: a form or plain text could be sent from any site
-// without asking, and JSON can't be sent across sites without a preflight, which nothing here
-// answers.
+// token is what it gives. It takes JSON only, so that another site can't send one (see the top of
+// this file).
 func (s *Server) postKey(w http.ResponseWriter, r *http.Request) {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "a key comes as JSON")

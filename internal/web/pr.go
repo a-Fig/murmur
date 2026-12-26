@@ -20,13 +20,11 @@ type LookupPRs func(ctx context.Context) (map[string]PR, error)
 // remotes and uses the user's own GitHub login.
 //
 // It asks for every open pull request at once, not for each session's branch (#43). Branch names
-// come from the bus, so anyone with push access chooses how many there are: asked one by one, a
-// presence listing thousands would use up the viewer's GitHub quota, and an honest team's thirty
-// branches cost thirty runs of gh a minute. A listing costs the same however many sessions there
-// are, and no branch name goes on gh's command line, where cmd.exe would read one as commands if
-// gh is a batch file. The costs: with more than prLimit pull requests open, the oldest show no
-// state on the page, and a branch new to the bus waits for the next listing, up to prTTL, where it
-// was looked up at once.
+// come from the bus, so anyone with push access chooses how many there are, and asking for each
+// could use up the viewer's GitHub quota. No branch name goes on gh's command line either, where
+// cmd.exe would read one as commands if gh is a batch file. The costs: with more than prLimit pull
+// requests open, the oldest show no state on the page, and a branch new to the bus waits for the
+// next listing, up to prTTL.
 func GH(dir string) LookupPRs {
 	return func(ctx context.Context) (map[string]PR, error) {
 		var prs []struct {
@@ -80,14 +78,13 @@ func ghJSON(ctx context.Context, dir string, v any, args ...string) error {
 	return nil
 }
 
-// errNotGitHub is gh saying the clone's remote isn't on a GitHub host it knows: a GitLab, Gitea
-// or bare remote, or a GitHub Enterprise host nobody has logged in to (`gh auth login`). gh 2.105.0
+// errNotGitHub is gh saying the clone's remote isn't on a GitHub host it knows: a GitLab, Gitea or
+// bare remote, or a GitHub Enterprise host nobody has logged in to (`gh auth login`). gh 2.105.0
 // says "none of the git remotes configured for this repository point to a known GitHub host"
 // (2026-11-28, #926); with GH_HOST set, that the remotes don't "correspond to the GH_HOST
 // environment variable"; and with a token in the environment, to "set the GH_HOST environment
-// variable to specify which GitHub host to use" (cli/cli, remote_resolver.go). Asking again every
-// minute or two, as the page did, started a gh for nothing each time while the page was open:
-// after it, the page asks hourly, so a login to an Enterprise host still shows within the hour.
+// variable to specify which GitHub host to use" (cli/cli, remote_resolver.go). After it the page
+// asks hourly, so a login to an Enterprise host still shows within the hour.
 var errNotGitHub = errors.New("the remote isn't on a GitHub host gh knows")
 
 // notGitHub is whether gh's stderr is one of errNotGitHub's answers.
@@ -115,8 +112,8 @@ const (
 )
 
 // prCache answers PR state from memory and refreshes it in the background, so a page poll never
-// waits on GitHub. A failed listing leaves what was known before, as ghCache does: one listing
-// answers for every branch now, so counting a failure as no PRs would blank them all at once.
+// waits on GitHub. A failed listing leaves what was known before: one listing answers for every
+// branch, so counting a failure as no PRs would blank them all at once.
 //
 // A listing runs gh in the clone, so one still running when the page's server stops would outlive
 // it there: close cancels the one in flight, waits for it, and starts no more.

@@ -356,7 +356,7 @@ type Settings struct {
 	AllowSubagents bool `json:"allowSubagents"`
 	// FilesSet names the file switches a save sets (sendFiles, agentsReceiveOff, ...); the daemon
 	// keeps the rest as they are, so a page that hasn't yet seen another's change can't undo it
-	// (Sol's review of #769). Only a save carries it.
+	// (#769). Only a save carries it.
 	FilesSet []string `json:"filesSet,omitempty"`
 	// Set names which of the device-wide wake and busy choices ("wake", "busy") a save sets, and the
 	// daemon keeps the other as it has it: a page that loaded its settings before the daemon took a

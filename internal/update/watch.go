@@ -13,8 +13,7 @@ import (
 // One binary serves every clone on a machine, and each clone's daemon has its own updater. When one
 // of them installs a release, or install.ps1 or install.sh puts one in place, the others notice
 // within watchEvery and restart onto it, through the same wait for handoffs and open pages as after
-// an install of their own (#1177). Before, each waited for its own hourly check to find the file
-// changed, and for up to an hour a machine ran two versions from one file.
+// an install of their own (#1177).
 
 // watchEvery is how often the executable is looked at for another binary in its place (Options.Watch).
 const watchEvery = 5 * time.Second

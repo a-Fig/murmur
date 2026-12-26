@@ -54,11 +54,11 @@ func Init(ctx context.Context, dir string) ([]string, error) {
 	return changed, nil
 }
 
-// inTree refuses a path that leads out of the working tree at top through a symbolic link, as Push
-// refuses one in its commit: the link is the repo's, a commit can point it anywhere (a shell's
-// startup file, a JSON file init would rewrite or delete), and init edits only the repo. A link
-// into .git is refused too, and so is a link to nothing, which a write would create wherever it
-// points. Name is the path as the user knows it.
+// inTree refuses a path (AGENTS.md or CLAUDE.md) that leads out of the working tree at top through
+// a symbolic link, as Push refuses one in its commit: a commit can point the link anywhere (a
+// shell's startup file), and init edits only the repo. A link into .git is refused too, and so is a
+// link to nothing, which a write would create wherever it points. Name is the path as the user
+// knows it.
 func inTree(top, path, name string) error {
 	real, err := filepath.EvalSymlinks(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -159,8 +159,8 @@ func markedTree(top string) bool {
 	return false
 }
 
-// maxRepoFile is the most readRepoFile reads. Codex reads only the first 32 KiB of an AGENTS.md by
-// default; 4 MiB is over a hundred times that, so no file an agent really reads comes near it.
+// maxRepoFile is the most readRepoFile reads, far over any file an agent really reads: Codex reads
+// only the first 32 KiB of an AGENTS.md by default.
 const maxRepoFile = 4 << 20
 
 // readRepoFile reads a file of the working tree for the marker check and for init: a regular file,
@@ -200,11 +200,10 @@ func markedAt(ctx context.Context, g gitx.Git, rev string) bool {
 }
 
 // gitIn is git for the checkout at top, two ways. clone runs in the clone's common git dir, as the
-// daemon does (one per clone), so the remote is chosen exactly as the daemon chooses it, whatever
-// a worktree's own config says. own runs in the checkout's own git directory, which for a linked
-// worktree is the one under the clone's worktrees/, so that what git reads for the commit (a
-// user.name set for this worktree alone, an includeIf on its path) is what git would read in that
-// checkout. Both are found without running git when they can be.
+// daemon does, so the remote is chosen exactly as the daemon chooses it. own runs in the checkout's
+// own git directory, which for a linked worktree is the one under the clone's worktrees/, so that a
+// commit gets that checkout's config (a user.name set for this worktree alone, an includeIf on its
+// path). Both are found without running git when they can be.
 func gitIn(ctx context.Context, top string) (clone, own gitx.Git, err error) {
 	if dir, common, ok := gitx.Discover(top); ok {
 		return gitx.Git{Dir: common}, gitx.Git{Dir: dir}, nil
@@ -298,8 +297,6 @@ type HookEvent struct {
 // are for finding the commits a call made (#21), and a hook missing from them loses those commits.
 // Stop is the end of a turn: without it the daemon takes a session that has been at work to be at
 // work still, and its messages wait for the next prompt (#202).
-// Before #55 `mur init` installed these in the committed settings; join does now, so every event
-// that gains a use belongs here.
 var HookEvents = []HookEvent{
 	{"PreToolUse", "*"},
 	{"PostToolUse", "*"},
@@ -315,9 +312,8 @@ func HookCommand(exe string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`").Replace(filepath.ToSlash(exe)) + `" hook`
 }
 
-// IsHookCommand reports whether a hook's command line is Murmur's notice hook, whether written by
-// an older init as a bare `mur hook` or by join (HookCommand) with the binary's full path in
-// quotes.
+// IsHookCommand reports whether a hook's command line is Murmur's notice hook: HookCommand's, with
+// the binary's full path in quotes, or a bare `mur hook`.
 func IsHookCommand(command string) bool {
 	command = strings.TrimSpace(command)
 	exe, rest := command, ""

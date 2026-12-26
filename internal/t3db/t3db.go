@@ -178,9 +178,8 @@ func queryTitleOf(ctx context.Context, db *sql.DB, thread string) (string, error
 // Read from orchestration_v2_projection_threads (archived_at, deleted_at, and payload_json's
 // settledOverride, lineage.parentThreadId, modelSelection.model; T3 0.1.x, 2026-11-07/08) and
 // orchestration_v2_projection_runs (status, requested_at, completed_at, ordinal). A cancelled run
-// doesn't count as the newest: it is a follow-up the user took out of T3's queue, usually while
-// the run before it was still going (159 of 228 cancelled runs on 2026-11-16), and the run going
-// then is no less a turn (#672).
+// doesn't count as the newest: it is a follow-up the user took out of T3's queue, usually while the
+// run before it was still going, and that run is no less a turn (#672).
 type State struct {
 	// Settled says the thread is settled, archived or deleted: done with, as far as T3's user is
 	// concerned.

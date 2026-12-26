@@ -360,10 +360,9 @@ func files(m proto.MessageView) string {
 }
 
 // RepeatsSubject says a subject is only the start of the body, cut short and ended with "…" or
-// "...". That is what web.SplitText makes of a message a person writes on the page with no subject
-// and a first line too long for one; printing both would give the agent that line twice (#552), so
-// Turn and Inbox print the body alone, whoever sent it: an agent's cut subject repeats its body
-// just the same. The page hides a person's such subject by the same rule (personText in
+// "...", as web.SplitText makes of a person's message whose first line is too long for one.
+// Printing both would give the agent that line twice (#552), so Turn and Inbox print the body
+// alone, whoever sent it. The page hides such a subject by the same rule (personText in
 // internal/web/static/assets/messages.js). body is the body as the view prints it, trimmed.
 func RepeatsSubject(subject, body string) bool {
 	if body == "" {
@@ -399,24 +398,19 @@ func senders(msgs []proto.MessageView) string {
 	return "teammates' agents"
 }
 
-// Turn renders a message as the turn it becomes in the session it is for, when Murmur hands it
-// over at once (docs/design/delivery.md, "Handing over"): who it is from, as Murmur knows them,
-// then the message as its sender wrote it, then how to answer. What the agent reads here is all it
-// has, so the first line says it is a teammate's agent and not the user, and the last says how to
-// reply and that doing so is optional. The sender's text is not wrapped or quoted, except that a
-// body line reading as a turn's own first line is quoted, so it can't forge a second message
-// (#297): teammates' agents are trusted in Murmur's model, and a message that reads as a request
-// is meant to be acted on. The sender is described (its agent, whose machine) only in the first turn the session has
-// from it (m.Introduced, #216): after that it is a name the agent has met. A message the hook's
-// notice told of earlier says so (m.Told, #355): the agent may have acted on the subject already,
-// and would otherwise take the turn for a second message.
+// Turn renders a message as the turn it becomes in the session it is for, when Murmur hands it over
+// at once (docs/design/delivery.md, "Handing over"): who it is from, as Murmur knows them, then the
+// message as its sender wrote it, then how to answer. What the agent reads here is all it has, so
+// the first line says it is a teammate's agent and not the user, and the last says how to reply and
+// that doing so is optional. The sender's text is not wrapped or quoted, except that a body line
+// reading as a turn's own first line is quoted, so it can't forge a second message (#297). The
+// sender is described only in the first turn the session has from it (m.Introduced, #216). A
+// message the hook's notice told of earlier says so (m.Told, #355): the agent may have acted on the
+// subject already, and would otherwise take the turn for a second message.
 //
 // A person on Murmur's page (#242) reads nothing of the conversation they wrote into, so the first
-// message a session has from one ends by saying that what the agent writes here doesn't reach them:
-// an agent that answers in its conversation, as it would to its user, has answered nobody. Their
-// later messages (m.Explained, #345) end as an agent's do: the agent has been told. In a group a
-// person's message ends with the group's line instead (#484), and the daemon leaves them to be
-// explained in their first direct message.
+// message a session has from one ends by saying that what the agent writes here doesn't reach them.
+// Their later messages (m.Explained, #345) end as an agent's do.
 func Turn(m proto.MessageView) string {
 	if m.Receipt {
 		return receipt(m)
@@ -486,11 +480,9 @@ func Turn(m proto.MessageView) string {
 		return b.String()
 	}
 	if bus.IsGroup(m.To) {
-		// The first message a session has from a group. A group's message is answered to the
-		// group, so the others see it; the tag is how a member leaves, and a session another agent
-		// added learns here that it is in the group. A person writing in a group gets this line, not
-		// their own (#484): theirs said to answer them, and the rest of the group never saw the
-		// answer. This one says to answer with send too, and is short (Tyler, 2026-11-13).
+		// The first message a session has from a group. It is answered to the group, a person's
+		// too, so the others see it (#484); the tag is how a member leaves, and a session another
+		// agent added learns here that it is in the group. It is short (Tyler, 2026-11-13).
 		fmt.Fprintf(&b, "\nYou are in %s. Reply with %s, or to %s alone, if a reply is needed. Remove the tag %s from yourself to leave the group.\n",
 			m.To, replyTo(m, m.To), who, m.To)
 		return b.String()
