@@ -13,9 +13,9 @@ import (
 )
 
 // Telling a sender how far its message got (#276, docs/design/receipts.md). An agent's send can
-// ask, with tell_me, to be told once its message is delivered or read. When every recipient whose
-// device writes marks has got that far, or TellWait after the send, the sender gets one notice from
-// Murmur in its inbox, saying where the message is with each recipient.
+// ask, with tell_me, to be told once its message is delivered or read. When every recipient has got
+// that far (#1408), or TellWait after the send, the sender gets one notice from Murmur in its inbox,
+// saying where the message is with each recipient.
 
 // ValidTell says s is a state a sender may ask to be told of: delivered or read.
 func ValidTell(s string) bool { return s == bus.MarkDelivered || s == bus.MarkRead }
@@ -28,7 +28,7 @@ func (d *Daemon) isTellNotice(e bus.Event) bool {
 }
 
 // tellLocked tells the sender of rec, if it asked to be told and hasn't been: once every recipient
-// whose device writes marks has got as far as it asked, or, with late, wherever they have got to.
+// has got as far as it asked, or, with late, wherever they have got to.
 // The notice goes in the sender's inbox, from Murmur, and never starts a turn of its own
 // (pushable): the sender asked to know, not to be woken. Message msg is then let go of, as nothing
 // reads its record again. The caller saves the state. Caller holds mu.
