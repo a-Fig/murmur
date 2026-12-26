@@ -21,9 +21,7 @@ fs.mkdirSync(outDir, { recursive: true });
 // A copy of the page that exposes paint and shows only the stage, not committed anywhere.
 const html = fs.readFileSync(source, 'utf8')
   .replace('let queued = false;', 'window.__paint = paint; window.__tAt = tAt; window.__setup = () => { choosePaths(); }; let queued = false;')
-  .replace('</style>', `  #how > .route, #setup, main, header, nav, footer { display: none !important; }
-  #how::after { display: none !important; }
-  html, body { margin: 0; overflow: hidden; }
+  .replace('</style>', `  html, body { margin: 0; overflow: hidden; }
   .stage { position: relative !important; min-height: 0 !important; }
 </style>`);
 if (!html.includes('window.__paint')) throw new Error('paint hook not injected');

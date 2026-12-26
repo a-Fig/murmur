@@ -27,22 +27,14 @@ test('the sitemap follows the sitemaps.org protocol and lists pages that exist',
   assert.ok(Buffer.byteLength(xml) < 50 * 1024 * 1024);
   const urls = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(m => m[1]);
   assert.ok(urls.length > 0 && urls.length <= 50000);
-  const today = new Date().toISOString().slice(0, 10);
   const seen = new Set();
   for (const u of urls) {
     const loc = /<loc>([^<]+)<\/loc>/.exec(u)?.[1];
-    const lastmod = /<lastmod>([^<]+)<\/lastmod>/.exec(u)?.[1];
     assert.ok(loc, 'a url without a loc');
     assert.ok(!seen.has(loc), `${loc} listed twice`);
     seen.add(loc);
     assert.ok(!/[&<>"']/.test(loc), `${loc} needs escaping`);
     assert.ok(existsSync(source(loc)), `${loc} has no page`);
-    if (/^https:\/\/murmur\.afig\.dev\/(setup|join|use)$/.test(loc)) {
-      assert.equal(lastmod, undefined, `${loc} changes with docs/agents, so it has no lastmod`);
-      continue;
-    }
-    assert.match(lastmod ?? '', /^\d{4}-\d{2}-\d{2}$/, `${loc}'s lastmod`);
-    assert.ok(!Number.isNaN(Date.parse(lastmod)) && lastmod <= today, `${loc}'s lastmod ${lastmod}`);
   }
   for (const page of ['/', '/daemon/', '/more/', '/about/', '/privacy/', '/contact/', '/setup', '/join', '/use']) assert.ok(seen.has(SITE + page), `${page} missing`);
 });

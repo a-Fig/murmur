@@ -80,12 +80,10 @@
     --cream-2: color-mix(in srgb, var(--cream) 96%, var(--ink));   /* panel */
     --cream-3: color-mix(in srgb, var(--cream) 90%, var(--ink));   /* node */
     --rule: color-mix(in srgb, var(--ink) 12%, transparent);
-    --blue-tint: color-mix(in srgb, var(--blue) 10%, var(--cream));
     --blue-deep: color-mix(in srgb, var(--blue) 78%, var(--ink));
     --mono: ui-monospace, Menlo, Consolas, monospace;
     /* The radius of the cream sheet's top edge, and how far it laps over the hero's foot. */
     --sheet: clamp(28px, 3.2vw, 44px);
-    --r-sm: 6px;
     --r-md: 12px;
     --r-lg: 16px;
     --shadow: 0 1px 2px rgba(14, 27, 69, .10), 0 10px 28px -10px rgba(14, 27, 69, .38);
@@ -135,11 +133,6 @@
   .button:hover { background: var(--cream); transform: translateY(-1px); }
   .button:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
 
-  @media (max-width: 1099px) {
-    h1 span { white-space: normal; text-wrap: balance; }
-    .button { margin-top: 30px; }
-  }
-
   /* ---------- Page 2: How it works (the animation first, then the static route figure) ---------- */
   /* Blue is the ground under the hero; the cream sheet starts here and runs through every section
      below it and the footer with one radius at its top edge. */
@@ -175,8 +168,6 @@
     padding: clamp(56px, 9vh, 96px) clamp(16px, 4vw, 48px) clamp(16px, 3vh, 28px);
   }
   .route-in { max-width: 1040px; margin: 0 auto; }
-  #how .route h2, #setup h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; line-height: 1.1; color: var(--ink); }
-  #how .route h2 { margin-bottom: 12px; }
   /* What Murmur is: here rather than in the hero, at every width (#488 on a phone, 2026-11-21 on a
      desktop, when the hero's line became the agents it works with). */
   .how-lead { max-width: 64ch; margin: 0 0 28px; font-size: 17px; line-height: 1.5; text-wrap: pretty; color: var(--ink-soft); }
@@ -207,7 +198,6 @@
   .route .lk { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .route .lk-blue { stroke: var(--blue); }
   .route .lk-mute { stroke: var(--mute); }
-  .route .lk-ink { stroke: var(--ink); }
   .route .lk-dash { stroke-dasharray: 2 7; }
   .route .nodash { stroke-dasharray: none; }
   .route svg .mono { font: 13.5px var(--mono); }
@@ -222,7 +212,6 @@
   .route svg .lk-mute-t { fill: var(--ink-mute); }
   @media (max-width: 759px) {
     .route { padding: 48px 12px 16px; }
-    #how .route h2 { margin: 0 8px 12px; }
     .how-lead { margin: 0 8px 24px; font-size: 17px; }
     .route .fig-panel { padding: 4px; }
     .route .wide { display: none; }
@@ -236,7 +225,6 @@
   #setup { --ink-soft: #3A4670; --badge-bg: #DCE6FF; --badge-ink: #1640BF; }
   #setup { background: var(--cream); color: var(--ink); padding: clamp(44px, 8vh, 88px) clamp(16px, 4vw, 48px) clamp(56px, 9vh, 96px); }
   .setup-in { max-width: 1040px; margin: 0 auto; }
-  #setup h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; }
   .inst { margin-top: 22px; display: grid; gap: 8px; }
   .inst-h { font-size: 14px; font-weight: 600; color: var(--ink-soft); }
   .cmd { display: grid; grid-template-columns: 6.4em minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 11px 14px; border-radius: 10px; background: var(--ink); color: var(--cream); font: 13px/1.45 var(--mono); }
@@ -264,7 +252,6 @@
   .other a:hover { text-decoration-color: var(--ink); }
   .other a:hover svg { transform: translateX(3px); }
   .other a:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
-  .setup-end { margin-top: 28px; }
   /* The two Star buttons beg on hover (#1240, Tyler's four lines): the script wraps each in .gh-pw
      and fills a card, drawn like the prompt card above (opens a moment after the pointer rests, at
      once for keyboard focus, hangs below the button). It shows one line at random, never the one
@@ -288,7 +275,6 @@
   @media (hover: none), (max-width: 600px) { .gh-pop { display: none; } }
   /* What you see (#928): the mur ui page in real use, in a demo repo with made-up names. */
   #see { --ink-soft: #3A4670; background: var(--cream); color: var(--ink); padding: clamp(44px, 8vh, 88px) clamp(16px, 4vw, 48px) 0; }
-  #see h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; }
   .see-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px; }
   .see-lead { margin-top: 10px; font-size: 17px; line-height: 1.6; color: var(--ink-soft); }
   .see-lead code { padding: 2px 7px; border-radius: 6px; background: #DCE6FF; color: #1640BF; font: 600 15px/1.4 var(--mono); }
@@ -332,13 +318,10 @@
   @media (prefers-reduced-motion: reduce) { .gh { animation: none; } }
   /* What agents use it for, and Questions (2026-11-16): on Setup's cream, either side of it. */
   #uses, #security, #supported, #faq { --ink-soft: #3A4670; --badge-bg: #DCE6FF; --badge-ink: #1640BF; background: var(--cream); color: var(--ink); padding: clamp(44px, 8vh, 88px) clamp(16px, 4vw, 48px) 0; }
-  #faq { padding-top: 0; padding-bottom: clamp(56px, 9vh, 96px); }
-  #uses h2, #security h2, #supported h2, #faq h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; }
   /* Works with: editorial type with a butter highlighter sweep, right under the hero where the cream
      sheet begins. The harnesses sit in two rows, Full and Beta, with T3 Code marked BEST; hovering or
      picking one (or an OS in the header strip) sweeps butter behind it and updates the caption below. */
-  #supported { position: relative; z-index: 1; margin-top: calc(-1 * var(--sheet)); border-radius: var(--sheet) var(--sheet) 0 0; }
-  #supported { padding-bottom: 4px; padding-top: clamp(30px, 4.5vh, 44px); }
+  #supported { position: relative; }
   .works-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
   #supported .works .works-head h2.eyebrow { margin: 0; }
   .works-os { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-right: -8px; }
@@ -430,7 +413,6 @@
   @media (max-width: 760px) { .gives { grid-template-columns: 1fr; row-gap: 18px; } }
   /* Security & architecture (from #1012): what a careful engineer checks, three to a row, then the
      route figure that used to sit under How it works' video, and where to read more. */
-  #security { padding-bottom: 0; }
   .spec { list-style: none; margin-top: 26px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px clamp(24px, 3vw, 40px); }
   .spec li { padding-top: 18px; border-top: 2px solid var(--ink); }
   .spec h3 { font-size: 18px; font-weight: 700; letter-spacing: -.015em; line-height: 1.3; }
@@ -446,17 +428,14 @@
   /* Bands, as #1012 has them, so a change of subject is a change of ground: the tools and Setup on a
      tint, Security & architecture on ink, the rest on the cream sheet. Each band has its own padding
      top and bottom, since none now runs into the next. */
-  #uses, #see, #security, #setup, #faq { padding-top: clamp(56px, 9vh, 96px); padding-bottom: clamp(56px, 9vh, 96px); }
+  #supported, #uses, #see, #security, #setup, #faq { padding-top: clamp(56px, 9vh, 96px); padding-bottom: clamp(56px, 9vh, 96px); }
   #uses, #setup { background: var(--cream-2); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
   #security { --ink-soft: #C7D2F2; --badge-bg: rgba(255, 251, 234, .12); --badge-ink: var(--butter); background: var(--ink); color: var(--cream); }
-  #security h2 { color: var(--cream); }
   #security .spec li { border-top-color: color-mix(in srgb, var(--cream) 55%, transparent); }
   /* The diagram keeps its cream panel, so its labels keep the page's dark ink. */
   #security .route { --ink-soft: color-mix(in srgb, var(--ink) 78%, var(--cream)); }
   #security .route figcaption { color: #C7D2F2; }
   #security .route .fig-panel { border-color: transparent; }
-  #security .sec-links a { color: var(--cream); text-decoration-color: color-mix(in srgb, var(--cream) 45%, transparent); }
-  #security .sec-links a:hover { text-decoration-color: var(--cream); }
   #security .sec-links a:focus-visible { outline-color: var(--cream); }
   @media (max-width: 760px) {
     .spec { grid-template-columns: 1fr; row-gap: 18px; }
@@ -494,14 +473,6 @@
   #faq .button { margin-top: 0; background: var(--blue); color: var(--cream); padding: 14px 24px; letter-spacing: normal; box-shadow: none; }
   #faq .button:hover { background: var(--ink); transform: none; }
   #faq .button:focus-visible { outline: 3px solid var(--blue); }
-  #setup .button { margin-top: 0; background: var(--blue); color: var(--cream); }
-  #setup .button:hover { background: var(--ink); }
-  #setup .button:focus-visible { outline: 3px solid var(--blue); }
-  /* The hero's shared .button and h2 rules gained a shadow, tracking, padding and line height;
-     Setup keeps the values it had before. */
-  #setup h2 { line-height: normal; }
-  #setup .button { padding: 14px 24px; letter-spacing: normal; box-shadow: none; }
-  #setup .button:hover { transform: none; }
   /* The foot: the same four links as at the end of every page, quiet, on Setup's cream. */
   /* ---------- The end: the hero's glass again, with the two agents looking over the footer ---------- */
   .end { position: relative; isolation: isolate; overflow: clip; padding: clamp(84px, 13vh, 140px) clamp(16px, 4vw, 48px) 0; color: var(--cream); text-align: center;
@@ -568,7 +539,6 @@
   /* The one line under the taglines (#1193): the relay every reader does by hand, which Git has no part in.
      It outranks the phone rules for .st-copy p on purpose: on a phone too it reads as the lead, not the hint. */
   .st .st-copy p.st-lead { margin-top: 20px; font-size: clamp(19px, 1.55vw, 23px); font-weight: 500; letter-spacing: -.01em; color: #FFFBEA; }
-  .st .button { margin-top: 30px; }
 
   /* The logo is in the copy's flow but still under the glass. The copy stops being its own
      stacking context, so the logo can sit under the reeds (z 0) while the text sits over them (z 2). */
@@ -578,17 +548,6 @@
     .st-trim .st-copy p { max-width: 740px; }
   }
   @media (max-width: 1100px) { .st h1 span { white-space: normal; text-wrap: balance; } }
-  /* On a phone: see the block at the end of this style. */
-  @media (max-width: 600px) {
-    .st { padding: 0 16px 40px; }
-    .st h1 { font-size: clamp(32px, 9.4vw, 42px); }
-    .st .st-copy p { font-size: 16.5px; margin-top: 18px; }
-    .st .button { margin-top: 24px; }
-  }
-
-  /* Both headline lines in the same white, as Tyler asked. */
-  .st-trim h1 span + span { color: var(--cream); }
-
   /* The mark, in the corner where a site's logo is looked for, on the near side of the glass. Only
      where the note above the hero leaves the corner free. */
   .st .st-logo { display: none; position: absolute; z-index: 2; top: 14px; left: 24px; color: var(--cream); }
@@ -645,10 +604,6 @@
   @media (prefers-reduced-motion: reduce) { .st .fl { transition: none; translate: none; } .st .fl > span { animation: none; } }
   .st .st-eye { transition: transform .25s cubic-bezier(.2, .8, .3, 1); }
   @media (prefers-reduced-motion: reduce) { .st .st-eye { transition: none; } }
-  @media (max-width: 600px) {
-    .st .st-lock { --w: 88vw; margin-bottom: 30px; }
-    .st .st-lock > span { filter: blur(.6px) url(#st-reeds-xs); }
-  }
   /* On a phone the hero is cleaner (2026-11-12, #498): the word "murmur" alone in butter behind the
      glass, the mark in cream at the hero's foot with its lower third below the edge, and over the
      glass the headline, the agents it works with and the button.
@@ -663,7 +618,6 @@
     .st .st-peek { display: block; position: absolute; z-index: 0; left: 50%; bottom: var(--sheet); width: var(--mw); translate: -50% 35%; padding: 0 20px;
       pointer-events: none; color: rgba(255, 251, 234, .94); filter: blur(.6px) url(#st-reeds-xs); }
     .st .st-peek svg { display: block; width: 100%; height: auto; overflow: visible; fill: currentColor; }
-    .st-trim .st-copy { padding-bottom: calc(var(--mw) * .42 + var(--sheet)); }
   }
   /* WebKit, which is Safari and every browser on an iPhone, draws nothing at all for an element
      whose filter uses feImage or feTile (seen 2026-11-12 in Playwright's WebKit: the logo was
@@ -813,9 +767,8 @@
   .eyebrow, :is(#how .route, #uses, #see, #security, #setup, #faq, #supported .works) h2.eyebrow { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .09em; line-height: 1.3; text-transform: uppercase; color: var(--blue); }
   /* On the ink band the title is butter; the selector matches the blue rule's weight, and comes after it. */
   #security .setup-in h2.eyebrow { color: var(--butter); }
-  /* Butter as the accent on blue and ink, as #1012 uses it: the hero's second line, the strip's icons,
-     and the links in Security & architecture. */
-  .st h1 span + span { color: var(--butter); }
+  /* Butter as the accent on blue and ink, as #1012 uses it: the strip's icons, and the links
+     in Security & architecture. */
   .st .st-trust svg { color: var(--butter); opacity: 1; }
   #security .sec-links a { color: var(--butter); text-decoration-color: color-mix(in srgb, var(--butter) 45%, transparent); }
   #security .sec-links a:hover { text-decoration-color: var(--butter); }
@@ -1306,7 +1259,6 @@
   @media (prefers-reduced-motion: reduce) {
     .cr-js .cr-line, .cr-face, .cr-msg, .cr-msg.cr-show, .cr-name { transition: none !important; }
   }
-  #supported { margin-top: 0; border-radius: 0; z-index: auto; padding-top: clamp(56px, 9vh, 96px); padding-bottom: clamp(56px, 9vh, 96px); }
 </style>
 
 <section id="what" class="cr">

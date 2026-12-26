@@ -149,12 +149,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--badge-bg); color:
 .foot-logo svg { display: block; fill: currentColor; }
 .foot-logo:hover { color: var(--blue); }
 
-/* The question and comparison pages (/questions/, /vs/). The question is the title, its answer
-   the lead, so the answer is the first thing a reader or an AI search engine finds. */
+/* The question and comparison pages (/questions/, /vs/): the question is the title. */
 h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
-.lead code { padding: 1px 6px; border-radius: 6px; background: rgba(14, 27, 69, .28); color: var(--cream); }
-/* The short answer, in the title's butter, on a line of its own; the why follows in the lead's size. */
-.lead strong { display: block; margin-bottom: 12px; font-size: clamp(22px, 2.2vw, 28px); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; color: var(--butter); }
 /* On a question or comparison page the blue holds only the question; the answer opens the cream
    sheet, so the page reads as question above, answer below. The short answer is the headline, in
    ink; the why follows it. */
@@ -213,7 +209,7 @@ h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
 
 /* A list of linked rows, after the ruled list above: each row nudges right on hover, and an
    arrow comes in at its end. */
-.group + .group, .facts + .related, .compare-wrap + .facts { margin-top: clamp(36px, 6vh, 56px); }
+.group + .group, .compare-wrap + .facts { margin-top: clamp(36px, 6vh, 56px); }
 .group h2, .related h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 12px; }
 .related { margin-top: clamp(36px, 6vh, 56px); }
 .rows { list-style: none; padding: 0; border-top: 2px solid var(--ink); }
@@ -224,7 +220,6 @@ h1.ask { max-width: 22ch; font-size: clamp(34px, 4.4vw, 58px); }
 .rows .go { align-self: center; width: 18px; height: 18px; fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: translateX(-10px); transition: opacity .3s ease, transform .45s var(--ease); }
 .rows a:hover { padding-left: 14px; padding-right: 14px; background: color-mix(in srgb, var(--butter) 55%, transparent); }
 .rows a:hover .go, .rows a:focus-visible .go { opacity: 1; transform: none; }
-.rows a:hover .row-q { color: var(--ink); }
 .sheet .rows a:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 12px; }
 
 /* Comparison tables: Murmur's column carries the one accent. */
