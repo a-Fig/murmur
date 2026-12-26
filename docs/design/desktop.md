@@ -63,13 +63,11 @@ the app keeps an engine only while someone could be looking at it.
 - *Meanwhile* the app asks the daemon `GET /api/unread` every 15 seconds, as often as a hidden page
   polls, and keeps the count and the notifications going itself. The call counts as the app's, so
   the daemon stays (Keeping its daemon, below).
-- *Waking:* the picture is there within 50 ms of the window coming back, and the live page takes its
-  place, with nothing to see if nothing has changed, about 0.8 seconds after a restore and 1.1 after
-  another window leaves it. Starting the engine is about 0.35 seconds of that and the page the rest;
-  preloading the page's modules made no difference. The picture takes no clicks, and the pointer
-  says the app is starting. Waking starts at once when the window is restored, when another one
-  comes to the front, is moved or is minimized, and when the pointer is over it; otherwise within a
-  second.
+- *Waking:* the picture is there as the window comes back, and the live page takes its place about a
+  second later, with nothing to see if nothing has changed. The picture takes no clicks, and the
+  pointer says the app is starting. Waking starts at once when the window is restored, when another
+  one comes to the front, is moved or is minimized, and when the pointer is over it; otherwise within
+  a second.
 - *The switch to the live page:* a small window with the picture goes on before the web view is made
   and comes off once the engine says its first frame is on the screen (`largest-contentful-paint`).
   Each end was a visible flicker otherwise: the engine's own blank for 20 ms, then 60 ms of nothing.
@@ -91,28 +89,14 @@ the app keeps an engine only while someone could be looking at it.
 - *Messages in the meantime:* the new page is given the ids of the unread messages the person has
   been told of, and notifies of any others its first poll finds.
 - *A page that never comes up* (#1669, #1671): once in about 3,000 wakes the new page drew nothing
-  and never answered again, so the window stayed blank until the app was closed, and twice in tests
-  the app opened that way. One cause is known: the machine's network addresses changing, even once,
-  while the page's files load, a fifth of a second or so. The engine drops requests still waiting,
-  loopback's too, and a page that loses a file of its script never runs. Made to happen then, it left
-  59 of 60 starts empty. Whether that is what happened in those three isn't known, so there are two
-  ways back:
-  - A page whose script couldn't be loaded is loaded again within about 2 seconds, up to 5 times in a
-    row. The window's own script hears the script element's `error`.
-  - A page that says nothing is loaded again once. It says nothing to the window until the daemon has
-    answered it or a call has failed. A woken page does so within 2 seconds of being made, in 2,214
-    wakes measured, so it has 10 checks; the page the window opens with has 30, as a first start takes
-    6 to 9 seconds on a cold machine.
-
-  Each starts afresh when the window comes back into sight, and neither goes on for ever. A page being
-  left can still speak, as the reload cuts its call off, so what it says carries its address and isn't
-  taken for the new page's. Being drawn doesn't count as saying something: a page whose call hangs
-  still draws where it was, composer and all. A page that has said anything is left alone, and so is
-  one typed in, which the window's own script says even when the page's never ran. A page whose daemon
-  goes down after it loaded says so, as its calls fail, and one that can't be loaded at all is opened again every 10 seconds (Keeping its
-  daemon, below). One that is refused stays silent, and is loaded again once, which loses nothing. The
-  address gets a query of its own (`?again=N`), as a navigation that only changes what follows the `#`
-  stays within the page.
+  and never answered again, so the window stayed blank until the app was closed. One cause is known:
+  the machine's network addresses changing while the page's files load, which left 59 of 60 starts
+  empty when made to happen. The engine drops requests still waiting, loopback's too, and a page that
+  loses a file of its script never runs. So a page whose script couldn't be loaded is loaded again, up
+  to 5 times in a row, and one that says nothing is loaded again once: after 10 checks (woken pages
+  spoke within 2 seconds in 2,214 wakes), or 30 for the page the window opens with (6 to 9 seconds on
+  a cold machine). A page that has said anything, or been typed in, is left alone. The comments above
+  `watch` and its constants in `internal/desktop/sleep.go` have the rest.
 - *When the daemon is down* as the window comes back, the picture goes after about 3 seconds, as one that
   takes no clicks looks broken, and the window is plain until the daemon answers, for up to 15: the
   engine would show its own error page and lose the place.
@@ -269,10 +253,9 @@ window forward rather than opening a second.
     about 60 MB. Going below that means drawing the interface without a browser engine.
   - *Not the window in use* (#1650, 2026-12-22): after 30 seconds without the focus, covered or not,
     the app sets WebView2's memory target to low, and back to normal within a second of having it
-    again. With a short conversation open, physical memory went from 104 to 72 MB within about 75
-    seconds; reserved memory stayed at 192 MB. The page goes on running, so notifications still come.
-    glaze gives no way to ask for the web view this is set on, so it is read from a field glaze
-    doesn't export; a glaze that has moved it fails a test, and at worst the memory stays held.
+    again. The page goes on running, so notifications still come. glaze gives no way to ask for the
+    web view this is set on, so it is read from a field glaze doesn't export; a glaze that has moved
+    it fails a test, and at worst the memory stays held.
 - **Two flags.** The app runs WebView2's GPU work in its browser process (`--in-process-gpu`, unless
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` is already set), since a page of text needs no GPU process
   of its own. The variable is set only while the web view is made, so the daemons and browsers the
@@ -283,10 +266,10 @@ window forward rather than opening a second.
 
 ## Unsigned
 
-The binaries aren't signed, as `mur`'s never were. The installers download from the command line,
-which Gatekeeper and SmartScreen don't check (`docs/releasing.md`), and `mur app` is that same
-binary. A downloaded app bundle or installer would be blocked or warned about. Signing would take an
-Apple Developer ID and notarization on macOS, and a code-signing certificate on Windows.
+The binaries aren't signed, as `mur`'s never were, and `mur app` is that same binary. How the
+installers get past that is in [releasing.md](../releasing.md#installing-from-a-release). A downloaded
+app bundle or installer would be blocked or warned about. Signing would take an Apple Developer ID and
+notarization on macOS, and a code-signing certificate on Windows.
 
 ## What it doesn't do
 

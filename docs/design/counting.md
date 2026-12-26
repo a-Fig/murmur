@@ -61,25 +61,19 @@ would need one per commit.
   - *Messages, from size.* The encrypted payload gives the event's length exactly, independent
     of the number of recipients. The census counts messages written in Off directly. A
     message is longer than a session's start or stop: an event 180 bytes or more longer than its
-    device's ID counts as a message. Measured 2026-11-13 against the unencrypted history of two
-    public repos (155 messages, 1,094 starts and stops), that cut missed 8 messages, 5%, each with
-    no body and a short subject, and took no session event for a message. It can run high where that
-    history had nothing to measure: a start whose agent and branch together pass about 55 characters
-    (the longest seen was 47), or a tags event with some 40 characters of tags. Checked the same day
-    on four buses Tyler's machine could read whole (868 messages and 1,598 other records), it missed
-    19 messages, 2.2% (0 to 5.2% by repo), and took no other record for a message.
+    device's ID counts as a message. On the histories measured that missed 2 to 5% of messages, each
+    with no body and a short subject. It can run high: a start whose agent and branch together pass
+    about 55 characters, or a tags event with some 40 characters of tags, counts as a message.
   - *Sessions, from the name registry*, which isn't encrypted and records each session that takes a
     name. Size can't count them: a start announced again after a restart, a tags event and a group
-    add are all the size of a start, and start-sized records came to 1.3 to 3 times the sessions on
-    the buses measured. The registry held 445 of the 446 sessions one history started, and gave 569
-    of the four buses' 570. A session another session started takes a name but, since #487, writes
-    no start, so the registry counts it too.
+    add are all the size of a start. A session another session started takes a name but, since #487,
+    writes no start, so the registry counts it too.
   - Estimates are sent and kept apart from exact counts (`est_sessions`, `est_messages`), and
     `census.mjs` has the measurements. The site only raises them, so a lower estimate later needs a
     hand edit in D1.
 - **Users, by commit fingerprint** (#1244, Tyler's decisions, 2026-11-25). Since 0.3 a clone's
   owner is sealed in its presence, which a daemon deletes when it stops, and every clone of every
-  repo has a device ID of its own, so the census counted most users one per clone: 31 of 36 on
+  repo has a device ID of its own, so the census counted most users one per clone: 31 on
   2026-11-25, against some 23 to 27 people by hand. So each entry a clone adds to the name registry
   carries `author`, its commit fingerprint: the first 16 hex digits of
   `sha256("murmur-owner\0" + "github.com/<owner>/<name>" + "\0" + email)`, the repo and email
@@ -122,11 +116,8 @@ would need one per commit.
   users ever first, with those active in the last 7 days beside them (#1245, the goal's figure),
   then repos, then records, bytes, devices and contributors, then sessions and messages, estimated
   where a bus is encrypted.
-- **Users.** Murmur sends nothing that names a person, and since 0.3 a clone's owner is sealed in
-  its encrypted presence, which a daemon deletes when it stops. On 2026-11-25 (the 8:27 PM census)
-  the page said 31 users ever, 19 of them active in the last 7 days, and the old count said 36;
-  matching by hand put the real figure nearer 23 to 27.
-  So a user is the best of what the census can tie a clone to (`users()` in `site/src/repos.js`):
+- **Users.** Murmur sends nothing that names a person, so a user is the best of what the census can tie
+  a clone to (`users()` in `site/src/repos.js`):
   the GitHub account its owner's git name matches in the repo's commits, else that git name, and,
   since #1245, its machine. A device ID made before 0.5 (#330) begins with a slug of the hostname,
   which every clone on that machine shares in any repo. The census sends the slug hashed, and the

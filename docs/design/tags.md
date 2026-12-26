@@ -12,9 +12,9 @@ availability state (#186) removed (2026-11-08), so no tag carries behavior excep
     #202, #213). `inbox` gives them as usual. `send` isn't refused; the sender is told it is queued.
   - When the tag comes off, each queued message goes out once, counted as arriving then, so one past
     the 15-minute turn limit still becomes a turn.
-  - A message from the device's own person, sent from its page, isn't held (#777). Tyler,
-    2026-11-16: "I don't see when I would want DND to block my own messages". Nothing ties a
-    person's devices together, so a message from another device is held like anyone's.
+  - A message from the device's own person, sent from its page, isn't held
+    ([modes](modes.md#do-not-disturb)). Nothing ties a person's devices together, so a message from
+    another device is held like anyone's.
 - **Sources**, highest first: a person on the page; the session (the `tags` tool); the daemon. The
   daemon derives a T3 session's model from the thread's `modelSelection.model` in T3's database
   (`claude-opus-5-5` shows as `model:opus-5.5`), and adds `subagent` for a recognized subagent

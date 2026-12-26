@@ -9,7 +9,7 @@ import { saveSettings, loadSettings, deny, poll } from "./sync.js";
 import { announce, render } from "./render.js";
 import { versionSection } from "./sidebar.js";
 import { deviceLabel, host } from "./sessions.js";
-import { REPO_FILES_OFF } from "./files.js";
+import { REPO_FILES_OFF, attached } from "./files.js";
 import { dmKey } from "./messages.js";
 import { deviceColor } from "./faces.js";
 import { composers, deviceMode, MODE_HELP, setMode } from "./composer.js";
@@ -339,6 +339,7 @@ async function saveNick(nick) {
 
 // A direct conversation's key has the person's name in it, so a new name moves what is unsent to the
 // conversation's new key. Left under the old one, it would be out of reach, and would hold up a reload.
+// It goes before what the new key may already hold, as when another page of this device gave the name.
 function moveToName(was, name) {
   if (!was || was === name) return;
   const rekey = (key) => {
@@ -349,11 +350,20 @@ function moveToName(was, name) {
   for (const [key, el] of [...composers]) {
     const moved = rekey(key);
     if (moved === key) continue;
+    const newer = composers.get(moved)?.value;
+    if (newer) el.value = el.value ? el.value + "\n" + newer : newer;
     composers.delete(key);
     composers.set(moved, el);
     el.dataset.key = "composer-" + moved;
     el.dataset.composer = moved;
   }
+  for (const [key, files] of [...attached]) {
+    const moved = rekey(key);
+    if (moved === key) continue;
+    attached.delete(key);
+    attached.set(moved, [...files, ...(attached.get(moved) || [])]);
+  }
+  if (ui.fileNote) ui.fileNote.key = rekey(ui.fileNote.key);
   for (const item of ui.outbox) {
     const moved = rekey(item.key);
     if (moved === item.key) continue;
