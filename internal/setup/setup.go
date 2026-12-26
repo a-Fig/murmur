@@ -136,7 +136,7 @@ var steps = []step{
 func Top(ctx context.Context, dir string) (string, error) {
 	out, err := gitx.RunIn(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", fmt.Errorf("not inside a git repository (%s)", dir)
+		return "", gitx.NoRepo(dir, err)
 	}
 	return filepath.Clean(strings.TrimSpace(out)), nil
 }
@@ -210,8 +210,11 @@ func gitIn(ctx context.Context, top string) (clone, own gitx.Git, err error) {
 	}
 	out, err := gitx.RunIn(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir")
 	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(out, "\r", "")), "\n")
-	if err != nil || len(lines) != 2 {
-		return gitx.Git{}, gitx.Git{}, fmt.Errorf("not inside a git repository (%s)", top)
+	if err != nil {
+		return gitx.Git{}, gitx.Git{}, gitx.NoRepo(top, err)
+	}
+	if len(lines) != 2 {
+		return gitx.Git{}, gitx.Git{}, fmt.Errorf("git named no repository for %s: %q", top, out)
 	}
 	return gitx.Git{Dir: filepath.Clean(lines[0])}, gitx.Git{Dir: filepath.Clean(lines[1])}, nil
 }
