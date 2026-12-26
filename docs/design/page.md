@@ -22,8 +22,7 @@ from memory, so a poll makes no git call. Writing from the page is in
     tab trades the key at the other page's `/api/key` for its token. `/api/key` takes no token and
     only JSON, which another site can't send without a preflight nothing grants.
   - *Cost:* a page's token reaches every joined clone's page on the machine, never a sessions' port.
-    A composer draft must be sent or cleared first, as it lives only in the page. #303 (a private
-    file that opens the page) could carry such a key instead of the token.
+    A composer draft must be sent or cleared first, as it lives only in the page.
 - **What it shows.** Every device the daemon knows, this one first, with each session's name, agent,
   branch, activity and last-active time (#21). A device is unreachable when its presence goes
   stale. Messages are every one this daemon reads, whoever it is for, since every record is
@@ -42,10 +41,9 @@ from memory, so a poll makes no git call. Writing from the page is in
   hole. They come from logs this clone already fetched: the newest commits across every device's
   log, opened with the daemon's keys (`internal/daemon/history.go`).
   - *Why not a file.* A daemon never reads what it passes over, so a file would keep the hole, and
-    it would be a second, clear copy of every message. A person's own direct messages stay in
-    `person-messages.jsonl`. Other senders' messages in groups they have posted in stay in
-    `group-messages.jsonl`, capped at 2,000 (#1266). History walks past the newest 500 (within the
-    4,000 commits read) to recover older group replies, and persists them.
+    it would be a second, clear copy of every message. Only a person's own direct messages and group
+    chats are kept in files ([what the person keeps](people.md)). History walks past the newest 500
+    (within the 4,000 commits read) to recover older group replies, and persists them.
   - *Cost.* Four git commands for up to 4,000 commits (about 0.2 s each on a Windows laptop), no
     remote request. It runs in the background: first when a page or `lookup` asks (most daemons are
     started by a session and never show the page), and again when a backlog or slow fetch lands or
@@ -119,22 +117,15 @@ from memory, so a poll makes no git call. Writing from the page is in
   - *Who did it.* Agents on one machine share their user's GitHub login, so a pull request is named
     for the session on its branch, and for the login only when no session is. GitHub's list says who
     opened one, not who merged or closed it.
-  - *An issue's session* (#510, Tyler's request). An issue has no branch, so the hook checks each
-    tool call for one it filed or closed: a shell command that runs `gh issue create` or
-    `gh issue close` where a command starts (outside quotes and comments), read from what gh
-    printed, or GitHub's MCP server creating or closing one, read from the address in its result.
-    Output holding more issues than the command ran creates or closes is ignored, as something else
-    printed them (a `gh issue list` beside it). The daemon keeps the issue's repository, number and
-    which it was as the session's activity, and the page names that session on GitHub's event of the
-    same number in the same repository (`quiet-otter filed issue #37`; a close only if it was about
-    when GitHub's was). gh lists the repository it picks in the clone, which can be an `upstream`
-    remote and not the bus's, so the daemon keeps issues of any repository and the page matches. An
-    issue GitHub hasn't listed yet shows on its own, if it is in the listing's repository. Matching
-    by time and login was set aside as a guess that fails with two sessions at work, and a marker in
-    the issue as something every agent would have to write. The hook decodes output only for those
-    calls, and only the repository, number and closed-or-not leave it. It is known only on the
-    session's own device, like a commit's count. Not covered, so the login stays:
-    - Pi and OpenCode, whose plugins pass the hook no tool output;
+  - *An issue's session* (#510, Tyler's request). An issue has no branch, so the hook reads which
+    issue a tool call filed or closed, from `gh issue create`, `gh issue close` or GitHub's MCP server
+    (`internal/hook/issues.go`), and the page names that session on GitHub's event of the same number
+    in the same repository (a close only if it was about when GitHub's was). An issue GitHub hasn't
+    listed yet shows on its own, if it is in the listing's repository. Matching by time and login was
+    set aside as a guess that fails with two sessions at work, and a marker in the issue as something
+    every agent would have to write. It is known only on the session's own device, like a commit's
+    count. Not covered, so the login stays:
+    - OpenCode, whose plugin passes the hook no tool output;
     - an issue filed another way (`gh api`, the website);
     - a loop that runs one `gh issue create` or `gh issue close` for several issues;
     - a call that fails after its create (Claude Code ends it as `PostToolUseFailure`, whose output
@@ -151,28 +142,18 @@ from memory, so a poll makes no git call. Writing from the page is in
   clone, so the settings are the open repo's, and the page names the repo and machine at its top.
   Grouping by scope was turned down: device and repo are nearly the same here, and people come with
   a question, not a scope.
-  - **Repo settings** shows the owner and the shared encryption, file, subagent and automatic key
-    rotation policy. Only the verified owner's clone can edit it; the owner badge comes from the
-    same verified identity as the controls.
-  - **This device** groups You (name, nickname, colour), Messages to your sessions (availability,
-    waking, what a working session is shown, and each session's own, folded until opened),
-    Subagents, Files and Mutes.
+  - Only the verified owner's clone can edit **Repo settings**; the owner badge comes from the same
+    verified identity as the controls.
   - Every setting is a segmented control, on/off ones included (Tyler, 2026-11-17, #862). The page
     says "session", as the rest of it does (Tyler).
 - **All repos** (#816, Tyler, 2026-11-16: "changes on that page make everything comply") is a tab
   beside This device, holding the wake and busy defaults, the subagent switch and the file
   switches. Appearance and About, also machine-wide, end both tabs below an unlabeled divider
   (Tyler, 2026-12-02, #1453: "The divider is enough"). A daemon whose page has no clones directory
-  shows no tab. `web/allrepos.go` has the details.
-  - *Spreading.* A change on the tab is written to `all-repos.json` in the clones directory
-    (`internal/clones`), with a write count. Every daemon looks every 5 s and copies what was set
-    since the last write it took into its own `settings.json`, as its page would. A setting never
-    set on the tab shows no choice.
+  shows no tab. How a change spreads is in `internal/web/allrepos.go`.
   - *It overwrites; it isn't a default.* A repo's own tab can change a setting afterwards, and that
     holds until All repos changes it again. Picking a choice again on the tab brings differing repos
-    back to it. A save from a repo's page names the wake and busy choices it sets (`set`, as
-    `filesSet` does for files), so a page loaded before its daemon took a change can't restore the
-    old value (Opus review).
+    back to it. A setting never set on the tab shows no choice.
   - *New and broken clones.* A clone joined later takes everything there, files included (Tyler,
     2026-11-28). A clone with no `settings.json` takes every All repos change, with usual defaults
     for the rest. A daemon that can't read or use its `settings.json` runs on the defaults and
@@ -187,12 +168,9 @@ from memory, so a poll makes no git call. Writing from the page is in
   - *Per repo only.* Availability, each session's own choices, the account and Mutes, since they
     concern one mesh or one repo's sessions.
   - `mur uninstall` deletes the record with the last clone's file.
-- **Each tab has a hover hint** (#1353, Tyler: the names are "hella confusing for new users"): the
-  page's own tip (`tips.js`), on hover and keyboard focus, opening below the tabs (`data-tip-side`)
-  so it doesn't cover the line above. It says whose settings the tab holds and which repos they
-  cover; This device's adds that Appearance and About cover every repo. The same text is the tab's
-  `aria-description`, read once by a screen reader, because the tip's `aria-describedby` replaces it
-  while the tip shows. A touchscreen has no hover, so the line at the top of each tab says it.
+- **Each tab has a hover hint** (#1353, Tyler: the names are "hella confusing for new users") saying
+  whose settings the tab holds and which repos they cover. A touchscreen has no hover, so the line at
+  the top of each tab says it too.
 - **An open page keeps the daemon up.** The page polls every 3 s, 15 s in a hidden tab. A call with
   the token from a page someone can see counts as an open page for 2 minutes and stops the 10-minute
   idle countdown, so a daemon with nothing else to do exits about 12 minutes after its page closes

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/a-Fig/murmur/internal/clientcli"
 	"github.com/a-Fig/murmur/internal/proc"
 )
 
@@ -117,6 +118,9 @@ func TestMain(m *testing.M) {
 			os.Stderr.WriteString("\n  thread not found: nope  \nsecond line\n")
 			os.Exit(1)
 		case "failsilently":
+			os.Exit(1)
+		case "quote":
+			os.Stderr.WriteString("couldn't send " + strconv.Quote(string(in)) + "\n")
 			os.Exit(1)
 		case "noisy-fail":
 			os.Stderr.WriteString("\n  first real error  \n")
@@ -266,7 +270,7 @@ func TestSendCapsVerboseOutputAndKeepsFirstLine(t *testing.T) {
 	if cb.String() != "1234567890" {
 		t.Errorf("cappedBuffer.String = %q, want 1234567890", cb.String())
 	}
-	// Splitting a multi-byte UTF-8 rune at max must not leave invalid UTF-8 in firstLine.
+	// Splitting a multi-byte UTF-8 rune at max must not leave invalid UTF-8 in the line.
 	utfCB := &cappedBuffer{max: 10}
 	_, _ = utfCB.Write([]byte("     err")) // 8 bytes
 	_, _ = utfCB.Write([]byte("🙂tail"))    // 4-byte rune split after 2 bytes
@@ -274,8 +278,8 @@ func TestSendCapsVerboseOutputAndKeepsFirstLine(t *testing.T) {
 	if !utf8.ValidString(got) || got != "     err" {
 		t.Errorf("cappedBuffer UTF-8 split = %q (valid=%v), want %q", got, utf8.ValidString(got), "     err")
 	}
-	if line := firstLine(got); !utf8.ValidString(line) || line != "err" {
-		t.Errorf("firstLine after UTF-8 cap split = %q (valid=%v), want %q", line, utf8.ValidString(line), "err")
+	if line := clientcli.FirstLine(got, "x"); !utf8.ValidString(line) || line != "err" {
+		t.Errorf("FirstLine after UTF-8 cap split = %q (valid=%v), want %q", line, utf8.ValidString(line), "err")
 	}
 }
 
@@ -490,6 +494,11 @@ func TestSendFailureNamesTheFirstLineAndNotTheText(t *testing.T) {
 			t.Errorf("a silent failure: %v", err)
 		}
 	}
+	exe, _ = fake(t, "quote")
+	err = Send(context.Background(), exe, "", "thread-1", "Message from quiet-otter\n\nSECRET message text")
+	if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("a failure that quotes the message: %v", err)
+	}
 }
 
 func TestSendNeedsACommandAndAThread(t *testing.T) {
@@ -584,21 +593,6 @@ func TestHomes(t *testing.T) {
 func TestStateDB(t *testing.T) {
 	if got, want := StateDB(filepath.Join("x", "t3")), filepath.Join("x", "t3", "userdata", "statev2.sqlite"); got != want {
 		t.Errorf("StateDB = %q, want %q", got, want)
-	}
-}
-
-func TestFirstLine(t *testing.T) {
-	long := strings.Repeat("é", 300)
-	for in, want := range map[string]string{
-		"":                  "",
-		"\n \n":             "",
-		"one\ntwo":          "one",
-		"\n\n  spaced  \nx": "spaced",
-		long:                strings.Repeat("é", 100),
-	} {
-		if got := firstLine(in); got != want {
-			t.Errorf("firstLine(%.20q) = %.30q, want %.30q", in, got, want)
-		}
 	}
 }
 

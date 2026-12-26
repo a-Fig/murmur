@@ -38,14 +38,13 @@ own session.
   list another device's person under their name only if that name reaches them (#350).
 - **A person's direct message wakes a session past the "Within" window**, because they are waiting
   for an answer. It doesn't wake past Never, which a person also chose, nor past do not disturb,
-  unless the person is the session's own device's, whose messages do not disturb never holds (#777).
+  except from the session's own device's person ([modes](modes.md#do-not-disturb)).
   A broadcast from a person wakes nothing extra: one sentence shouldn't wake every idle session on
   the mesh. The turn says who it is from, that they see only what the agent sends, and how to answer.
 - **That explanation comes once** (#345, Tyler, 2026-11-09): only the first message a session is
-  given whole from a person carries it, by any route. Later ones end with the line an agent's
-  message does, since a long line on every message is noise. What each session has been told is kept
-  in `state.json` by its name, so it outlasts restarts, and a message counts once it reached the
-  session.
+  given whole from a person carries it, by any route, since a long line on every message is noise.
+  What each session has been told is kept in `state.json` by its name, so it outlasts restarts, and a
+  message counts once it reached the session.
 - **What the person keeps.** Direct messages to and from them go to `.git/murmur/person-messages.jsonl`
   (the last 2,000), and other senders' messages in group chats they have posted in go to
   `.git/murmur/group-messages.jsonl` (their own 2,000-message cap, #1266), both apart from the
@@ -71,5 +70,6 @@ own session.
   changes, errors and new messages are said once, through one polite live region outside the rebuilt
   tree.
 
-Desktop notifications aren't built: the page's port is random, so a browser would ask permission
-again after each daemon restart. The tab's title carries the unread count instead.
+A browser tab gives no desktop notifications: the page's port is random, so a browser would ask
+permission again after each daemon restart. The tab's title carries the unread count instead.
+[`mur app`](desktop.md) does notify.

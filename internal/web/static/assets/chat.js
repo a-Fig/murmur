@@ -284,6 +284,7 @@ function rich(text) {
     const num = /^\s*\d+[.)] +/;
     if (bullet.test(line) || num.test(line)) {
       const re = bullet.test(line) ? bullet : num;
+      const start = re === num && parseInt(line, 10); // a blank line between items makes a list of each
       const items = [];
       while (i < lines.length && lines[i].trim()) {
         if (re.test(lines[i])) items.push(lines[i].replace(re, ""));
@@ -291,7 +292,7 @@ function rich(text) {
         else break;
         i++;
       }
-      out.push(h(re === bullet ? "ul" : "ol", null, items.map((t) => h("li", null, inline(t)))));
+      out.push(h(re === bullet ? "ul" : "ol", { start, class: start + items.length > 100 && "long-numbers" }, items.map((t) => h("li", null, inline(t)))));
       continue;
     }
     if (!line.trim()) {
