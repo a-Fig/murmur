@@ -54,13 +54,12 @@ type sentRecord struct {
 	// sent is dropped with it.
 	Marks map[string]markRecord `json:"marks,omitempty"`
 	// Tell is, for an agent's message whose sender asked to be told how far it got (#276), the
-	// state it asked about: delivered or read. Asker is the sender's address, Subject the message's,
-	// and Told says the sender has been told, which happens once. The page shows no ticks for such
-	// a message: the page's ticks are for its person's messages.
+	// state it asked about: delivered or read. Asker is the sender's address, Subject the message's.
+	// The record goes once the sender has been told (tellLocked). The page shows no ticks for such a
+	// message: the page's ticks are for its person's messages.
 	Tell    string `json:"tell,omitempty"`
 	Asker   string `json:"asker,omitempty"`
 	Subject string `json:"subject,omitempty"`
-	Told    bool   `json:"told,omitempty"`
 }
 
 // queuedMark adds the sender's device for recipient-scoped receipts. It stays in local state.
@@ -290,7 +289,7 @@ func (d *Daemon) trimSentLocked(just string) {
 	for id, rec := range d.st.Sent {
 		switch {
 		case id == just:
-		case rec.Tell != "" && !rec.Told:
+		case rec.Tell != "":
 			waiting = append(waiting, id)
 		default:
 			kept = append(kept, id)

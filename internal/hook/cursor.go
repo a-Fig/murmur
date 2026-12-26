@@ -2,7 +2,6 @@ package hook
 
 import (
 	"strings"
-	"time"
 
 	"github.com/a-Fig/murmur/internal/here"
 )
@@ -89,5 +88,5 @@ func nameServer(in input, pids []int) {
 	if len(mine) != 1 || mine[0].Native != "" || !here.CursorCLI(mine[0].ClientPID) {
 		return
 	}
-	here.Name(dir, mine[0], in.SessionID, time.Now())
+	here.Name(dir, mine[0], in.SessionID)
 }

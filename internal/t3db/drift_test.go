@@ -129,8 +129,8 @@ func timed(t *testing.T, read func()) {
 	}
 }
 
-// reader is one of the three readers, which all read through queryOne, as the tests ask it about
-// the one thread drifted makes: what it reads, and what it answers there.
+// reader is one of the three readers, as the tests ask it about the one thread drifted makes: what
+// it reads, and what it answers there.
 type reader struct {
 	name string
 	read func(home string) (any, error)
@@ -154,8 +154,11 @@ var readers = []reader{
 		gaveUpWithin: 5 * time.Second,
 	},
 	{
-		name:         "TitleOf",
-		read:         func(home string) (any, error) { return TitleOf(context.Background(), "", home, "t1") },
+		name: "TitlesOf",
+		read: func(home string) (any, error) {
+			titles, errs := TitlesOf(context.Background(), "", home, []string{"t1"})
+			return titles["t1"], errs["t1"]
+		},
 		want:         "A title",
 		reads:        map[string][]string{threadsTable: {"thread_id", "title"}},
 		unread:       map[string][]string{threadsTable: {"payload_json", "archived_at"}},

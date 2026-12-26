@@ -98,6 +98,8 @@ func (d *Daemon) refreshTitles(ctx context.Context) {
 			known bool
 			err   error
 		)
+		// A session in T3 is read from T3 only: its own client's name for the conversation is another
+		// title, and the two would take turns showing.
 		if r := j.route; r.T3CLI != "" {
 			if r.T3Thread != "" {
 				res := t3Read[t3Group{cli: r.T3CLI, home: r.T3Home}][r.T3Thread]
@@ -139,24 +141,12 @@ func (d *Daemon) refreshTitles(ctx context.Context) {
 	}
 }
 
-// readTitle reads the title of the conversation a session is in. known is false when the session
-// gives nothing to find it by: not in T3 with its thread found, no Codex thread ID or Pi session
-// file, no transcript. Outside T3 the title of an agent other than Claude Code, Codex or Pi isn't
-// read.
-// A session in T3 is read from T3 only: its own client's name for the conversation is another
-// title, and the two would take turns showing.
+// readTitle reads the title of the conversation a session outside T3 is in. known is false when the
+// session gives nothing to find it by: no Codex thread ID or Pi session file, no transcript. The
+// title of an agent other than Claude Code, Codex or Pi isn't read.
 func readTitle(ctx context.Context, j titleJob) (raw string, known bool, err error) {
 	r := j.route
 	switch {
-	case r.T3CLI != "":
-		if r.T3Thread == "" {
-			return "", false, nil
-		}
-		raw, err = t3db.TitleOf(ctx, r.T3CLI, r.T3Home, r.T3Thread)
-		if errors.Is(err, t3db.ErrNotFound) {
-			return "", true, nil // T3 has the thread's row not yet, or no more: no title
-		}
-		return raw, true, err
 	case r.Native != "" && isPi(j.agent):
 		// Pi's own ID for the session is its session file, which holds the name (#1146).
 		raw, err = title.Pi(r.Native)

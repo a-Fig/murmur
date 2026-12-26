@@ -127,7 +127,7 @@ func TestOnlyTheNewestSentMessagesKeepReceipts(t *testing.T) {
 }
 
 // A message an agent still waits to be told of isn't pushed out by the person's 200 (#748): it
-// goes when its sender is told. One whose sender has been told counts with the rest.
+// goes when its sender is told.
 func TestAMessageWaitedOnOutlastsTheNewestSent(t *testing.T) {
 	d := receiptDaemon(t)
 	d.savesHeld = true // thousands of records, each a save of them all
@@ -141,16 +141,11 @@ func TestAMessageWaitedOnOutlastsTheNewestSent(t *testing.T) {
 	}
 	waited := sent(0)
 	d.st.Sent[waited].Tell, d.st.Sent[waited].Asker = bus.MarkRead, "here-0001/aaaaaa"
-	told := sent(1)
-	d.st.Sent[told].Tell, d.st.Sent[told].Told = bus.MarkRead, true
 	for i := range maxSent + 5 {
-		sent(i + 2)
+		sent(i + 1)
 	}
 	if d.st.Sent[waited] == nil {
 		t.Error("the message its sender waits to be told of was pushed out")
-	}
-	if d.st.Sent[told] != nil {
-		t.Error("a message whose sender was told outlasted newer ones")
 	}
 	if len(d.st.Sent) != maxSent+1 {
 		t.Errorf("kept %d, want the newest %d and the one waited on", len(d.st.Sent), maxSent)
@@ -164,7 +159,7 @@ func TestAMessageWaitedOnOutlastsTheNewestSent(t *testing.T) {
 	}
 	n := 0
 	for _, rec := range d.st.Sent {
-		if rec.Tell != "" && !rec.Told {
+		if rec.Tell != "" {
 			n++
 		}
 	}

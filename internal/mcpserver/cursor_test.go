@@ -126,7 +126,7 @@ func TestNamedOnlyForTheProcesssOneServer(t *testing.T) {
 	if got, shared := namedOnly(dir, self); got != "" || shared {
 		t.Errorf("before the hook: %q, shared %v", got, shared)
 	}
-	here.Name(dir, self, "chat-1", time.Now())
+	here.Name(dir, self, "chat-1")
 	if got, shared := namedOnly(dir, self); got != "chat-1" || shared {
 		t.Errorf("one server: %q, shared %v", got, shared)
 	}
@@ -193,7 +193,7 @@ func TestOnlyCursorsCommandLineWaitsForItsHook(t *testing.T) {
 			if n := f.helloCount(); n != 0 {
 				t.Fatalf("registered %d times before the hook named the chat", n)
 			}
-			if err := here.Name(hdir, rec, "chat-cli", time.Now()); err != nil {
+			if err := here.Name(hdir, rec, "chat-cli"); err != nil {
 				t.Fatal(err)
 			}
 			waitFor(t, "the server to register", func() bool { return f.helloCount() > 0 })

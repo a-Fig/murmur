@@ -28,8 +28,6 @@ type macNative struct {
 	win objc.ID // the app's window, an NSWindow
 }
 
-func beforeWindow() (after func()) { return func() {} }
-
 // systemTellsFront: macOS says whether Murmur is the active app, so the page is told (#638).
 const systemTellsFront = true
 
