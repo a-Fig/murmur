@@ -49,9 +49,6 @@ func TestAMessageWithNoBodyIsReadWhenTheHookShowsIt(t *testing.T) {
 }
 
 // A hook from before Whole prints only the notice, so the message stays unread for it, as before.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestAnOlderHookKeepsAMessageWithNoBodyUnread(t *testing.T) {
 	remote := newRemote(t)
 	b := newDevice(t, remote)
@@ -74,9 +71,6 @@ func TestAnOlderHookKeepsAMessageWithNoBodyUnread(t *testing.T) {
 
 // A message with a body is told of by its subject, and given whole when the turn ends. That turn
 // says a notice told of it, so the agent doesn't take it for a second message.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestATurnSaysItsMessageWasToldOfBefore(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

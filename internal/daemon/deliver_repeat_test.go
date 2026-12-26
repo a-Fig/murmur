@@ -24,7 +24,9 @@ import (
 // by the code that queues another device's (advanceMesh, queueLocked), called once its push lands
 // where another device's waits for a fetch; and a daemon that starts again reads its own ref back
 // as it reads any other device's. A second device only added its git and the wait for the two to
-// see each other: about two thirds of the git these tests started.
+// see each other: about two thirds of the git these tests started. The package's other one-device
+// delivery tests rest on the same reason.
+//
 // The T3 row of TestMessageIsHandedOverAsATurnThroughItsRoute keeps a message from another device
 // going in as a turn. A `t3` that took the message and then failed, as one does that times out or
 // has its output lost after T3 accepted it, is not run again, past the retry wait: that is the T3
@@ -93,9 +95,9 @@ func TestAHandoffThatMayHaveLandedIsNotRepeatedAfterARestart(t *testing.T) {
 
 // A message is not handed over unless the mark that it was has been saved: a mark that couldn't be
 // would leave a restart nothing to find, and the turn would be sent again (#82). Nothing was sent,
-// so it isn't a failed handoff either: it is handed over once saves work again. Marked as failed, it
-// never was, and a session with no hook to tell it of the message (a command-only one, #927) heard
-// of it only from its inbox (#952).
+// so it isn't a failed handoff either (#952): it is handed over once saves work again. A session
+// with no hook to tell it of the message (a command-only one, #927) would hear of a failed one only
+// from its inbox.
 func TestAMessageIsHandedOverOnlyOnceItsMarkCanBeSaved(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -164,12 +166,12 @@ func TestAHandoffThatNeverStartsFallsBackToTheNotice(t *testing.T) {
 
 // blockSaves makes every later save of path fail, by putting a directory, with a file in it, at
 // path itself: each save writes a temporary file of its own (atomicfile) and then renames it over
-// path, which no system does over a directory that isn't empty. A blocker at a fixed temporary
-// name, as there was, no longer stands in a save's way (#1561). The file that was there goes: the
-// daemon keeps its state in memory and saves all of it once saves work. The daemon may be saving
-// right then (#442), and a save can put a new file at path between the removal and the rename, or
-// hold path open on Windows: both are tried again until the directory is in place. The daemon reads
-// path only when it starts, so nothing else sees the directory.
+// path, which no system does over a directory that isn't empty. A blocker at a fixed temporary name
+// wouldn't stand in a save's way (#1561). The file that was there goes: the daemon keeps its state
+// in memory and saves all of it once saves work. The daemon may be saving right then (#442), and a
+// save can put a new file at path between the removal and the rename, or hold path open on Windows:
+// both are tried again until the directory is in place. The daemon reads path only when it starts,
+// so nothing else sees the directory.
 func blockSaves(t *testing.T, path string) {
 	t.Helper()
 	staged := path + ".blocker"

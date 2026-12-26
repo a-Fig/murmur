@@ -571,9 +571,6 @@ func TestMessageIsHandedOverAsATurnThroughItsRoute(t *testing.T) {
 // A session in T3 is reached through T3, whatever else its route names: a messaging socket in its
 // environment is T3's, and T3 may not take a turn it didn't start; a client command line would put
 // the message where T3 doesn't show it.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestSessionInT3IsReachedThroughT3Alone(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -618,9 +615,6 @@ func TestSessionInT3IsReachedThroughT3Alone(t *testing.T) {
 // out of the inbox, until it is next resumed, so a message sent then is not handed over. The
 // command line is run only for a conversation the client has named: Codex's server learns its
 // thread from its first tool call, and until then there is nowhere to queue.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestHandoffNeedsARunningSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -670,9 +664,6 @@ func TestHandoffNeedsARunningSession(t *testing.T) {
 // reached. A call that ran and then failed is not made
 // again: it may have come after T3 took the message (see deliver_repeat_test.go). A socket that
 // can't be written to is tried once more before that.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestFailedHandoffFallsBackToTheNotice(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -856,9 +847,6 @@ func TestNameFollowsTheT3Thread(t *testing.T) {
 // A session that finds its thread after it registered (the MCP server reads T3's database in the
 // background) keeps its name, and from then on takes messages as turns, including one that came
 // while the thread was unknown.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestSessionThatFindsItsThreadLaterIsHandedItsMessages(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
