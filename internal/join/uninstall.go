@@ -61,9 +61,8 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 	}
 
 	// Each clone is left first, so that nothing still joined is left with no server to serve it.
-	// A clone whose leave didn't take its consent away stops the uninstall there. done are the
-	// clones whose cleanup finished, by ID: only their records are deleted, so that a rerun finds
-	// the rest (Sol's reviews of #409). seen has those whose cleanup didn't finish too.
+	// done are the clones whose cleanup finished, by ID: only their records are deleted, so that a
+	// rerun finds the rest. seen has those whose cleanup didn't finish too.
 	seen, done := map[string]bool{}, map[string]clones.Clone{}
 	for _, c := range joined {
 		ok, err := e.leaveClone(ctx, &r, record, c)
@@ -194,9 +193,8 @@ func Uninstall(ctx context.Context, e Env, leave bool) (Report, error) {
 }
 
 // refuseOwners stops an uninstall while a clone on the record owns its repo's mesh, unless OwnerOK
-// says to go ahead (#1287). Uninstalling keeps the clone's keys, but its report says the daemon's
-// folder can go, and it takes away the command that would hand ownership on; so it asks first,
-// where a leave only warns.
+// says to go ahead (#1287): uninstalling takes away the command that would hand ownership on, so it
+// asks first, where a leave only warns.
 func (e Env) refuseOwners(record string) error {
 	if e.OwnerOK || e.OwnsMesh == nil {
 		return nil
@@ -227,7 +225,7 @@ func plural(n int, one, many string) string {
 // sameDir groups homes by their configuration: two homes in one directory are one file to edit.
 // Codex's can be (a home named by CODEX_HOME that is also the default, see sameCodexKey), and its
 // hook's trust is then under both spellings. The directory is compared as the file system sees it,
-// so that a link, a junction or a short name to the same home groups with it (Sol's review of #409).
+// so that a link, a junction or a short name to the same home groups with it.
 func sameDir(hs []agentHome) [][]agentHome {
 	var out [][]agentHome
 	for _, h := range hs {
@@ -724,12 +722,11 @@ func removeShared(dir string, s shared, remove func(name string) error) (kept in
 
 // removeUserFolder deletes Murmur's folder in the user's config directory, which holds the record
 // of this machine's clones (removeRecord's), the records MCP servers publish of themselves
-// (internal/here), and `id`, the random user ID the daily check-ins of 0.2.3 to 0.2.x sent, which
-// nothing reads since #199 (#430). The records of servers that have exited go, and the folder with
-// them; a server still running keeps its record, since it reads its moves there until its session
-// ends, and the folder stays for it. What stays is returned, for the report's "Left for you". A
-// folder a test or a user named in place of the default one (clones.DirEnv, brand.SessionsDirEnv)
-// is left alone: it may not be Murmur's to delete. rec is what became of the record.
+// (internal/here), and `id`, which nothing reads (#199, #430). A server still running keeps its
+// record, since it reads its moves there until its session ends, and the folder stays for it. What
+// stays is returned, for the report's "Left for you". A folder a test or a user named in place of
+// the default one (clones.DirEnv, brand.SessionsDirEnv) is left alone: it may not be Murmur's to
+// delete. rec is what became of the record.
 //
 // see is empty, or where the report says more about clones that may be recorded in the folder:
 // then it doesn't say to delete anything.
@@ -960,11 +957,10 @@ type codexConfig struct {
 // unregisterCodex takes Murmur's server, hook and the hook's trust out of every Codex home in
 // groups (each group one directory, sameDir). Codex keys a hook's trust by its group's place in its
 // event's list, so taking Murmur's group out moves the user's own groups after it up one, and their
-// trust entries are moved with them, as join keeps its group in place for the same reason
-// (editCodexHooks). Once hooks.json is written without Murmur's groups, nothing tells a rerun where
-// they were, so every edit is made before any is written, a hooks.json or config.toml that two
-// homes share (links to a dotfiles repository's) is edited once with what each home needs, and the
-// hooks.json files go back as they were if a config.toml can't be written (Sol's reviews of #409).
+// trust entries are moved with them. Once hooks.json is written without Murmur's groups, nothing
+// tells a rerun where they were, so every edit is made before any is written, a hooks.json or
+// config.toml that two homes share is edited once with what each home needs, and the hooks.json
+// files go back as they were if a config.toml can't be written.
 func (e Env) unregisterCodex(_ context.Context, groups [][]agentHome) (did, notes []string, err error) {
 	var files []*codexHooksFile
 	var configs []*codexConfig

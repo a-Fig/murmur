@@ -22,10 +22,10 @@ import (
 // hooks from config/hooks.json ({<hook name>: {<event>: [handlers]}}), each for every project. All
 // of this is from the documentation built into Antigravity's harness (1.4.5, read 2026-11-15).
 //
-// T3 Code runs it with a home of its own for each provider instance, which it says isolates
-// credentials, hooks and MCP servers: <T3's userdata>/providers/antigravity/<sha256 of the
-// instance's ID, in hex> (T3's resolveAntigravityInstanceDirectories, seen on T3 0.1.x). Nothing in
-// T3's settings moves it. Join registers each initialized instance and the standalone install.
+// T3 Code runs it with a home of its own for each provider instance: <T3's
+// userdata>/providers/antigravity/<sha256 of the instance's ID, in hex> (T3's
+// resolveAntigravityInstanceDirectories, seen on T3 0.1.x). Join registers each initialized
+// instance and the standalone install.
 const (
 	antigravityCLI = "antigravity-cli"
 	antigravityACP = "antigravity-acp"

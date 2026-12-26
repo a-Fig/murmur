@@ -39,18 +39,8 @@ import (
 //     `opencode --version` says 2, and version 1's everywhere else, a version it can't learn
 //     included: that one loads in both.
 //
-// Both versions install as `opencode`; OpenCode 2's npm package also installs `opencode2`, which
-// 1.19.5's error names. The rest is the same for both:
-//
-//   - OpenCode starts one server process per server and directory, which every session there
-//     shares. OpenCode 2 names the session in each call's _meta (see internal/mcpserver,
-//     sharedAgent); OpenCode 1 names none, and its plugin names the process's sessions as one
-//     (opencodeplugin.go). The process gets OpenCode's environment, T3CODE_CLI_PATH included when
-//     T3 started OpenCode.
-//   - With both opencode.json and opencode.jsonc there, OpenCode reads the .jsonc last, and its
-//     entries win (Codex's review of #136, 2026-11-01): join writes there.
-//   - It watches its config: a server added while it runs connects within seconds, and a session
-//     already open has its tools from its next turn (seen on 2.2.0).
+// With both opencode.json and opencode.jsonc there, OpenCode reads the .jsonc last, and its entries
+// win: join writes there.
 
 var openCodeArgs = []string{"mcp", "--agent", "opencode"}
 
@@ -351,7 +341,7 @@ func editOpenCode(text string, shape openCodeShape, entry *jsonedit.Object, main
 	if !main {
 		// OpenCode 1 merges "permission" keeping each key where the file read first has it, so a
 		// "murmur_*" there would stay ahead of a "*" after it, wherever join puts its own: it goes
-		// (Sol's second review of #396; OpenCode's config.ts and remeda's mergeDeep, 1.19.5).
+		// (OpenCode's config.ts and remeda's mergeDeep, 1.19.5).
 		if !shape.v2() {
 			for _, s := range []step{
 				func(t string) (string, bool, error) { return jsonedit.DeleteIn(t, openCodeV1Rule) },
@@ -416,8 +406,8 @@ func deleteIfEmpty(text string, path []string) (string, bool, error) {
 	return jsonedit.DeleteIn(text, path)
 }
 
-// openCodeRemoval names Murmur's entries, of either shape, in each of the two files (Codex's second
-// review of #136: join keeps an entry in each when both are there).
+// openCodeRemoval names Murmur's entries, of either shape, in each of the two files: join keeps one
+// in each when both are there.
 func openCodeRemoval(_ Env, h agentHome) string {
 	var steps []string
 	for _, name := range []string{"opencode.json", "opencode.jsonc"} {

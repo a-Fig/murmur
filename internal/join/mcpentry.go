@@ -24,9 +24,8 @@ import (
 // server's tools (#1213). Join refuses it before it edits the file or writes any approval, and
 // uninstall leaves it.
 //
-// Antigravity and Muse get the same merge through mergeServerEntry, for their own shapes (#1364),
-// and refuse a remote entry as well. Their uninstalls take the whole entry out without listing the
-// user's fields that went with it. OpenCode's join still replaces its entry whole (#1412).
+// Antigravity and Muse get the same merge through mergeServerEntry, for their own shapes (#1364).
+// OpenCode's join replaces its entry whole (#1412).
 
 // errRemoteServer is a `murmur` entry in mcp.json that is a remote server.
 var errRemoteServer = errors.New(`"mcpServers.` + brand.MCPServer + `" is a remote server (it has a url, or a type other than stdio), not a local one ` +
@@ -112,11 +111,10 @@ type entrySpec struct {
 	errRemote error
 }
 
-// mergeServerEntry is mergeMCPServer for an agent whose entry has another shape. A new entry is s's
-// whole; on one that is there, join sets the owned fields, takes out the
-// fields s drops, and keeps every other field. An owned field inside an object that is null (an
-// "env": null) is set as if the object were missing. An entry that isn't an object, a null one
-// included, is an error, as for Cursor and Kiro; a remote one is s's errRemote. Both are found
+// mergeServerEntry is mergeMCPServer for an agent whose entry has another shape. On an entry that
+// is there, join sets the owned fields, takes out the fields s drops, and keeps every other field.
+// An owned field inside an object that is null (an "env": null) is set as if the object were
+// missing. An entry that isn't an object is an error, and a remote one is s's errRemote, both found
 // before anything changes.
 func mergeServerEntry(text string, s entrySpec) (out string, changed, added bool, err error) {
 	raw, found, err := jsonedit.GetIn(text, s.path)

@@ -12,14 +12,11 @@ import (
 )
 
 // A join run to test it, in a home made for the test in the temporary folder, still reads the
-// variables of the shell it runs in. On 2026-11-21 one run by a review agent in T3 followed
-// CLAUDE_CONFIG_DIR and T3's settings (found through T3CODE_HOME) out of its test home, and rewrote
-// the user's own Claude Code and Antigravity configurations to run a test build that was deleted
-// afterwards. Every new session then failed to join, with no error anywhere a person would look
-// (#995). So while the home is inside the temporary folder, join and uninstall leave alone every
-// configuration outside that folder, and say which variable pointed there. Nobody's real home is in
-// the temporary folder, so a user never meets this; --outside-home lifts it for whoever does (a
-// container whose HOME is under /tmp, say).
+// variables of the shell it runs in, and could point the user's own agents at a test build (#995,
+// docs/testing.md). So while the home is inside the temporary folder, join and uninstall leave
+// alone every configuration outside that folder, and say which variable pointed there.
+// --outside-home lifts it for whoever has a real home there (a container whose HOME is under /tmp,
+// say).
 
 // scratchHome is the home this process was given when that is a folder inside the temporary
 // folder, as a test's is, and "" otherwise or with OutsideHome. HOME and USERPROFILE count as well

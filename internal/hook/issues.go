@@ -16,12 +16,9 @@ import (
 
 // The GitHub issues a tool call filed or closed (#510), so that the page's Recent view can name the
 // session that did it: GitHub says only which login opened an issue, and the agents on one machine
-// share their user's. The hook reads them from the call's input and output, which an agent's hook
-// is given after the call: Claude Code's PostToolUse as tool_input and tool_response, Codex's under
-// the same names (codex-rs hooks, rust-v0.169.0), Grok's as toolInput, with tool_response beside its
-// own toolResult (Grok Build's docs/user-guide/10-hooks.md, read 2026-11-15). Murmur's Pi extension
-// passes them under Claude Code's names for a shell or MCP call, its result shaped as an MCP tool's:
-// Pi's content blocks, and isError (#864). OpenCode's plugin passes neither, so an issue its sessions file shows under the login.
+// share their user's. The hook reads them from the call's input and output, whose names in each
+// agent's payload are in docs/design/clients.md, "What the hook reads of a tool call" (codex-rs
+// hooks, rust-v0.169.0; Grok Build's docs/user-guide/10-hooks.md, read 2026-11-15).
 //
 // Only calls of a known shape are read: a shell command that runs `gh issue create` or `gh issue
 // close`, and an MCP tool of GitHub's server that creates an issue or closes one. Any other call's

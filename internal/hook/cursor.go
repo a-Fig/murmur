@@ -8,9 +8,9 @@ import (
 )
 
 // Cursor's hook (#922). Join puts `mur hook cursor` in ~/.cursor/hooks.json, which Cursor runs in
-// every project. Read in the source of cursor-agent 2026.11.22-e9042b2 and of @cursor/sdk 1.3.1, the
-// SDK T3 Code runs Cursor with, and in cursor.com/docs/agent/hooks (2026-11-22); not yet seen run,
-// as no Cursor account was at hand:
+// every project. Read in the source of cursor-agent 2026.11.22-e9042b2 and of @cursor/sdk 1.3.1,
+// the SDK T3 Code runs Cursor with, and in cursor.com/docs/agent/hooks (2026-11-22); not yet seen
+// run:
 //
 //   - Every payload has conversation_id, the chat's ID across its turns (Cursor sets session_id to
 //     it too), hook_event_name in Cursor's camelCase, cursor_version and workspace_roots. Tool
@@ -20,14 +20,12 @@ import (
 //     prompt, with the prompt. Both, and postToolUse, take additional_context, which goes into the
 //     model's context.
 //   - stop comes at a turn's end, with status "completed", "aborted" or "error". A followup_message
-//     in its answer is submitted as the next user message, so the chat goes on; Cursor stops asking
-//     after loop_limit of them in a row (5 by default).
+//     in its answer is submitted as the next user message, at most loop_limit of them in a row (5 by
+//     default).
 //
-// Cursor also runs Claude Code's hooks from ~/.claude/settings.json, the "third-party" setting
-// that is on by default, under its own event names, so Claude Code's hook (agent "") steps aside
-// for a payload with cursor_version. Cursor gives its MCP servers no conversation ID, only a few
-// variables (PATH, the home's), so this hook names the conversation to the session's server
-// (nameServer), which takes its ID from it.
+// Cursor also runs Claude Code's hooks by default, so Claude Code's hook (agent "") steps aside for
+// a payload with cursor_version. Cursor gives its MCP servers no conversation ID, so this hook
+// names the conversation to the session's server (nameServer). docs/design/clients.md has the rest.
 
 // fromCursor puts what Cursor's payload says in Claude Code's fields, and says whether the hook
 // acts on the event.

@@ -27,17 +27,14 @@ import (
 //     between turns) and its MCPConnection handles notifications/tools/list_changed. Stdio MCP
 //     servers inherit process.env (minus bash function exports), so inside T3 Code
 //     `mur mcp --agent kiro` inherits T3CODE_THREAD_ID, T3CODE_CLI_PATH and T3CODE_HOME directly.
-//   - Tool approval: V3 accepts `autoApprove` in mcp.json schema-wise but treats it as an unused
-//     field. Instead, V3 enforces policy rules from <dir>/settings/permissions.yaml if present, else
-//     <dir>/settings/permissions.json (plain JSON, requiring a top-level "rules" array). Each MCP
-//     tool call checks capability "mcp" against resource path "<serverName>/<toolName>", so a rule
-//     with capability "mcp", match ["murmur/*"], effect "allow" allows all of Murmur's tools without
-//     prompting in Supervised or standalone CLI sessions. (In T3 Full Access mode, autopilot is on.)
-//     Kiro's policy schema has no predicate to bind a rule to a server's executable path, so in a
-//     trusted workspace a project .kiro/settings/mcp.json server also named "murmur" inherits this
-//     allow rule (the same model as Claude Code, Grok and Antigravity). Because Kiro ignores
-//     permissions.json whenever permissions.yaml exists, join and uninstall both leave
-//     permissions.json alone when permissions.yaml is present.
+//   - Tool approval: V3 ignores `autoApprove` in mcp.json. It reads rules from
+//     <dir>/settings/permissions.yaml if present, else <dir>/settings/permissions.json (plain JSON,
+//     requiring a top-level "rules" array), and checks each MCP tool call's capability "mcp" against
+//     "<serverName>/<toolName>": a rule with match ["murmur/*"] and effect "allow" allows all of
+//     Murmur's tools. No rule can name a server's executable, so in a trusted workspace a project's
+//     own server named "murmur" gets this one too (as with Claude Code, Grok and Antigravity).
+//     Because Kiro ignores permissions.json whenever permissions.yaml exists, join and uninstall
+//     both leave permissions.json alone then.
 
 var kiroArgs = []string{"mcp", "--agent", "kiro"}
 
@@ -381,9 +378,9 @@ func hasNonEmptyList(o *jsonedit.Object, key string) bool {
 }
 
 // removeKiroAllow removes kiroAllowPattern from MCP allow rules in Kiro's permissions.json text.
-// Because Kiro's addUserRule merges single-match rules of the same capability and effect into one
-// rule's match list, a rule with other patterns keeps them; one with only kiroAllowPattern is
-// removed. The top-level "rules" array stays even when empty, since Kiro requires it.
+// Kiro's addUserRule merges rules of one capability and effect into one match list, so a rule with
+// other patterns keeps them. The top-level "rules" array stays even when empty, since Kiro requires
+// it.
 func removeKiroAllow(text string) (out string, changed bool, err error) {
 	doc, err := jsonedit.Parse([]byte(text))
 	if err != nil {

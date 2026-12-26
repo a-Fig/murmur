@@ -15,85 +15,39 @@ import (
 )
 
 // OpenCode 2 has no hooks of Claude Code's kind, so join writes a plugin of Murmur's own into its
-// config directory's plugins/, which OpenCode loads in its server with no entry in opencode.json
-// (#431, #205). It brings a session its messages as Murmur's hook does in Claude Code (#202): it
-// runs `mur hook --agent opencode` at the same moments, with Claude Code's event names and
-// OpenCode's session ID, which is the ID the shared MCP server registers the session by
-// (internal/mcpserver, sharedAgent). Seen on OpenCode 2.2.0, 2026-11-12, with `opencode run
-// --standalone` against a scratch config (the PR that added this says what was run):
+// config directory's plugins/, which OpenCode loads with no entry in opencode.json (#431, #205). It
+// runs `mur hook --agent opencode` at the moments Claude Code's hook runs. What it does for a
+// session, and what isn't covered, is in docs/design/clients.md, "OpenCode 2's plugin" and
+// "OpenCode 1's plugin". What it relies on in OpenCode 2 (seen on 2.2.0, 2026-11-12):
 //
-//   - ctx.tool.hook("execute.after") fires after each tool call and is PostToolUse. What the hook
-//     gives goes in with ctx.session.synthetic({sessionID, text, delivery: "steer"}): OpenCode puts
-//     it after the tool's result and before the next model request, in the same execution, as a
-//     message of its own that is kept in the session. Appended to the tool's result instead, a
-//     model took it for text planted in the file it had read, and refused it (#431).
+//   - ctx.tool.hook("execute.after") fires after each tool call and is PostToolUse.
+//   - ctx.session.synthetic({sessionID, text, delivery: "steer"}) goes in after the tool's result and
+//     before the next model request, and in an idle session starts another execution.
 //   - ctx.event.subscribe({}) gives every event of the server, each with data.sessionID.
-//     session.execution.started is UserPromptSubmit: the session is at work. So is every turn the
-//     plugin itself starts.
-//   - session.execution.succeeded is Stop. What the hook gives back goes in with the same call,
-//     which in an idle session starts another execution, so the session goes on with it.
-//     session.execution.interrupted (Escape, ctx.session.interrupt) is a Stop that was interrupted,
-//     as Pi's is: the daemon takes the session for idle and hands over what is unread as a turn.
+//     session.execution.started is UserPromptSubmit, and session.execution.succeeded is Stop.
+//     session.execution.interrupted (Escape, ctx.session.interrupt) is a Stop that was interrupted.
 //     Any other session.execution.* event is taken the same way, a failed one among them, whose
 //     name wasn't seen; one whose reason is "shutdown" is the server closing, and is left out.
-//   - Each hook is a process, so the plugin runs one session's hooks one after another: a turn's
-//     start that reached the daemon after its end (Escape pressed at once) would leave an idle
-//     session looking busy until its next turn.
 //   - session.created carries parentID for a session the `subagent` tool started (called `task`
-//     before 2.2), and ctx.session.get gives it for one made before the plugin loaded. The plugin
-//     says so on each request of that session's hook (child, parent_native), and at once when the
-//     session is made, so the daemon has it off the mesh before its first call to one of Murmur's
-//     tools registers it (#455, #452).
-//
-// A turn in an idle session needs nothing of the plugin: inside T3 it goes through T3, and outside
-// it through `opencode api` (#135). The plugin is in every OpenCode session of the user, so it
-// runs the hook only in a clone the user joined (its .git/murmur/joined.json), found from the
-// server's directory, as Pi's extension does: elsewhere a tool call waits on no process of
-// Murmur's. It looks again at each event until the clone is joined. Not covered: a session moved
-// to another clone with `mur join -C` (#200) is looked for in the clone it works in, and
-// OpenCode's commits aren't credited to its session, as no tool call is bracketed.
+//     before 2.2), and ctx.session.get gives it for one made before the plugin loaded.
 //
 // OpenCode 1 gets a plugin of its own (#446, #205), since each version's shape is an error to the
 // other: 1.19.5 calls a default export's server(input), and also runs the setup of a file that has
-// both, and 2.3.0 refuses a file without setup or effect (packages/opencode/src/plugin/shared.ts
-// at v1.19.5, packages/core/src/plugin/module.ts at v2.3.0). Join writes the one `opencode
-// --version` names (opencode.go), at the same path, and the refresh as Murmur's server starts
-// rewrites it for the OpenCode that started the server, so an upgrade from 1 to 2 (or both
-// installed, sharing one config) moves the file to the version that loads it. Read in 1.19.5's
-// source and seen with it, 2026-11-15, against a scratch config (the PR that added this says what
-// was run):
+// both, and 2.3.0 refuses a file without setup or effect (packages/opencode/src/plugin/shared.ts at
+// v1.19.5, packages/core/src/plugin/module.ts at v2.3.0). Join writes the one `opencode --version`
+// names (opencode.go), at the same path. What it relies on in OpenCode 1 (read in 1.19.5's source
+// and seen with it, 2026-11-15):
 //
-//   - OpenCode 1 names no session in a call to an MCP server (_meta has only a progress token), so
-//     the one server process in a directory is one session to Murmur, as it was before the plugin.
-//     The plugin names it: its config hook, which OpenCode runs before it starts any MCP server,
-//     adds MURMUR_OPENCODE_SESSION, a random ID, to Murmur's server's environment, and the hook's
-//     requests carry the same ID, so the daemon finds the session by it as it does an OpenCode 2
-//     session by OpenCode's. A session's notices and turns go to the OpenCode session that is at
-//     work, or was last.
+//   - The config hook runs before any MCP server starts, so it can add to the server's environment
+//     the ID that names the session (MURMUR_OPENCODE_SESSION) and the socket
+//     (MURMUR_OPENCODE_MESSAGING_SOCKET, _TOKEN): a call to an MCP server names no session.
 //   - "tool.execute.after" is PostToolUse. A session.status event of "busy" after none is
 //     UserPromptSubmit, and session.idle is Stop, or an interrupted Stop where a session.error came
-//     first (Escape, a failure). What the hook gives goes in with client.session.promptAsync, as a
-//     synthetic text part, which OpenCode's terminal UI doesn't show and the model reads: in a
-//     session at work it lands after the tool's result, and the running turn answers it before it
-//     ends; in an idle one it starts a turn. Each goes in with the agent and model of the session's
-//     last prompt, as OpenCode would otherwise take its default agent.
-//   - A turn in an idle session, outside T3, comes through a socket the plugin opens, which takes
-//     Claude Code's messaging-socket lines, as Pi's extension does: its address and token go to
-//     the MCP server beside the ID (MURMUR_OPENCODE_MESSAGING_SOCKET, _TOKEN), and the message
-//     goes in with promptAsync as a prompt the terminal UI shows, as OpenCode 2's `opencode api`
-//     turn is shown.
-//   - A session another one started (the `task` tool's) has a parentID, in session.created and
-//     client.session.get. Its tool calls reach Murmur through its parent's server, as its
-//     parent's, so it runs no hook of its own and is never given a turn: it never shows as a
-//     session of its own.
-//   - Under T3 (T3CODE_CLI_PATH in OpenCode's environment, as for the MCP server's route) the
-//     plugin does nothing, so an OpenCode 1 thread is as it was before the plugin: T3 hands it a
-//     message as a turn when its turn ends. Nobody has tried the plugin in T3, where its turn at an
-//     idle session's Stop would be one T3 didn't start.
-//
-// Not covered: two sessions at work at once in one OpenCode 1 process (`opencode serve` with two
-// clients) share one session's messages, and a turn goes to the one at work last. A `task` child's
-// Murmur calls are its parent's.
+//     first (Escape, a failure).
+//   - client.session.promptAsync with a synthetic text part reaches the model and isn't shown: in a
+//     session at work it lands after the tool's result, and in an idle one it starts a turn. Without
+//     the agent and model of the session's last prompt, OpenCode takes its default agent.
+//   - A session the `task` tool started has a parentID, in session.created and client.session.get.
 
 // openCodePlugin is OpenCode 2's plugin's text for the mur at exe.
 func openCodePlugin(exe string) string { return fillOpenCode(openCodeTemplate, exe) }
@@ -583,14 +537,11 @@ func writeOpenCodePlugin(dir, want string) (wrote bool, err error) {
 }
 
 // RefreshOpenCode brings Murmur's OpenCode plugin up to this binary's, as OpenCode's MCP server
-// starts: an update replaces the binary and doesn't run join again, so a plugin from an older one
-// would stay as it was (as RefreshPi does for Pi's extension, #205). It rewrites only a plugin
-// join wrote, that runs this very binary, and whose text is another's, with this binary's plugin
-// for the version of client, the OpenCode program that started the server. That moves the file
-// after an upgrade from OpenCode 1 to 2, or for one of both installed with one config folder,
-// where join asked the other. Where client is "" or its version can't be learned, the file keeps
-// its own version. OpenCode 2 loads plugins again when the folder changes, OpenCode 1 at its next
-// start. It says whether it rewrote it.
+// starts, since an update doesn't run join again (as RefreshPi does for Pi, #205). It rewrites only
+// a plugin join wrote that runs this very binary, with the plugin for the version of client, the
+// OpenCode program that started the server; where that can't be learned, the file keeps its own
+// version. OpenCode 2 loads plugins again when the folder changes, OpenCode 1 at its next start. It
+// says whether it rewrote it.
 func RefreshOpenCode(ctx context.Context, client string) (bool, error) {
 	return Env{Run: runProgram}.refreshOpenCode(ctx, client)
 }

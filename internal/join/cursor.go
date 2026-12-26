@@ -14,31 +14,21 @@ import (
 	"github.com/a-Fig/murmur/internal/jsonedit"
 )
 
-// Cursor (#918), its command line `agent` (also `cursor-agent`) and its editor. Read in the current
-// CLI, 2026.11.22-e9042b2 (its package unpacked into a scratch folder, and run there in a scratch
-// home), in @cursor/sdk 1.3.1, which T3 Code runs Cursor's threads with, and in cursor.com/docs
-// (2026-11-22). No Cursor account was at hand, so no turn has run; what needs one is marked.
+// Cursor (#918), its command line `agent` (also `cursor-agent`) and its editor. Read in the CLI,
+// 2026.11.22-e9042b2, in @cursor/sdk 1.3.1, which T3 Code runs Cursor's threads with, and in
+// cursor.com/docs (2026-11-22); no turn has run. docs/design/clients.md has how a session is told
+// apart, the hook and approval.
 //
-//   - MCP servers are mcpServers.<name> in ~/.cursor/mcp.json, for every project, and
-//     .cursor/mcp.json in a project; the CLI and the editor read the same files, and T3 Code's
-//     Cursor reads the user's too. A server is command, args and env. JSONC is read. Only a
-//     project's file waits for approval (`agent mcp enable`, --approve-mcps); the user's loads as
-//     it is: `agent mcp list` showed Murmur's ready, and `agent mcp list-tools` its tools, in a
-//     scratch home.
-//   - Cursor starts a server with only a few variables (PATH, TEMP and the home's: APPDATA,
-//     LOCALAPPDATA and USERPROFILE on Windows, HOME and USER elsewhere) and no ID for the chat, which
-//     it gives hooks and shell commands instead: the hook names it to the server (internal/hook's
-//     cursor.go).
+//   - MCP servers are mcpServers.<name> in ~/.cursor/mcp.json, for every project; the CLI, the
+//     editor and T3 Code's Cursor read it. A server is command, args and env. JSONC is read.
 //   - Tool calls ask first unless a rule allows them. The rule for every tool of a server is
-//     Mcp(<server>:*), in permissions.allow of cli-config.json, in CURSOR_CONFIG_DIR, else
-//     $XDG_CONFIG_HOME/cursor, else ~/.cursor. Cursor rewrites that file itself, and it reads it
-//     as strict JSON: a comment there made it throw the file away and write its defaults, the
-//     user's settings gone. A file with only permissions in it is kept, and filled in. In T3 Code
+//     Mcp(<server>:*), in permissions.allow of cli-config.json (cursorConfigDir). Cursor rewrites
+//     that file itself, and reads it as strict JSON: a comment there made it throw the file away and
+//     write its defaults. A file with only permissions in it is kept, and filled in. In T3 Code
 //     Cursor runs with T3's approval policy instead, and the rule isn't read (not tried).
 //   - Hooks are hooks.<event> in ~/.cursor/hooks.json, each a list of {command, timeout}, beside
 //     "version": 1. On Windows Cursor runs a command through PowerShell, and elsewhere through a
-//     shell, so the command line is Codex's (agentHookCommand). The events are in cursor.go in
-//     internal/hook.
+//     shell, so the command line is Codex's (agentHookCommand).
 //   - Skills are read from ~/.cursor/skills, and from ~/.claude/skills, ~/.codex/skills and
 //     ~/.agents/skills while "Include Third-Party Plugins, Skills, and Other Configs" is on (the
 //     default). AGENTS.md, which carries the repo's Murmur section, is read too.

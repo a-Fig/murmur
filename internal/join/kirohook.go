@@ -14,29 +14,23 @@ import (
 )
 
 // Kiro's hook (#910). Kiro CLI 3.4.0 (V3 KAS @kiro/agent, read 2026-11-22) loads every *.json file
-// in <userConfigDir>/hooks/ (~/.kiro/hooks/) matching the v1 standalone hook schema:
-// {"version": "v1", "hooks": [{"name", "description", "trigger", "action": {"type": "command", "command"}, "timeout"}]}.
-// It watches that directory for changes and executes command actions with
+// in <userConfigDir>/hooks/ (~/.kiro/hooks/) matching the v1 standalone hook schema: {"version":
+// "v1", "hooks": [{"name", "description", "trigger", "action": {"type": "command", "command"},
+// "timeout"}]}. It watches that directory for changes and executes command actions with
 // child_process.spawn(command, {shell: true}) (cmd.exe on Windows, sh elsewhere), passing JSON on
 // stdin with session_id, hook_event_name, cwd (and prompt on UserPromptSubmit).
 //
-// Two triggers:
-//   - UserPromptSubmit: exit 0 forwards raw stdout into the turn context, marks the session active,
-//     and marks any message handed over as the turn read (#611).
-//   - Stop: exit 0 with {"decision":"block","reason":"..."} continues the turn with unread messages
-//     whole (#202); empty stdout lets the turn end and marks the session idle.
-//
-// PostToolUse is intentionally omitted: in Kiro 3.4.0 resolveHookOutput discards both stdout and
-// stderr for PostToolUse command hooks, so fetching notices there could mark whole messages read
-// and lose them.
+// On UserPromptSubmit exit 0 puts raw stdout into the turn's context; on Stop exit 0 with
+// {"decision":"block","reason":"..."} continues the turn. No PostToolUse: Kiro 3.4.0's
+// resolveHookOutput discards what that hook prints, so notices fetched there could be marked read
+// and lost.
 
 // kiroHookFile is join's standalone hook file in Kiro's hooks/ directory.
 var kiroHookFile = brand.MCPServer + ".json"
 
-// kiroHookDescription marks the hook entries as written by join (Kiro's v1 standalone hook schema
-// carries description directly on each hook entry) and binds the marker to a digest of command, so
-// hooks/murmur.json is self-identifying even for a renamed Murmur binary while still detecting a
-// user who edits the command in place.
+// kiroHookDescription marks the hook entries as written by join. It holds a digest of command, so
+// the file is known as join's even from a renamed Murmur binary, and a command the user edited in
+// place isn't.
 func kiroHookDescription(command string) string {
 	sum := sha256.Sum256([]byte(command))
 	return fmt.Sprintf("Managed by %s (%s join, %x)", brand.Product, brand.Command, sum[:6])
@@ -96,11 +90,9 @@ func kiroHooks(command string) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// isKiroHookFile says b is byte-for-byte (ignoring UTF-8 BOM and CRLF) a hooks/murmur.json file
-// produced by kiroHooks for a canonical `<exe> hook kiro` command. Comparing against kiroHooks's
-// canonical rendering (which embeds kiroHookDescription on both hooks) identifies files join wrote
-// — even from a renamed binary such as mur-dev — while rejecting any user file or customization
-// (changed timeout, extra fields, case-folded/duplicate JSON keys, or wrapper commands).
+// isKiroHookFile says b is, but for a BOM and CRLF, exactly what kiroHooks writes for some `<exe>
+// hook kiro` command: a file join wrote, even from a renamed binary such as mur-dev, and that the
+// user hasn't changed.
 func isKiroHookFile(b []byte) bool {
 	norm := bytes.ReplaceAll(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), []byte("\r\n"), []byte("\n"))
 	var doc kiroHookDoc

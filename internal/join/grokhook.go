@@ -13,17 +13,12 @@ import (
 )
 
 // Grok's hook (#225). Grok runs every file in hooks/ in its home for every project and never asks
-// about them, where a project's own hooks wait for the folder to be trusted (Grok Build's hooks
-// docs, read 2026-11-08). Join writes its own file there, and leaves one that isn't its own
-// (isGrokHookFile). Grok takes Claude Code's payload (with the session ID as sessionId) and Claude
-// Code's answers.
+// about them (Grok Build's hooks docs, read 2026-11-08; not seen run). Join writes its own file
+// there, and leaves one that isn't its own (isGrokHookFile).
 //
-// Two events, the fewest that do the work: PostToolUse brings the notices, and Stop ends the turn
-// and keeps it going with what wasn't read (#202). Not UserPromptSubmit, which Codex has: Grok
-// discards what that hook prints, so notices handed to it would be marked delivered and lost. No
-// matcher: Grok's is a regular expression, and none matches every tool.
-//
-// Grok wasn't installed on any machine this was written on, so none of it has been seen run.
+// Not on UserPromptSubmit, which Codex has: Grok discards what that hook prints, so notices handed
+// to it would be marked delivered and lost. No matcher: Grok's is a regular expression, and none
+// matches every tool.
 
 // grokHookFile is the name of join's file in Grok's hooks/.
 var grokHookFile = brand.MCPServer + ".json"

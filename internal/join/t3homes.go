@@ -10,14 +10,13 @@ import (
 )
 
 // T3 Code can run several accounts of one agent side by side, each a "provider instance" with a
-// home of its own: Tyler has a work and a personal Claude Code in T3, the personal one under its own
-// CLAUDE_CONFIG_DIR (2026-11-01). A session in a home join didn't register in has no Murmur tools,
-// so join registers in every home T3's instances use, as well as in the agents' defaults.
+// home of its own. A session in a home join didn't register in has no Murmur tools, so join
+// registers in every home T3's instances use, as well as in the agents' defaults.
 //
-// T3 keeps the instances in its settings.json (userdata/settings.json in its data directory), under
-// providerInstances: an object of instance ID to {driver, displayName, enabled, environment,
-// config}, seen on T3 0.1.x, 2026-11-01. Its own code (apps/server, bundled in the app) decides
-// which are on and which home each runs in, and the rules below are copied from it:
+// T3 keeps the instances in userdata/settings.json in its data directory, under providerInstances:
+// an object of instance ID to {driver, displayName, enabled, environment, config}. Its own code
+// (apps/server, T3 0.1.x, 2026-11-01) decides which are on and which home each runs in, and the
+// rules below are copied from it:
 //
 //   - On: off if the instance's `enabled` or its config's `enabled` is false; else whichever of the
 //     two is set; else by driver, where cursor, grok, kiro, muse, pi, opencode and antigravity default to

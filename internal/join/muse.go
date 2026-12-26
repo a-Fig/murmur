@@ -28,8 +28,7 @@ import (
 //     Muse's variable, empty if unset (a ${VAR} with no default that is unset makes Muse skip the
 //     server, silently). So env forwards T3CODE_CLI_PATH and T3CODE_HOME, which say the session is
 //     in T3, and, on Windows, the variables Go and git find the user's home and credentials by.
-//   - There is no setting found that allows a server's tools without asking: in T3, outside
-//     full-access mode, each Murmur call asks once until "Always allow" is chosen.
+//   - No setting was found that allows a server's tools without asking.
 //   - Servers are read when a session starts; a session already open doesn't get one added later.
 //
 // Murmur's hook (#461) goes in the same file, under hooks, as Claude Code's goes in its settings
@@ -94,9 +93,8 @@ func (e Env) registerMuseAt(h agentHome) (did []string, fresh bool, err error) {
 		owned = append(owned, entryField{[]string{"env", v}, "${" + v + ":-}"})
 	}
 	owned = append(owned, entryField{[]string{"mode"}, "optional"})
-	// "required" can't stand beside the mode join sets: Muse would drop every server (above). An
-	// entry with it is the one exception to keeping the user's fields, as join replaced the whole
-	// entry before #1364.
+	// "required" can't stand beside the mode join sets: Muse would drop every server (above). So it
+	// is the one field of the user's that goes.
 	out, changed, _, err := mergeServerEntry(text, entrySpec{path: []string{"mcpServers", brand.MCPServer},
 		whole: entry, owned: owned, drop: []string{"required"},
 		remote: isRemoteServer, errRemote: remoteEntryError{"mcpServers." + brand.MCPServer}})
