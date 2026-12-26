@@ -16,7 +16,7 @@ import {
   forgetJoins,
 } from "./tags.js";
 import { conversationOf } from "./messages.js";
-import { composers, composing, deviceMode, namesOf, takeDrafts, reopenDraft } from "./composer.js";
+import { composers, composing, deviceMode, namesOf, takeDrafts, reopened } from "./composer.js";
 import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } from "./files.js";
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
@@ -330,7 +330,7 @@ async function poll() {
     if (!loaded) {
       loadedAt = Date.now();
       carryOn();
-      reopenDraft(true);
+      reopened();
     }
     loaded = true;
     // Another daemon is serving: it restarted onto an update, or a reinstall of the same version,
@@ -489,7 +489,6 @@ async function start() {
     if (era !== tokenEra) return;
   }
   carryOn();
-  reopenDraft();
   ui.view = viewOf(location.hash);
   render();
   if (!ui.token) return;

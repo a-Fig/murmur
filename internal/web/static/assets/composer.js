@@ -21,7 +21,7 @@ import { groupName, scrollToEnd } from "./messages.js";
 
 export {
   composers, composing, fitComposers, focusComposer, pendingIn, deviceMode, MODE_HELP, modeNote,
-  setMode, paneFoot, namesOf, editFailed, waitLine, keepDrafts, takeDrafts, reopenDraft,
+  setMode, paneFoot, namesOf, editFailed, waitLine, keepDrafts, takeDrafts, reopening, reopened,
 };
 
 // The composer. Each conversation keeps one textarea element across renders, so a draft, its caret
@@ -45,37 +45,39 @@ function newComposer(key) {
 // tab as the page goes, with the token they were written under: another repo's daemon can come to
 // serve at this address, and has another.
 const DRAFTS_KEY = NAME + ":drafts";
-let reopen = null; // the conversation that was open with a draft in it, until the page is back there
+let reopening = null; // the conversation takeDrafts opened, until the page has its messages
 
 function keepDrafts() {
   if (!ui.token) return; // it goes before it has taken those of the page before it
   const text = {};
   for (const [key, el] of composers) if (el.value.trim()) text[key] = el.value;
   const { conversation, draftTo, draftGroup, restored } = ui;
-  const at = reopen || (text[conversation] ? { conversation, draftTo, draftGroup, restored } : null);
+  const at = text[conversation] ? { conversation, draftTo, draftGroup, restored } : null;
   try {
     if (Object.keys(text).length) sessionStorage.setItem(DRAFTS_KEY, JSON.stringify({ token: ui.token, text, at }));
     else sessionStorage.removeItem(DRAFTS_KEY);
   } catch {} // storage is full
 }
 
-// takeDrafts puts them back in their composers. Each is there once: from then on the page has it.
+// takeDrafts puts them back in their composers, and opens again the conversation that was open with
+// one in it. It may have no messages, and so be in no list. Each is there once: from then on the page
+// has it.
 function takeDrafts() {
-  reopen = null;
+  reopening = null;
   try {
     const kept = JSON.parse(sessionStorage.getItem(DRAFTS_KEY));
     sessionStorage.removeItem(DRAFTS_KEY);
     if (!kept || kept.token !== ui.token) return;
     for (const [key, text] of Object.entries(kept.text)) newComposer(key).value = text;
-    reopen = kept.at;
+    Object.assign(ui, kept.at);
+    reopening = ui.conversation;
   } catch {}
 }
 
-// reopenDraft opens the conversation again, which may have no messages and so be in no list. It runs
-// when carryOn does, the last time once the page has its messages.
-function reopenDraft(last) {
-  if (reopen) Object.assign(ui, reopen);
-  if (last) reopen = null;
+// Until the page has its messages it can't tell whether that conversation is still there, so it
+// leaves it open. Only the person closes it, by opening another.
+function reopened() {
+  reopening = null;
 }
 
 function composerFor(key, send, onchange) {

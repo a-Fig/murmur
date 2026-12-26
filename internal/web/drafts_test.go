@@ -18,13 +18,23 @@ const page = (sessionStorage, token = "tok") => {
     ui: { token, conversation: null, draftTo: null, draftGroup: null, restored: null, armed: null, outbox: [], notes: new Map() },
     attached: new Map(), render() {}, scrollToEnd() {}, deliver() {}, focusComposer() {},
     document: { createElement: () => ({ value: "", dataset: {}, addEventListener() {} }) },
+    list: [], conversations: () => ctx.list, onlyYours: (l) => l, conversationList() {}, conversationPane() {}, startPane() {}, h() {}, me() {}, primaryOffer() {}, starRow() {}, emptyState() {},
+    allSent: async () => true, api: async () => ({ url: "http://127.0.0.1:2/" }), closeRepoMenu() {}, AuthError: class extends Error {},
+    location: { assign: () => console.log("stored as it leaves: " + sessionStorage.size()) },
   };
   vm.createContext(ctx);
-  vm.runInContext("let composing = false, reopen = null;\n" + src +
-    "\nObject.assign(this, { newComposer, keepDrafts, takeDrafts, reopenDraft, sendFrom, editFailed, moveToName, dmKey, composers });", ctx);
+  vm.runInContext("let composing = false, reopening = null, chatMoved = false;\n" + src +
+    "\nObject.assign(this, { newComposer, keepDrafts, takeDrafts, reopened, conversationsPage, openRepo, sendFrom, editFailed, moveToName, dmKey, composers });", ctx);
   ctx.takeDrafts();
   ctx.has = () => JSON.stringify(Object.fromEntries([...ctx.composers].filter(([, el]) => el.value).map(([k, el]) => [k, el.value])));
-  ctx.open = () => { ctx.reopenDraft(); ctx.ui.conversation = null; ctx.reopenDraft(true); return ctx.ui.conversation + " " + ctx.ui.draftTo; };
+  // What is open once the page is drawn, on a wide screen, with these conversations.
+  ctx.draw = (...keys) => {
+    ctx.list = keys.map((key) => ({ key, messages: [] }));
+    ctx.NARROW.matches = false;
+    ctx.conversationsPage();
+    ctx.NARROW.matches = true;
+    return ctx.ui.conversation;
+  };
   return ctx;
 };
 const reload = (p, token) => { p.keepDrafts(); return page(p.sessionStorage, token); };
@@ -38,12 +48,19 @@ Object.assign(p.ui, { conversation: dm, draftTo: "quiet-otter" });
 p = reload(p);
 console.log("after a reload: " + p.has());
 p = reload(p); // before it is back there
-console.log("open: " + p.open());
-p.ui.conversation = "all";
-p.reopenDraft();
-console.log("moved on: " + p.ui.conversation);
+console.log("loading: " + p.draw() + " " + p.ui.draftTo + ", with others: " + p.draw("all", "tag:group:ui"));
+p.reopened();
+console.log("loaded: " + p.draw("all", dm) + ", if it has gone: " + p.draw("all"));
+p.ui.conversation = dm;
 p = reload(p);
-console.log("again, from one with no draft: " + p.has() + ", open: " + p.open());
+p.draw("all", "tag:group:ui");
+p.ui.conversation = "tag:group:ui"; // a click, before it has loaded
+p.draw("all", "tag:group:ui");
+p.reopened();
+console.log("another opened while loading: " + p.draw("all", "tag:group:ui", dm) + ", drafts: " + p.has());
+p.ui.conversation = "all";
+p = reload(p);
+console.log("again, from one with no draft: " + p.has() + ", open: " + p.draw());
 
 p.moveToName("maya", "priya");
 p = reload(p);
@@ -79,16 +96,22 @@ p = page(full);
 p.newComposer("all").value = "words";
 p.keepDrafts();
 console.log("no room: " + p.has());
+
+p = page(tab());
+p.newComposer("all").value = "words";
+p.ui.repoMenu = {};
+p.openRepo({ id: "1" });
 `
 
 // A reload keeps what is being written (#1675): in its own conversation and repo, until it is sent.
 func TestDraftsOutlastAReload(t *testing.T) {
 	const both = `{"dm:[\"maya\",\"quiet-otter\"]":"half a\nthought","tag:group:ui":"for the group"}`
-	wantLines(t, runPage(t, draftsHarness, "composers", "newComposer", "DRAFTS_KEY", "keepDrafts", "takeDrafts", "reopenDraft", "sendFrom", "editFailed", "moveToName", "dmKey"), []string{
+	wantLines(t, runPage(t, draftsHarness, "composers", "newComposer", "DRAFTS_KEY", "keepDrafts", "takeDrafts", "reopened", "conversationsPage", "openRepo", "sendFrom", "editFailed", "moveToName", "dmKey"), []string{
 		"after a reload: " + both,
-		`open: dm:["maya","quiet-otter"] quiet-otter`,
-		"moved on: all",
-		"again, from one with no draft: " + both + ", open: null null",
+		`loading: dm:["maya","quiet-otter"] quiet-otter, with others: dm:["maya","quiet-otter"]`,
+		`loaded: dm:["maya","quiet-otter"], if it has gone: all`,
+		"another opened while loading: tag:group:ui, drafts: " + both,
+		"again, from one with no draft: " + both + ", open: null",
 		`after a new name: {"tag:group:ui":"for the group","dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
 		`sent, and gone without a word: {"dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
 		`put back to edit: {"tag:group:ui":"for the group","dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
@@ -98,5 +121,6 @@ func TestDraftsOutlastAReload(t *testing.T) {
 		"gone before it has a token: kept",
 		"broken: {}",
 		`no room: {"all":"words"}`,
+		"stored as it leaves: 1",
 	})
 }
