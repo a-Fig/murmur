@@ -50,6 +50,7 @@ var tomlBefore = map[string]string{
 	"an escaped quote in a multi-line one": "x = \"\"\"\na \\\"\"\" b\n\"\"\"\n",
 	"literal quotes opening a basic one":   "x = \"\"\"with '''\n\"\"\"\n",
 	"a header in a multi-line literal":     "y = '''\n[mcp_servers.murmur]\n'''\n",
+	"a header in a multi-line basic one":   "notes = \"\"\"\n[mcp_servers.murmur]\ncommand = \"fake\"\n\"\"\"\n",
 	"quotes before the closing three":      "z = \"\"\"a \"quote\"\"\"\"\"\n",
 	"a multi-line string on one line":      "w = \"\"\"one\"\"\"\n",
 }

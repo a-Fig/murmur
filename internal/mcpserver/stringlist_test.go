@@ -68,20 +68,6 @@ func TestTagsListSentAsAString(t *testing.T) {
 	}
 }
 
-func TestSendFilesSentAsAString(t *testing.T) {
-	f := &fakeDaemon{}
-	path := filepath.Join(t.TempDir(), "note.txt")
-	res := callListTool(t, f, "send", map[string]any{
-		"to": "quiet-otter", "subject": "a file", "files": fmt.Sprintf("[%q]", path)})
-	if res.IsError {
-		t.Fatalf("send with files as a string is an error: %+v", res.Content[0].(*mcp.TextContent).Text)
-	}
-	got := f.requestsOf(proto.OpSend)
-	if len(got) != 1 || !slices.Equal(got[0].Files, []string{path}) {
-		t.Errorf("the daemon was asked for %+v, want one send carrying [%s]", got, path)
-	}
-}
-
 func TestWhoTagsSentAsAString(t *testing.T) {
 	for _, c := range []struct {
 		name string

@@ -157,31 +157,6 @@ func TestUninstallPutsBackACloneThatJoinsAsItIsDeleted(t *testing.T) {
 	wantIn(t, dir, append([]string{e.ID() + ".json"}, sharedNames...)...)
 }
 
-// If it can't be put back, the uninstall says so, and keeps what the clones share though no
-// clone's file is there.
-func TestUninstallSaysWhenACloneCannotBePutBack(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "clones")
-	e := recorded(t, dir, "e")
-	shareIn(t, dir)
-	onRemove(t, e.ID()+".json", func(path string) error {
-		if _, err := (Place{GitDir: e.GitDir}).RecordConsent(); err != nil {
-			t.Error(err)
-		}
-		if err := os.Remove(path); err != nil {
-			return err
-		}
-		return os.Mkdir(path, 0o700) // which no file can be renamed over
-	})
-	r, err := removeRecord(dir, map[string]clones.Clone{e.ID(): e})
-	if err == nil || !strings.Contains(err.Error(), filepath.Dir(e.GitDir)+" joined again while this ran, and couldn't be put back") {
-		t.Errorf("%+v, %v; want that the clone couldn't be put back", r, err)
-	}
-	if r.gone || len(r.removed) != 0 {
-		t.Errorf("%+v; want nothing removed", r)
-	}
-	wantIn(t, dir, sharedNames...)
-}
-
 // One listing can miss a clone's file. One that either of the two has counts, and a listing that
 // fails doesn't count as one with no clones.
 func TestUninstallListsTheRecordTwice(t *testing.T) {

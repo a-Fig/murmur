@@ -93,6 +93,7 @@ func TestRegisterCodexFollowsDotDotThroughALink(t *testing.T) {
 	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
+	mustBeLink(t, link)
 	// It keeps its own text: join reads the file it writes, not the one next to the link (#1365).
 	if got := read(t, filepath.Join(sb.root, "dotfiles", "settings.toml")); !strings.Contains(got, "[mcp_servers.murmur]") || !strings.Contains(got, `model = "real"`) {
 		t.Errorf("the file the link leads to:\n%s", got)

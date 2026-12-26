@@ -74,10 +74,11 @@ func (f *fakeSession) next(t *testing.T) string {
 	}
 }
 
-// The session gets the auth line first, then the user message, one JSON object per line.
+// The session gets the auth line first, then the user message, one JSON object per line, whatever
+// line breaks and quotes the message has.
 func TestSendWritesTheAuthLineThenTheMessage(t *testing.T) {
 	f, path := unixSession(t)
-	text := "Message from quiet-otter via Murmur:\n\nare you \"on it\"?\n\nReply with `send`.\n"
+	text := "Message from quiet-otter via Murmur:\n\nare you \"on it\"?\r\nc\u2028d \\ e\n\nReply with `send`.\n"
 	if err := Send(context.Background(), path, "tok-secret", text); err != nil {
 		t.Fatal(err)
 	}
@@ -97,21 +98,6 @@ func TestSendWritesTheAuthLineThenTheMessage(t *testing.T) {
 	}
 	if msg.Type != "user" || msg.Message.Role != "user" || msg.Message.Content != text {
 		t.Errorf("user line: %+v", msg)
-	}
-}
-
-// A message with newlines, quotes and a line separator stays one line: the protocol is lines.
-func TestSendKeepsTheMessageOnOneLine(t *testing.T) {
-	f, path := unixSession(t)
-	text := "a\nb\r\nc d \"e\" \\ f"
-	if err := Send(context.Background(), path, "t", text); err != nil {
-		t.Fatal(err)
-	}
-	f.next(t) // auth
-	line := f.next(t)
-	var msg userLine
-	if err := json.Unmarshal([]byte(line), &msg); err != nil || msg.Message.Content != text {
-		t.Fatalf("got %q, %v", msg.Message.Content, err)
 	}
 	select {
 	case extra := <-f.lines:

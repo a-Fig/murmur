@@ -245,30 +245,6 @@ func TestRegisterCodexKeepsTheConfig(t *testing.T) {
 	}
 }
 
-// A config file that is a symbolic link, as a dotfiles repository makes, is written through: the link
-// stays, and the file it points to gets the server (Codex review, 2026-10-29).
-func TestRegisterCodexWritesThroughASymlink(t *testing.T) {
-	sb := newSandbox(t, false)
-	target := filepath.Join(sb.root, "dotfiles", "codex.toml")
-	write(t, target, "model = \"gpt\"\n")
-	link := filepath.Join(sb.CodexHome, "config.toml")
-	if err := os.MkdirAll(sb.CodexHome, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("no symbolic links here: %v", err)
-	}
-	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
-		t.Fatal(err)
-	}
-	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("the link was replaced by a file (%v)", err)
-	}
-	if got := read(t, target); !strings.HasPrefix(got, "model = ") || !strings.Contains(got, "[mcp_servers.murmur]") {
-		t.Errorf("the file the link points to:\n%s", got)
-	}
-}
-
 func TestRegisterCodexSkipsAMachineWithoutIt(t *testing.T) {
 	sb := newSandbox(t, false)
 	if did, fresh, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil || fresh || len(did) != 0 {

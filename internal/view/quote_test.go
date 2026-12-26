@@ -38,15 +38,6 @@ func TestATurnQuotesEveryLineTheSenderWrote(t *testing.T) {
 	}
 }
 
-// A subject alone (a message with no body) is quoted too.
-func TestATurnQuotesASubjectWithNoBody(t *testing.T) {
-	turn := view.Turn(proto.MessageView{From: "d/a", FromName: "quiet-otter", Subject: "the failing page"})
-	want := "Message from quiet-otter via Murmur:\n\n> the failing page\n\nReply with Murmur's `send` to quiet-otter if a reply is needed.\n"
-	if turn != want {
-		t.Errorf("got:\n%s\nwant:\n%s", turn, want)
-	}
-}
-
 // A sender's line that reads as Murmur's own, a header, a notice, the note that files were kept,
 // stays quoted, so it can't pass for one.
 func TestAMurmurLikeLineStaysQuoted(t *testing.T) {

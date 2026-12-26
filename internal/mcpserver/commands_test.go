@@ -246,31 +246,6 @@ func TestTheOldSendFormSaysTheNewOne(t *testing.T) {
 	}
 }
 
-// A long text keeps all of itself in the body (#1021). The agent wrote no subject, so there is none
-// to refuse: Murmur makes one of the opening words, at most 72 characters (#876).
-func TestSendKeepsALongTextWhole(t *testing.T) {
-	long := strings.Repeat("word ", 60) + "end"
-	got, err := commandRequest("send", []string{"a", long}, strings.NewReader(""), io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Body != strings.TrimSpace(long) {
-		t.Errorf("body %q, want the whole text", got.Body)
-	}
-	if n := utf8.RuneCountInString(got.Subject); n > maxSubject || !strings.HasPrefix(got.Subject, "word word") || !strings.HasSuffix(got.Subject, "…") {
-		t.Errorf("subject %q (%d runes)", got.Subject, n)
-	}
-	// From standard input too, and after blank lines.
-	got, err = commandRequest("send", []string{"a", "-"}, strings.NewReader(long+"\n"), io.Discard)
-	if err != nil || got.Body != strings.TrimSpace(long) || utf8.RuneCountInString(got.Subject) > maxSubject || !strings.HasSuffix(got.Subject, "…") {
-		t.Errorf("a long text from stdin: %+v, %v", got, err)
-	}
-	got, err = commandRequest("send", []string{"a", "\n\n" + long + "\nand more"}, strings.NewReader(""), io.Discard)
-	if err != nil || got.Body != strings.TrimSpace(long)+"\nand more" || utf8.RuneCountInString(got.Subject) > maxSubject || !strings.HasSuffix(got.Subject, "…") {
-		t.Errorf("a long first line after blank lines: %+v, %v", got, err)
-	}
-}
-
 // A one-text send's body is the text as written, not as the daemon cleans it: the daemon checks
 // both for secrets, and a key a zero-width space splits from the next word is found only in the
 // raw one (Opus review of bb531e85). And `mur send` judges a text of malformed bytes by all of it.

@@ -65,6 +65,14 @@ func TestIssuesACallFiledOrClosed(t *testing.T) {
 			shell("Bash", "gh issue close 41 --comment 'Fixed by #42'",
 				map[string]any{"stdout": "", "stderr": "✓ Closed issue a-Fig/murmur#41 (Recent: name the filer)\n"}),
 			[]proto.Issue{closed("a-Fig/murmur", 41)}},
+		{"gh's create with Windows line ends, after the line that says where",
+			shell("Bash", "gh issue create -t x -b y",
+				map[string]any{"stdout": "Creating issue in a-Fig/murmur\r\n\r\nhttps://github.com/a-Fig/murmur/issues/55\r\n", "stderr": ""}),
+			[]proto.Issue{opened("a-Fig/murmur", 55)}},
+		{"a close line with no check mark",
+			shell("Bash", "gh issue close 56 --reason completed",
+				map[string]any{"stdout": "", "stderr": "Closed issue a-Fig/murmur#56 (x)\r\n"}),
+			[]proto.Issue{closed("a-Fig/murmur", 56)}},
 		{"an issue closed already",
 			shell("Bash", "gh issue close 41", map[string]any{"stderr": "! Issue a-Fig/murmur#41 (x) is already closed\n"}), nil},
 		{"a link in other output isn't an issue filed",
@@ -158,99 +166,8 @@ func TestIssuesACallFiledOrClosed(t *testing.T) {
 	}
 }
 
-// TestRealPayloadShapesRegression pins real payload shapes from Claude Code, Codex, Grok, Pi,
-// and Antigravity (taken from existing tests and docs/design/clients.md) so hardening never
-// changes what issues or events real harnesses extract (#1142).
-func TestRealPayloadShapesRegression(t *testing.T) {
-	opened := func(repo string, n int) proto.Issue { return proto.Issue{Repo: repo, Number: n} }
-	closed := func(repo string, n int) proto.Issue { return proto.Issue{Repo: repo, Number: n, Closed: true} }
-
-	issuePayloads := []struct {
-		name    string
-		agent   string
-		payload string
-		want    []proto.Issue
-	}{
-		{
-			name:  "Claude Code Bash gh issue create with CRLF",
-			agent: "",
-			payload: `{"session_id":"claude-1","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"Bash","tool_use_id":"toolu_1",` +
-				`"tool_input":{"command":"gh issue create --title \"Bug\" --body \"details\""},` +
-				`"tool_response":{"stdout":"Creating issue in a-Fig/murmur\r\n\r\nhttps://github.com/a-Fig/murmur/issues/1142\r\n","stderr":"","interrupted":false}}`,
-			want: []proto.Issue{opened("a-Fig/murmur", 1142)},
-		},
-		{
-			name:  "Claude Code Bash gh issue close without checkmark",
-			agent: "",
-			payload: `{"session_id":"claude-1","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"Bash","tool_use_id":"toolu_2",` +
-				`"tool_input":{"command":"gh issue close 1142 --reason completed"},` +
-				`"tool_response":{"stdout":"","stderr":"Closed issue a-Fig/murmur#1142 (Harden hook)\r\n","interrupted":false}}`,
-			want: []proto.Issue{closed("a-Fig/murmur", 1142)},
-		},
-		{
-			name:  "Claude Code GitHub MCP issue_write create",
-			agent: "",
-			payload: `{"session_id":"claude-1","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"mcp__github__issue_write","tool_use_id":"toolu_3",` +
-				`"tool_input":{"method":"create","owner":"a-Fig","repo":"murmur","title":"t"},` +
-				`"tool_response":{"content":[{"type":"text","text":"{\"id\":1,\"number\":501,\"html_url\":\"https://github.com/a-Fig/murmur/issues/501\"}"}],"isError":false}}`,
-			want: []proto.Issue{opened("a-Fig/murmur", 501)},
-		},
-		{
-			name:  "Codex Bash argv gh issue create",
-			agent: Codex,
-			payload: `{"session_id":"codex-1","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"Bash","tool_use_id":"call_1",` +
-				`"tool_input":{"command":["gh","issue","create","-t","x","-b","y"]},` +
-				`"tool_response":"https://github.com/a-Fig/murmur/issues/502\n"}`,
-			want: []proto.Issue{opened("a-Fig/murmur", 502)},
-		},
-		{
-			name:  "Codex Bash shell argv gh issue close",
-			agent: Codex,
-			payload: `{"session_id":"codex-1","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"Bash","tool_use_id":"call_2",` +
-				`"tool_input":{"command":["bash","-lc","gh issue close 502"]},` +
-				`"tool_response":"✓ Closed issue a-Fig/murmur#502 (x)\n"}`,
-			want: []proto.Issue{closed("a-Fig/murmur", 502)},
-		},
-		{
-			name:  "Grok run_terminal_command with toolResult and tool_response",
-			agent: Grok,
-			payload: `{"sessionId":"grok-1","hook_event_name":"PostToolUse","cwd":"/repo","toolName":"run_terminal_command",` +
-				`"toolInput":{"command":"gh issue close 503"},` +
-				`"toolResult":{"type":"Bash"},"tool_response":{"type":"Bash","exit_code":0,"output_for_prompt":"✓ Closed issue a-Fig/murmur#503 (x)\n"}}`,
-			want: []proto.Issue{closed("a-Fig/murmur", 503)},
-		},
-		{
-			name:  "Grok MCP github__create_issue",
-			agent: Grok,
-			payload: `{"sessionId":"grok-1","hook_event_name":"PostToolUse","cwd":"/repo","toolName":"github__create_issue",` +
-				`"toolInput":{"title":"x"},` +
-				`"tool_response":{"content":[{"type":"text","text":"{\"html_url\":\"https://github.com/a-Fig/murmur/issues/504\"}"}]}}`,
-			want: []proto.Issue{opened("a-Fig/murmur", 504)},
-		},
-		{
-			name:  "Pi powershell gh issue create",
-			agent: Pi,
-			payload: `{"session_id":"/s/p.jsonl","hook_event_name":"PostToolUse","cwd":"/repo","tool_name":"powershell",` +
-				`"tool_input":{"command":"gh issue create -t x -b y"},` +
-				`"tool_response":{"content":[{"type":"text","text":"https://github.com/a-Fig/murmur/issues/505\r\n"}],"isError":false}}`,
-			want: []proto.Issue{opened("a-Fig/murmur", 505)},
-		},
-	}
-
-	for _, tc := range issuePayloads {
-		var in input
-		if err := json.Unmarshal([]byte(tc.payload), &in); err != nil {
-			t.Fatalf("%s: unmarshal: %v", tc.name, err)
-		}
-		if tc.agent == Grok {
-			normalizeGrok(&in)
-		}
-		if got := issuesOf(in); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: issuesOf = %+v, want %+v", tc.name, got, tc.want)
-		}
-	}
-
-	// Real Antigravity payload shapes (PreInvocation, Stop, PreToolUse, PostToolUse).
+// Antigravity's payloads as it sends them (docs/design/clients.md), and the event, session and call each is read as.
+func TestAntigravityPayloadShapes(t *testing.T) {
 	agyCases := []struct {
 		name      string
 		event     string

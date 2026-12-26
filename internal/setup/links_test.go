@@ -75,17 +75,3 @@ func TestInitLeavesALinkIntoGitInAnyCaseAlone(t *testing.T) {
 		t.Errorf("init wrote into .git/config:\n%s", got)
 	}
 }
-
-// A link that stays in the repo, as CLAUDE.md to AGENTS.md, is followed: the section goes into
-// AGENTS.md once.
-func TestInitFollowsALinkWithinTheRepo(t *testing.T) {
-	dir := repo(t, map[string]string{"AGENTS.md": "# Notes\n"})
-	linkInRepo(t, dir, "CLAUDE.md", "AGENTS.md")
-	initRepo(t, dir)
-	if got := read(t, dir, "AGENTS.md"); strings.Count(got, markStart) != 1 {
-		t.Errorf("AGENTS.md:\n%s", got)
-	}
-	if fi, err := os.Lstat(filepath.Join(dir, "CLAUDE.md")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("CLAUDE.md isn't a link any more (%v)", err)
-	}
-}

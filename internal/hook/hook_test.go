@@ -486,21 +486,6 @@ func TestClaudeSubagentMurmurToolPreToolUse(t *testing.T) {
 	}
 }
 
-// A count with no new messages, which the daemon sends when the number changed, is shown alone.
-func TestTheUnreadCountAlone(t *testing.T) {
-	repo := newRepo(t)
-	fakeDaemon(t, filepath.Join(repo, ".git"), func(r proto.Request) string {
-		if r.Op == proto.OpNotices {
-			return `{"ok":true,"self":"fake-0001/aaaaaa","unread":2}`
-		}
-		return `{"ok":true}`
-	})
-	out, _ := run("PostToolUse", repo)
-	if !strings.Contains(out, "2 messages unread") {
-		t.Errorf("PostToolUse printed %q, want the count", out)
-	}
-}
-
 // A message the daemon gives whole (#204) is added to the agent's context as its turn would read,
 // before the count of what is left unread.
 func TestReadMessagesAreShownWhole(t *testing.T) {

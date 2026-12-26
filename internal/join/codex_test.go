@@ -114,15 +114,6 @@ func TestCodexEditKeepsCRLF(t *testing.T) {
 	}
 }
 
-// A table header inside a multi-line string is text, not a table.
-func TestCodexEditIgnoresHeadersInStrings(t *testing.T) {
-	before := "notes = \"\"\"\n[mcp_servers.murmur]\ncommand = \"fake\"\n\"\"\"\n"
-	out, _ := edit(t, before)
-	if want := before + "\n" + tomlTable; out != want {
-		t.Errorf("got:\n%s", out)
-	}
-}
-
 // Forms join doesn't edit are refused, rather than guessed at: a second definition of the table
 // would make the file invalid, and Codex then loads none of its config.
 func TestCodexEditRefusesFormsItDoesNotEdit(t *testing.T) {

@@ -186,7 +186,7 @@ func TestUninstallSaysToLeaveACloneItCannotPutBack(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "Running it again retries") || !strings.Contains(err.Error(), "see above for what to do") {
 		t.Errorf("the error: %v", err)
 	}
-	if s := r.String(); !strings.Contains(s, "couldn't be put back") || !strings.Contains(s, "Run `mur join --leave` in that clone before running uninstall again") {
+	if s := r.String(); !strings.Contains(s, filepath.Dir(e.GitDir)+" joined again while this ran, and couldn't be put back") || !strings.Contains(s, "Run `mur join --leave` in that clone before running uninstall again") {
 		t.Errorf("the report doesn't say what to do:\n%s", s)
 	}
 	wantIn(t, dir, sharedNames...)
