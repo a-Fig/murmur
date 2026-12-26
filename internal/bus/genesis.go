@@ -8,9 +8,10 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 )
 
-// Every `mur init` makes the two shared bus refs on the remote in their empty state, as one root
-// commit each on the empty tree (#830): they are what join looks for. A ref must point at a commit,
-// so "empty" is a commit that every reader takes as nothing.
+// Every `mur init` makes the two shared bus refs on the remote, as one root commit each on the empty
+// tree (#830): they are what join looks for. The names registry starts empty, and a ref must point
+// at a commit, so "empty" is a commit that every reader takes as nothing. The team ref starts with
+// the first epoch (daemon.InitialTeamRecord); v0.5.4 and v0.5.5 started it empty too.
 
 // NamesGenesis is the message of the names registry's first commit: a snapshot of no names. It is
 // the commit a daemon writes as a repair of a registry that held none, so every daemon, released
@@ -20,10 +21,10 @@ func NamesGenesis(at time.Time) (string, error) {
 	return Encode(r, r.Subject())
 }
 
-// teamGenesis is the message of the team ref's first commit. It isn't sealed, so a daemon passes
-// over it as a record, and it holds no epoch: the team has no key yet. A daemon from #830 on makes
-// the first epoch on top of it, as it does on a team ref that isn't there (daemon/team.go). One
-// from before makes none on it.
+// teamGenesis is the message of the empty team ref v0.5.4 and v0.5.5 made, still read for the repos
+// they set up. It isn't sealed, so a daemon passes over it as a record, and it holds no epoch: the
+// team has no key yet. A daemon from #830 on makes the first epoch on top of it, as it does on a
+// team ref that isn't there (daemon/team.go). One from before makes none on it.
 var teamGenesis = "No team key yet\n\nThe first device to join makes it, on top of this commit. Written by `" +
 	brand.Command + " init`.\n"
 

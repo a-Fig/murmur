@@ -19,10 +19,10 @@ import (
 
 // The team key (bus/team.go, #156; docs/design/encryption.md). Every event and presence a device
 // writes is encrypted for the current epoch's team key, whose public half anyone can read on the
-// team ref, so a device can write before it holds any private half. A new epoch is made by the
-// first device to find the team ref empty (absent, or at init's genesis commit), and by a rotation
-// (`mur rotate`), wrapped for its writer alone; every other device gets every key there has been by
-// a grant (grantsDueLocked).
+// team ref, so a device can write before it holds any private half. A new epoch is made by `mur
+// init`, by the first device to find the team ref empty (absent, or at the empty commit v0.5.4 and
+// v0.5.5's init made), and by a rotation (`mur rotate`), wrapped for its writer alone; every other
+// device gets every key there has been by a grant (grantsDueLocked).
 
 // teamEpoch is an epoch as this device has read it from the team ref, in the ref's order.
 type teamEpoch struct {
@@ -358,7 +358,7 @@ func (d *Daemon) applyTeamRecordLocked(c bus.Commit, root bool) {
 		return
 	}
 	if bus.IsTeamGenesisMessage(c.Message) {
-		return // the empty state `mur init` writes, or a copy of its message: no record either way
+		return // the empty state older inits wrote, or a copy of its message: no record either way
 	}
 	state, seal := bus.OpenSeal(c.Message, brand.TeamRef)
 	if state != bus.Sealed {
@@ -779,7 +779,7 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 	return epoch, true, nil
 }
 
-// teamGenesisTip is the team ref's tip when it is the empty state `mur init` writes
+// teamGenesisTip is the team ref's tip when it is the empty state v0.5.4 and v0.5.5's init wrote
 // (Repo.IsTeamGenesis), read by this device with no epoch found, and "" otherwise. teamWork makes
 // the first epoch on top of it, as on a team ref that isn't there (#830). It reads one commit, and
 // only while there is no epoch. Caller holds teamMu.

@@ -482,11 +482,11 @@ func readFirstContext(ctx context.Context, limit time.Duration) (context.Context
 }
 
 // readOrder is the order a sync reads the refs it fetched: the names registry, then every presence,
-// then the logs (#71). A message's handoff starts as soon as its log is read, and writes the turn
-// from what this daemon knows of the sender then (docs/design/delivery.md, "Who it is from, as the
-// receiver knows it"). The registry before presence also keeps a presence's new name from being
-// checked against a listing older than it: the recheck it asks for is made by the next sync's
-// registry (#40, see notePresenceNameLocked).
+// then the team ref, then the logs (#71). A message's handoff starts as soon as its log is read,
+// and writes the turn from what this daemon knows of the sender then (docs/design/delivery.md, "Who
+// it is from, as the receiver knows it"). The registry before presence also keeps a presence's new
+// name from being checked against a listing older than it: the recheck it asks for is made by the
+// next sync's registry (#40, see notePresenceNameLocked).
 func readOrder(remote map[string]string) []string {
 	rank := func(ref string) int {
 		switch {
@@ -504,11 +504,10 @@ func readOrder(remote map[string]string) []string {
 	return refs
 }
 
-// readable keeps the refs Murmur reads: each device's log and presence, and the names registry.
-// Anything else under the bus's
-// root stays on the remote, unfetched: a name this machine can't store (one Windows forbids, or
-// one clashing with a local ref, as presence/<device>/x does with a device's old presence) would
-// otherwise fail every fetch, and with it every sync.
+// readable keeps the refs Murmur reads: each device's log and presence, the names registry and the
+// team ref. Anything else under the bus's root stays on the remote, unfetched: a name this machine
+// can't store (one Windows forbids, or one clashing with a local ref, as presence/<device>/x does
+// with a device's old presence) would otherwise fail every fetch, and with it every sync.
 func readable(listed map[string]string) map[string]string {
 	refs := map[string]string{}
 	for ref, sha := range listed {

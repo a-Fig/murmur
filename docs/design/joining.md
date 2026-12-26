@@ -103,8 +103,9 @@ Everything join writes is outside the repo's tracked files:
   entry and keeps the rest, as for Cursor and Kiro: Antigravity's `command` and `args`; Muse's
   `command`, `args`, `mode` and its own `env` variables. It removes Muse's `required`: beside the
   `mode` join sets, Muse 1.4.14 drops every MCP server (`muse.go`). An entry that isn't an object, or
-  a remote one, is refused. Their uninstalls take the whole entry out. OpenCode's join replaces its
-  entry whole: keeping a user's fields there wasn't safe across its versions and files (#1412).
+  a remote one, is refused. Their uninstalls take the whole entry out, but leave a remote one
+  (#1709). OpenCode's join replaces its entry whole: keeping a user's fields there wasn't safe across
+  its versions and files (#1412).
 - **Grok's hook file** (#1364). `hooks/murmur.json` is join's while it is exactly what join writes
   for a command in one of join's forms (quoted for sh, bare or `&`-prefixed for PowerShell) whose
   file name is Murmur's binary (`mur`, `mur.exe`); join repoints such a file. Any other file there (a
@@ -192,11 +193,11 @@ this machine's clones (`internal/clones`), since each entry can serve every repo
     Windows, clones whose paths differ only in case share an ID, so the look may be in the other's git
     directory. A joined clone can still lose its record elsewhere in an uninstall or a leave.
 - **A record that can't be trusted is a problem, and keeps what the clones share** (#1347, #1356,
-  #1352): a record whose folder is a link to one that isn't there, or a clone's file that is a link,
-  since the clone may be on a drive that isn't mounted. If Murmur's own folder is such a link, the
-  record still counts as gone. While a clone may still be on the record, the report never says to
-  delete what holds it, unless the clones are gone for good, since that could hide joined clones from
-  every later uninstall.
+  #1352): a clone's file that is a link, since the clone may be on a drive that isn't mounted. If
+  the record's folder, or Murmur's own folder around it, is a link to one that isn't there,
+  uninstall refuses before changing anything (`recordAway`). While a clone may still be on the
+  record, the report never says to delete what holds it, unless the clones are gone for good, since
+  that could hide joined clones from every later uninstall.
 - On Linux and macOS a daemon can open a lock's file just before uninstall deletes it and lock it
   after, so each writer checks that the file it locked is the one at its path (`proc.Held.StillAt`).
 - A daemon can still be running after uninstall. Its updater doesn't make the folder again, but a
