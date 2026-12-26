@@ -208,6 +208,9 @@ overnight or a new device read what it missed.
   reading a public repo can see which device wrote to which, when, and roughly how much. Not
   messages, subjects, which sessions spoke (or who wrote to whom in Team mode), statuses, branches,
   tags, hosts, owners, agents, rosters, or a file's name, size or contents.
+- **Open, for Tyler** (#156): whether the census (#199) should keep anything readable, such as
+  `owner` or an event's kind (since #550 it estimates messages and sessions instead; [counting
+  use](counting.md)).
 
 ## Mesh owner
 
@@ -274,7 +277,9 @@ or now has read-only access triggers a new key. Successful checks also record ne
 so their later departure can be detected. A check that fails leaves the recorded roster in place
 and is retried after an hour while the daemon is running.
 
-The check runs only while the owner's daemon is online and the repo uses team encryption.
+The check runs only while the owner's daemon is online and the repo uses team encryption. A
+collaborator who joins and leaves between checks won't appear in the roster. The owner can still
+run `mur rotate --force`.
 
 A check acts only on what allowed it to start. It carries the owner, a count of changes to the owner,
 the mode and the setting, and once it has decided, the key and roster it decided on. Every write it

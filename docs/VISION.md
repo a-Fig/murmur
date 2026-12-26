@@ -208,6 +208,7 @@ a hub, a relay or a peer-to-peer network that someone runs or that hackathon Wi-
   documents a limit for git traffic, and none was hit in a test of 63 requests 2 s apart. Since
   2026-11-10 a device's `/api/health` classes a refusal for too many requests as `rate-limited`, so
   a team's own devices can show it.
+- Should the census keep anything readable (#156)?
 - Should a daemon check who pushed a device's key, through GitHub's activity API, rather than trust
   every way to push (#397)?
 - Should a message carry the name it was sent to? Today the receiving daemon can't tell which of a

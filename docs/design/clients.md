@@ -283,9 +283,9 @@ Added at Tyler's request (#975: #1183, #1184). Read in Nous Research's hermes-ag
 
 - **A plugin, not an MCP server.** One gateway process runs every session of a profile and its MCP
   servers, and no MCP call says which session made it. A plugin's tool handler is told, so each call
-  runs `mur tool` with the session's ID and folder. The header of `internal/join/hermes.go` has the
-  details: where the plugin goes, the `murmur_` names, and why every session has the tools, joined
-  or not.
+  runs `mur tool` with the session's ID and folder. The tools are `murmur_who`, `murmur_send` and so
+  on, as Hermes refuses a second tool of one name. The header of `internal/join/hermes.go` says where
+  the plugin goes and why every session has the tools, joined or not.
 - **Who the session is.** The hello is a command's (#913), keyed by the session's ID (`hermes:<id>` as
   `Route.Native`), so the daemon holds the session between calls. A subagent (`delegate_task`) passes
   its parent's ID, which the plugin learns from `subagent_start` ([delegates](delegates.md)).
