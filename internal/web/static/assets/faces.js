@@ -53,9 +53,8 @@ function personFace(name, cls) {
 
 // A session's ghost, on its device's color, as it has no tile of its own. Its name picks it, so it
 // wears the same one everywhere. One name in four gets a classic ghost (#579): one of 16 ghosts
-// and one of 15 accessories or none, files scripts/ghosts.py drew, which these lists follow. The
-// rest get one mixed from the kit (#1447, ghosts.js). Tyler kept the classics beside the kit
-// (2026-12-02).
+// and one of 15 accessories or none, the files in assets/ghosts. The rest get one mixed from the
+// kit (#1447, ghosts.js). Tyler kept the classics beside the kit (2026-12-02).
 const GHOSTS = ["murmur", "hush", "whisper", "mumble", "chatter", "babble", "rumor", "echo", "chirp", "coo", "hum", "psst", "sigh", "jabber", "natter", "buzz"];
 const GHOST_ACCESSORIES = ["", "bow", "glasses", "specs", "shades", "bubble", "headset", "beanie", "party", "crown", "halo", "flower", "sprout", "tophat", "cat", "propeller"];
 
