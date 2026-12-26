@@ -99,12 +99,16 @@ func configValuesErr(ctx context.Context, gitDir, key string, opts ...string) ([
 // updateValues is murmur.update's values as git reads a bool: "true", "false", or "" for one it
 // can't read. Off has always taken an unreadable last value for updates on. git reads them all
 // (it alone tells `update =`, false, from a bare `update`, true); only when one value fails it
-// and so the lot, are they read one by one here.
-func updateValues(ctx context.Context, gitDir string) []configValue {
+// and so the lot, are they read one by one here. An error means git can't read the config at all,
+// so nobody knows whether updates are off.
+func updateValues(ctx context.Context, gitDir string) ([]configValue, error) {
 	if vals, err := configValuesErr(ctx, gitDir, updateKey, "--type=bool"); err == nil {
-		return vals
+		return vals, nil
 	}
-	vals := configValues(ctx, gitDir, updateKey)
+	vals, err := configValuesErr(ctx, gitDir, updateKey)
+	if err != nil {
+		return nil, err
+	}
 	for i := range vals {
 		v := strings.ToLower(vals[i].value)
 		n, nerr := strconv.ParseInt(v, 0, 64)
@@ -117,7 +121,7 @@ func updateValues(ctx context.Context, gitDir string) []configValue {
 			vals[i].value = ""
 		}
 	}
-	return vals
+	return vals, nil
 }
 
 // last is the value that applies: the last one, or the last from scope if it isn't "".
@@ -153,14 +157,14 @@ func choiceOf(update, channel string) string {
 // running version. The updater reads the same keys on each check (Off, Prerelease, skipped), so
 // what this says is what it does.
 func Read(ctx context.Context, getenv func(string) string, gitDir, running string) Setting {
-	upd := updateValues(ctx, gitDir)
+	upd, unread := updateValues(ctx, gitDir)
 	ch := configValues(ctx, gitDir, channelKey)
 	s := Setting{
 		Choice:    choiceOf(last(upd, "global").value, last(ch, "global").value),
 		Effective: choiceOf(last(upd, "").value, last(ch, "").value),
 	}
 	env := envOff(getenv)
-	if env {
+	if env || unread != nil {
 		s.Effective = ChoiceOff
 	}
 	s.Skip = skipped(ctx, gitDir, running)
@@ -185,6 +189,8 @@ func Read(ctx context.Context, getenv func(string) string, gitDir, running strin
 	switch {
 	case env:
 		s.Why = "Off here: " + noUpdate + " is set."
+	case unread != nil:
+		s.Why = "Off here: git config can't be read."
 	case s.Effective == ChoiceOff || s.Choice == ChoiceOff:
 		s.Why = label + " here: " + where(last(upd, "").scope) + " sets " + updateKey + "."
 	default:

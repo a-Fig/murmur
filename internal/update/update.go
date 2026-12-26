@@ -94,9 +94,14 @@ type Status struct {
 // After says release version a comes after b. Development builds ("-dev") never do.
 func After(a, b string) bool { return newer(a, b) }
 
-// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false.
+// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false. A git
+// config that can't be read counts as off, since it may be what turns them off.
 func Off(ctx context.Context, getenv func(string) string, gitDir string) bool {
-	return envOff(getenv) || last(updateValues(ctx, gitDir), "").value == "false"
+	if envOff(getenv) {
+		return true
+	}
+	vals, err := updateValues(ctx, gitDir)
+	return err != nil || last(vals, "").value == "false"
 }
 
 // Prerelease says whether git config chooses the prerelease channel (`murmur.channel prerelease`),

@@ -110,6 +110,28 @@ func TestReadSetting(t *testing.T) {
 	}
 }
 
+// A git config that can't be read may be the one that turns updates off, so nothing installs until
+// it can be, and the page says why.
+func TestAnUnreadableConfigIsOff(t *testing.T) {
+	path := global(t)
+	gitDir := repo(t)
+	ctx := context.Background()
+	gitConfig(t, "--file", path, updateKey, "false")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, "[broken\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !Off(ctx, noEnv, gitDir) {
+		t.Error("updates are on with a config that turns them off and can't be read")
+	}
+	if s := Read(ctx, noEnv, gitDir, "1.2.3"); s.Effective != ChoiceOff || s.Why != "Off here: git config can't be read." {
+		t.Errorf("Read says %+v", s)
+	}
+}
+
 // Set writes the global git config's murmur.update and murmur.channel, and nothing else: not
 // another key, and not the repo's own config, whose override Read still reports.
 func TestSetSetting(t *testing.T) {
