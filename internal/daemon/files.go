@@ -88,20 +88,17 @@ func (d *Daemon) scratch() (*bus.Repo, func(), error) {
 	}, nil
 }
 
-// textsOf is what the secret check reads of a file's bytes. A file with no zero byte is read as
-// text, with what isn't UTF-8 passed over, so one stray byte doesn't hide the rest. UTF-16 with its
-// mark, as Windows PowerShell writes a redirected file, is decoded, and read as well as the bytes
-// themselves: a mark mustn't hide a key in the clear after it.
+// textsOf is what the secret check reads of a file's bytes (docs/design/files.md, "What is
+// checked"). A file with no zero byte is read as text, with what isn't UTF-8 passed over. UTF-16
+// with its mark is decoded, and read as well as the bytes themselves: a mark mustn't hide a key in
+// the clear after it.
 //
-// A file with a zero byte was once taken for binary and not checked, but keys sit in the clear
-// between zero bytes in a .tar, a SQLite file or Linux's /proc/self/environ (#737). Its regions of
-// text are read, as `strings` reads a binary: as UTF-8, and as UTF-16 with no mark, either end
-// first, from either byte. A region is every character but a zero up to what can't be one, so a
-// name stays with its value on the next line or past a control character, and only a whole region
-// shorter than minRun is passed over. Reading only the regions keeps a binary quick: random bytes
-// break into short ones. Unread: what is compressed, as an image or a zip, which isn't unpacked,
-// and UTF-16 with no mark past U+2000 (CJK, say), where every pair of ASCII bytes would also read
-// as text.
+// A file with a zero byte has its regions of text read, as `strings` reads a binary (#737): as
+// UTF-8, and as UTF-16 with no mark, either end first, from either byte. A region is every
+// character but a zero up to what can't be one, so a name stays with its value on the next line,
+// and only a whole region shorter than minRun is passed over. Unread: what is compressed, and
+// UTF-16 with no mark past U+2000 (CJK, say), where every pair of ASCII bytes would also read as
+// text.
 func textsOf(b []byte) []string {
 	var texts []string
 	if len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff) {
@@ -215,21 +212,13 @@ func unixPath(path string) bool {
 
 // sendRoots is the folders a send may read files from (#690): the clone's worktrees, the main one
 // among them, and the temp folder; and the clone's git directory, which none of them may read
-// inside. The daemon reads a file as the user, outside any sandbox the agent runs in, so an agent
-// that was tricked, or a sandboxed one, could otherwise send anything the user can read, ~/.ssh
-// and cloud credentials among it, to the whole team. What an agent makes as it works, screenshots,
-// logs and diffs, is in the clone or in temp, and anything else it can copy there first. The git
-// directory is out: its config can hold a remote's credentials. So is ~/.claude, where a screenshot
-// pasted into Claude Code may be, as it also holds Claude Code's credentials and every
-// conversation.
+// inside. docs/design/files.md, "What is checked", says why, and why ~/.claude is out.
 //
-// Two rounds of Sol's review of #768 shaped how. Each folder is opened as an os.Root, and every
-// later look and read goes through that handle, so the folder checked is the one read from, though
-// its path be swapped for a link after. A worktree is found above the file sent, as the nearest
-// folder with a .git that leads back to this clone, looked at through its handle (#772), and that
-// its registration or a session vouches for (ownWorktree). `git worktree list` isn't run: it looks
-// at each one, and would sign in to a share one names. The git directory is known by what it is,
-// not how it is spelled, so neither a case nor an alias gets around it.
+// Each folder is opened as an os.Root, and every later look and read goes through that handle, so
+// the folder checked is the one read from, though its path be swapped for a link after (#768). `git
+// worktree list` isn't run: it looks at each worktree, and would sign in to a share one names. The
+// git directory is known by what it is, not how it is spelled, so neither a case nor an alias gets
+// around it.
 type sendRoots struct {
 	roots []sendRoot
 	git   os.FileInfo // the clone's git directory; nil if it couldn't be opened, and roots is empty
@@ -521,11 +510,10 @@ func (s *sendRoots) worktreeAt(dir string, info os.FileInfo) (sendRoot, bool) {
 }
 
 // ownWorktree says root's .git, looked at through its handle, is this clone's git directory, or a
-// file that points into its worktrees folder: what git makes for the main worktree and a linked one.
-// A .git file is anyone's to write, so it alone doesn't make a folder a worktree (Sol's review of
-// #805): a linked one's registration in the git directory must name it back, and a main worktree
-// kept apart from its git directory must hold one of this device's sessions. Before #772 the same
-// two were how worktrees were found.
+// file that points into its worktrees folder: what git makes for the main worktree and a linked
+// one. A .git file is anyone's to write, so it alone doesn't make a folder a worktree: a linked
+// one's registration in the git directory must name it back, and a main worktree kept apart from
+// its git directory must hold one of this device's sessions (#805).
 func (s *sendRoots) ownWorktree(root sendRoot, worktrees os.FileInfo) bool {
 	info, err := root.r.Lstat(".git")
 	switch {
@@ -572,7 +560,7 @@ func (s *sendRoots) ownWorktree(root sendRoot, worktrees os.FileInfo) bool {
 		return false
 	}
 	// Both the file and its folder: a hard link to a worktree's .git, elsewhere, is the same file
-	// (Sol's second review of #805).
+	// (#805).
 	named, err := s.stat(back)
 	if err != nil || !os.SameFile(named, info) {
 		return false
@@ -708,11 +696,9 @@ func (s *sendRoots) openSend(path string) (*os.File, error) {
 		return nil, err
 	}
 	// The root it is in is found by what each folder above it is, not by how its path is spelled,
-	// which a short Windows name (RUNNER~1) or a case can change. A folder above it with a .git is
-	// looked at as it is met, the nearest first, and is a root if it is one of this clone's
-	// worktrees (#772): only the worktree a file is in is opened, not every one the clone has, which
-	// took 1 to 4 s a send on a clone with 220 (Fable's review of #768). One that isn't, as a
-	// nested repo, is passed over, so a file in it is still in the worktree around it.
+	// which a short Windows name (RUNNER~1) or a case can change. The nearest folder above it that
+	// is one of this clone's worktrees is a root (#772); one with a .git that isn't, as a nested
+	// repo, is passed over, so a file in it is still in the worktree around it.
 	var root sendRoot
 	var rest []string
 	dir := real
@@ -798,9 +784,9 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	// The git directory comes first: where it can't be opened, a refusal of a path that says to
-	// copy the file into the temp folder would send the agent to a second refusal (#1431).
-	// openSendRoots looks at no path of the send, so this signs in to no host a path names.
+	// The git directory comes first: where it can't be opened, a refusal that says to copy the file
+	// into the temp folder would send the agent to a second refusal (#1431). openSendRoots looks at
+	// no path of the send, so this signs in to no host a path names.
 	s := d.openSendRoots(sender)
 	defer s.Close()
 	if s.git == nil {
@@ -823,8 +809,7 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 		}
 	}
 	// Every file is opened and its size looked at before any is read, so a send over the total
-	// limit reads nothing (#1382): eight files of 10 MB were read whole, 80 MB held at once,
-	// before checkSendFiles refused them.
+	// limit reads nothing (#1382).
 	opened := make([]*os.File, 0, len(paths))
 	defer func() {
 		for _, f := range opened {
@@ -865,11 +850,8 @@ func (d *Daemon) readSendFiles(sender fileSender, paths []string) ([]sendFile, e
 }
 
 // checkSendFiles holds the files of a send to the limits, and checks each for secrets as a body is
-// (textsOf).
-//
-// The limits come first, for every file, since they cost nothing, and the check for secrets reads
-// every byte: files 30 MB together were checked 20 MB deep before they were refused for their size,
-// which took a busy machine past a send's 30 s in the tests (#1075).
+// (textsOf). The limits come first, for every file, since they cost nothing, and the check for
+// secrets reads every byte (#1075).
 func checkSendFiles(files []sendFile) error {
 	if len(files) > bus.MaxFiles {
 		return fmt.Errorf("a message carries at most %d files, and this has %d", bus.MaxFiles, len(files))
@@ -923,12 +905,11 @@ func filesSum(in []sendFile) [sha256.Size]byte {
 	return sum
 }
 
-// reuseFilesLocked is the ref this device pushed the same files to within uploadReuse, and what
-// its event said of them. A send to several names is a message for each, and once uploaded the
-// files once for each (#739). A file is sealed to its ref and place, not its message, so every
-// message can name the one ref. Only a ref a message has gone out with is taken, and only while
-// the prune hasn't it due: one whose message failed is left for the prune to delete. Caller holds
-// mu.
+// reuseFilesLocked is the ref this device pushed the same files to within uploadReuse, and what its
+// event said of them, so that a send to several names uploads once (#739). A file is sealed to its
+// ref and place, not its message, so every message can name the one ref. Only a ref a message has
+// gone out with is taken, and only while the prune hasn't it due: one whose message failed is left
+// for the prune to delete. Caller holds mu.
 func (d *Daemon) reuseFilesLocked(sum [sha256.Size]byte) ([]bus.File, string, bool) {
 	for k, u := range d.uploads {
 		if time.Since(u.when) > uploadReuse {
@@ -969,8 +950,8 @@ func (d *Daemon) filesUnsent(at string) {
 }
 
 // clampUploads takes each upload dated later than now as made now: one recorded while the clock was
-// a week ahead would otherwise stay in the day's count for eight days after it was put right, and
-// the device could send no files until then (#1382). It says whether any was.
+// a week ahead would otherwise stay in the day's count long after it was put right (#1382). It says
+// whether any was.
 func clampUploads(ups []fileUpload, now time.Time) bool {
 	clamped := false
 	for i := range ups {
@@ -1025,9 +1006,7 @@ func (d *Daemon) uploadRoomLocked(size int64, ref string) error {
 }
 
 // refundUploadLocked takes what was pushed to files ref at off the day's count, as the remote is
-// known not to have it, and says whether it was counted. Without it an agent that tried a 15 MB
-// recording a dozen times over a bad connection had uploaded nothing and could send no files for
-// a day (#788). Caller holds mu.
+// known not to have it, and says whether it was counted (#788). Caller holds mu.
 func (d *Daemon) refundUploadLocked(at string) bool {
 	n := len(d.st.Uploads)
 	d.st.Uploads = slices.DeleteFunc(d.st.Uploads, func(u fileUpload) bool { return u.Ref == at })
@@ -1036,11 +1015,11 @@ func (d *Daemon) refundUploadLocked(at string) bool {
 
 // uploadLost says whether the push of files ref at, which ended with err, is known to have left
 // nothing on the remote. One never sent did: for want of consent, by an invisible device, or
-// because its time ran out before git was started for it (notPushedError). One
-// cut off at its time, or by the daemon stopping, may land yet, as what its git started can outlive
-// it: the prune looks, once that has had its time (pruneFiles). For any other the remote is asked,
-// one it refused included: "remote failed to report status" reads as a refusal, and is what a
-// push that landed says when the connection broke after.
+// because its time ran out before git was started for it (notPushedError). One cut off at its time,
+// or by the daemon stopping, may land yet, as what its git started can outlive it: the prune looks
+// later (pruneFiles). For any other the remote is asked, one it refused included: "remote failed to
+// report status" reads as a refusal, and is what a push that landed says when the connection broke
+// after.
 func (d *Daemon) uploadLost(ctx context.Context, at string, err error) bool {
 	switch {
 	case errors.Is(err, ErrNoConsent), errors.Is(err, ErrInvisible), errors.As(err, new(notPushedError)):
@@ -1076,20 +1055,17 @@ func (e sameFilesBusy) Error() string {
 func (e sameFilesBusy) Unwrap() error { return e.err }
 
 // putFiles encrypts the files of a send and pushes them to a new files ref, and returns what the
-// event says of them and the ref's name. The same files sent again within uploadReuse, as a send
-// to several names does, take the ref already pushed, and reused says so. It keeps a copy of each
-// where a receiver's would be, so a session on this device, and the page, have them without a
-// fetch. The caller tells filesSentLocked once the message is out, and filesUnsent if it fails
-// with a ref not reused, unless its push may land yet (unsureError).
+// event says of them and the ref's name. The same files sent again within uploadReuse take the ref
+// already pushed, and reused says so. It keeps a copy of each where a receiver's would be, so a
+// session on this device, and the page, have them without a fetch. The caller tells filesSentLocked
+// once the message is out, and filesUnsent if it fails with a ref not reused, unless its push may
+// land yet (unsureError).
 //
-// Only one upload of the same files is under way at a time (#763). A ref is taken by another send
-// once its message is out, so two sessions here that sent the same files at the same moment both
-// found none to take: each uploaded, each was counted in the day's uploads, and the later's
-// note of its ref replaced the earlier's. A second send now waits for the first's message to go
-// out or fail, and then takes its ref or uploads itself. end ends this send's turn: the caller
-// calls it once the message is out or has failed, after filesSentLocked, so that whoever waited
-// finds the ref, or after filesUnsent. It is called here if putFiles doesn't return a ref, a
-// panic included (the page's sends run where one is recovered), and does nothing for a ref reused.
+// Only one upload of the same files is under way at a time (#763): a second send waits for the
+// first's message to go out or fail, and then takes its ref or uploads itself. end ends this send's
+// turn: the caller calls it after filesSentLocked, so that whoever waited finds the ref, or after
+// filesUnsent. It is called here if putFiles doesn't return a ref, a panic included (the page's
+// sends run where one is recovered), and does nothing for a ref reused.
 //
 // still is asked once the push's turn is had: Send files may have gone off while the send waited.
 func (d *Daemon) putFiles(ctx context.Context, in []sendFile, still func() bool) (files []bus.File, at string, reused bool, end func(), err error) {
@@ -1291,7 +1267,7 @@ type fileSwitch struct {
 }
 
 // receiving is ctx, ended as soon as sw goes off, so a fetch under way, or waiting to retry, stops
-// then rather than minutes later (Sol's review of #769).
+// then rather than minutes later (#769).
 func (sw *fileSwitch) receiving(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	sw.mu.Lock()
@@ -1346,13 +1322,12 @@ func (d *Daemon) holdForFilesLocked(id string, e bus.Event) bool {
 }
 
 // fetchKeptLocked fetches the files of the messages in the inboxes that came while Receive files
-// kept them, now that it lets them in (#1316). Such a message was queued at once, with no fetch,
-// and would list its files with no path for good. It stays in the inbox as it is: only its files
-// are fetched, for no session in particular, and its view says they are on their way meanwhile.
+// kept them, now that it lets them in (#1316). Such a message stays in the inbox as it is, and its
+// view says its files are on their way meanwhile.
 //
 // Each message's files are fetched this way once (FilesDone). One older than FileKeep is left
 // alone, as its files are gone from the remote by then: each such fetch could hold up the rest for
-// minutes (Opus review). Caller holds mu.
+// minutes. Caller holds mu.
 func (d *Daemon) fetchKeptLocked() {
 	added := false
 	for id, box := range d.st.Inbox {
@@ -1481,18 +1456,16 @@ func (d *Daemon) filesFetchedLocked(id string, err error) {
 	}
 }
 
-// filesRecipientLocked is where message e, which waited for its files for session id, goes now:
-// id, or the session that has taken id's name since (forwardLocked). A fetch can take minutes, and
-// a session that took the name meanwhile, as one that resumed the conversation in another process,
-// took what id had in its inbox then (adoptLocked), not what waited here: the message would land in
-// an inbox nobody reads (#703). A session that took id's T3 thread rather than its name is a
-// recipient already (takeFilesWaitLocked).
+// filesRecipientLocked is where message e, which waited for its files for session id, goes now: id,
+// or the session that has taken id's name since (forwardLocked), as the message would otherwise
+// land in an inbox nobody reads (#703). A session that took id's T3 thread rather than its name is
+// a recipient already (takeFilesWaitLocked).
 //
-// "" if that session sent e, or has gone off the mesh meanwhile (a T3 thread settled, or found to be
-// a delegate), as a message that came for it then would be refused (addressedLocked, queueLocked).
-// "" too if a session the message was forwarded to has muted its sender. id's own mute was asked
-// when the message came, and stands as it was then: a message let through in a mute's grace (#466)
-// isn't dropped because the fetch outlasted the grace (Sol's review). Caller holds mu.
+// "" if that session sent e, or has gone off the mesh meanwhile, as a message that came for it then
+// would be refused (addressedLocked, queueLocked). "" too if a session the message was forwarded to
+// has muted its sender. id's own mute was asked when the message came, and stands as it was then: a
+// message let through in a mute's grace (#466) isn't dropped because the fetch outlasted the grace.
+// Caller holds mu.
 func (d *Daemon) filesRecipientLocked(id string, e bus.Event) string {
 	to := id
 	if f := d.forwardNamedLocked(bus.Addr(d.device, id), e.ToName); f != "" {
@@ -1504,9 +1477,8 @@ func (d *Daemon) filesRecipientLocked(id string, e bus.Event) string {
 	return to
 }
 
-// takeFilesWaitLocked makes session to a recipient, in from's place, of each message that waits
-// for its files for from: to has taken from's T3 thread (takeInboxLocked), and with it what from
-// had unread, which a message still waiting for its files is too. A route taken over this way
+// takeFilesWaitLocked makes session to a recipient, in from's place, of each message that waits for
+// its files for from: to has taken from's T3 thread (takeInboxLocked). A route taken over this way
 // carries no name from one to the other, so forwardLocked wouldn't find to when the fetch ends
 // (#703). The caller saves the state. Caller holds mu.
 func (d *Daemon) takeFilesWaitLocked(to, from string) {
@@ -1674,12 +1646,10 @@ func (d *Daemon) pruneFiles(ctx context.Context) {
 		}
 	}
 	d.holdFilesHeld()
-	// An invisible device writes nothing to the bus (mode.go), and deleting a ref is a write: one
-	// that shows, by when it lands, that the device is running. The deletes were refused one by
-	// one, a line in the log for each ref at every prune, and the refs stayed (#789). They are
-	// left for the prune fileLoop runs once the device is out of invisible, which setMode wakes
-	// it for. The copies kept here, above, go on time either way, and the refs of other devices
-	// age on: the daemon runs, which is what their age counts.
+	// An invisible device writes nothing to the bus (mode.go), and deleting a ref is a write. The
+	// deletes are left for the prune fileLoop runs once the device is out of invisible, which
+	// setMode wakes it for (#789). The copies kept here, above, go on time either way, and the refs
+	// of other devices age on: the daemon runs, which is what their age counts.
 	hidden := d.hidden.Load()
 	d.pruneOwed.Store(hidden)
 	if hidden {
@@ -1746,13 +1716,10 @@ func (d *Daemon) pruneFiles(ctx context.Context) {
 	d.pruneOthersFiles(ctx)
 }
 
-// holdFilesHeld deletes the files this device keeps, those it sent and those it fetched, a message's
-// at a time and the oldest first, until they come to FilesHeld (#739). FileKeep alone left no
-// bound: a loop sending a 20 MB log to everyone each minute would fill every teammate's disk by a
-// gigabyte an hour. A message whose files went is told of as one whose files can't be had. A
-// directory a send or a fetch is writing stays, though it counts (pinFilesDir): the caller's own,
-// as the page reads a file it fetched once the fetch is over, and another's. A file the page asks
-// for again is fetched again, and held to FilesHeld again.
+// holdFilesHeld deletes the files this device keeps, those it sent and those it fetched, a
+// message's at a time and the oldest first, until they come to FilesHeld (#739). A directory a send
+// or a fetch is writing stays, though it counts (pinFilesDir): the caller's own, as the page reads
+// a file it fetched once the fetch is over, and another's.
 func (d *Daemon) holdFilesHeld() {
 	root := filepath.Join(d.dir, "files")
 	entries, _ := os.ReadDir(root)
@@ -1818,8 +1785,8 @@ func (d *Daemon) holdFilesHeld() {
 
 // pinFilesDir keeps holdFilesHeld off directory dir, which a send or a fetch is writing files to,
 // until the unpin it returns is called. A fetch that lost the first of its files to another's
-// eviction while it saved the rest would say it had them all (Sol's review of #760). A directory
-// being deleted is waited for: the writer then makes it afresh.
+// eviction while it saved the rest would say it had them all (#760). A directory being deleted is
+// waited for: the writer then makes it afresh.
 func (d *Daemon) pinFilesDir(dir string) (unpin func()) {
 	if dir == "" {
 		return func() {}
@@ -1879,17 +1846,14 @@ func (d *Daemon) ageOthersFilesLocked(now time.Time) {
 	d.othersAged = now
 }
 
-// pruneOthersFiles deletes from the remote the files refs of devices that are gone, which only their
-// own daemon would otherwise delete: a deleted clone's would stay for good (#708). A note whose ref
-// is off the remote already goes at once, whatever its age: a ref is pushed before the event that
-// names it, so one not listed has been deleted, and the note had nothing left to do but wait out
-// twice FileKeep of this daemon's running: most of a year for one that runs an hour a day (#747). A ref goes once
-// this daemon has run for twice FileKeep since it first read of it. Its event was written after it
-// was pushed, so its own daemon, by then, would have deleted it a FileKeep before, and no receiver
-// can still need it. That counts no wall clock, this one's or the sender's, so it holds when either
-// is wrong, and for an event a teammate wrote to name another's ref. The device being gone, its
-// presence stale or off the remote, only spares a live one's own prune the race. Every daemon here
-// may delete the same ref: deleting one already gone succeeds.
+// pruneOthersFiles deletes from the remote the files refs of devices that are gone, which only
+// their own daemon would otherwise delete (#708). A note whose ref is off the remote goes at once
+// (#747): a ref is pushed before the event that names it, so one not listed has been deleted. A ref
+// goes once this daemon has run for twice FileKeep since it first read of it: its own daemon would
+// have deleted it a FileKeep before, and no receiver can still need it. That counts no wall clock,
+// this one's or the sender's, so it holds when either is wrong, and for an event a teammate wrote
+// to name another's ref. The device being gone only spares a live one's own prune the race. Every
+// daemon here may delete the same ref: deleting one already gone succeeds.
 func (d *Daemon) pruneOthersFiles(ctx context.Context) {
 	d.mu.Lock()
 	d.ageOthersFilesLocked(time.Now())

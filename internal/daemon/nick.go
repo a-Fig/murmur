@@ -15,13 +15,10 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// A device's nickname (#190). A device's ID says nothing of whose it is: since #330 it is device-
-// and eight hex digits, and before that it began with the machine's hostname. Its user can give it a nickname, such as their own name; presence carries
-// it, so every teammate sees the same one. A device with none is called by its person's name, if
-// someone chose one on the page, so most devices never need one set. It is a label and nothing
-// more: who, lookup and the page show it beside the ID, and no address takes it, so whatever a
-// device calls itself, no message goes anywhere else for it. A send or a lookup to one is refused,
-// naming the device's ID (#542). docs/design/presence.md ("Device nicknames") has the reasons.
+// A device's nickname (#190, docs/design/presence.md, "Device nicknames"). It is a label and
+// nothing more: who, lookup and the page show it beside the ID, and no address takes it. A send or
+// a lookup to one is refused, naming the device's ID (#542). A device with none is called by its
+// person's name, if someone chose one on the page.
 
 // nickOfLocked is what device dev is called: the nickname its user gave it, else its person's
 // name. "" if it has neither. Another device's person's name counts only if it reaches them
@@ -53,10 +50,9 @@ func (d *Daemon) isDeviceLocked(id string) bool {
 }
 
 // calledLocked lists the devices whose nickname is name, for a send or a lookup that named one
-// (#542): who shows it, so an agent may take it for an address, which no nickname is. It is none
-// when name is an address after all, a person's name or a device's ID, including the ID of a
-// device whose presence has gone but whose log is on the bus: a message for that device waits
-// there for it. Caller holds mu.
+// (#542). It is none when name is an address after all, a person's name or a device's ID, including
+// the ID of a device whose presence has gone but whose log is on the bus: a message for that device
+// waits there for it. Caller holds mu.
 func (d *Daemon) calledLocked(name string) []string {
 	if _, ok := d.resolvePersonLocked(name); ok || d.isDeviceLocked(name) {
 		return nil

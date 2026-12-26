@@ -81,8 +81,8 @@ func (d *Daemon) checkOnce(ctx context.Context, list func(context.Context, strin
 		d.autoWaitVerify = true // autoVerifiedLocked wakes the loop once the history is verified
 	}
 	// The lookup is a sample of who can push for this key. A key made while it runs, by hand with
-	// mur rotate say, starts the check again (Sol's re-review of #1289): its roster was taken later,
-	// and comparing an older sample with it rotated a second time.
+	// mur rotate say, starts the check again: its roster was taken later, and comparing an older
+	// sample with it would rotate a second time (#1289).
 	check.epoch, _ = d.epochRefLocked()
 	lookup, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -128,8 +128,8 @@ func (d *Daemon) checkOnce(ctx context.Context, list func(context.Context, strin
 // autoCheck is what one automatic check was authorized by: the owner it ran as, and autoRev, which
 // moves whenever the owner, the encryption mode or AutoRotate changes. epoch is the key the lookup
 // was started for; once the check has decided, roster is that epoch's roster record
-// (epochRefLocked) it decided on (Sol's review of #1289: a decision taken for one epoch was applied
-// to the next, made by a mode change).
+// (epochRefLocked) it decided on, so a decision taken for one epoch isn't applied to the next
+// (#1289).
 type autoCheck struct {
 	owner, key    string
 	rev           uint64
@@ -193,7 +193,7 @@ func (d *Daemon) autoRotateChangedLocked() {
 
 // autoVerifiedLocked is called when the team history has been verified to its tip. A check put off
 // for that runs now, if one may: the wake-up that would have started it can come, and be spent,
-// between two pages of the replay (Sol's review of #1289). Caller holds mu.
+// between two pages of the replay. Caller holds mu.
 func (d *Daemon) autoVerifiedLocked() {
 	if d.autoWaitVerify {
 		d.autoWaitVerify = false
@@ -205,10 +205,9 @@ func (d *Daemon) autoVerifiedLocked() {
 
 // autoKeysLocked is called when this device is granted team keys. A check that would have rotated
 // without every key runs now, if this device holds them all and a check may still run: a new owner,
-// just handed the mesh, can be a grant behind the key it was made for, and waits for that grant, not
-// the hour's retry (test-linux on 8034d2c9). Only keys end that wait. A replay of anything else on
-// the team ref, a grant to another device say, leaves it, or a busy ref looked up the collaborators
-// again on every grant while the key was missing (Sol's third review of #1289). Caller holds mu.
+// just handed the mesh, can be a grant behind the key it was made for, and waits for that grant,
+// not the hour's retry. Only keys end that wait: ended by any replay on the team ref, it would look
+// up the collaborators again on every grant to another device (#1289). Caller holds mu.
 func (d *Daemon) autoKeysLocked() {
 	if !d.autoWaitKeys || d.missingTeamKeyLocked() {
 		return

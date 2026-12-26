@@ -10,28 +10,18 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// A device's colour (#573). The page fills every face on a device with that device's colour
-// (#560). Its user can pick one on the page's Settings, from the palette's bus.Colors, as long as
-// no other device holds it; presence carries the pick, inside the box, and every daemon settles
-// who holds what by one rule (bus.DeviceColors), so every teammate's page shows the same colours.
-// A device on a Murmur from before this sends no pick, and its colour is chosen for it.
-// docs/design/presence.md ("Device colours") has the reasons.
+// A device's colour (#573): the pick its user made of bus.Colors, carried in presence, and settled
+// the same way by every daemon (bus.DeviceColors). docs/design/presence.md ("Device colours") has
+// the rules and their reasons.
 //
-// A pick that loses is given up, not kept: the device goes back to Auto, and its person is told
-// who has the colour (st.ColorLostTo). It loses a race by the rule, and it loses on coming back
-// to a colour picked while it was away: a daemon that stops for being idle takes its presence off
-// the remote, so its colour looked free, and so does a device that goes invisible. Until its first
-// full sync, or its first after it is back online, it leaves its pick out of its presence, and
-// then gives it up if a peer has picked it meanwhile. Kept, a lost pick would come back each time
-// the holder's daemon went idle, and two devices would swap colours day by day.
+// A pick that loses is given up, not kept (st.ColorLostTo): kept, it would come back each time the
+// holder's daemon went idle, and two devices would swap colours day by day.
 
-// colorHold is how long a device's pick holds its colour after its presence last changed. A daemon
-// that was killed, or a clone that was abandoned, leaves its presence on the remote for good, and
-// its colour could never be picked again (#581). Staleness itself, minutes, doesn't let a colour
-// go: it is each reader's own clock, and two pages a few minutes apart would show different
-// colours for a device that only slept. A week is long enough that the pages disagree only about
-// a device that has been gone that long, and for the time it takes each to pass the week: minutes
-// between machines whose clocks agree.
+// colorHold is how long a device's pick holds its colour after its presence last changed, so that a
+// killed daemon or an abandoned clone doesn't hold it for good (#581). It isn't staleness's
+// minutes, as each reader judges by its own clock: two pages a few minutes apart would show
+// different colours for a device that only slept. After a week they disagree only about a device
+// gone that long.
 const colorHold = 7 * 24 * time.Hour
 
 // colorGoneLocked says p's presence went unchanged so long that its pick no longer holds its
@@ -39,10 +29,9 @@ const colorHold = 7 * 24 * time.Hour
 // wall clock (Round strips the other reading): the time a machine spent asleep counts toward a
 // week, where it must not toward staleness's minutes. Caller holds mu.
 //
-// A presence this daemon reads only after a long sleep of its own is dated from now, though its
-// writer may have gone quiet a week before (updatePeer): one dated over colorHold ago by
-// colorFrom, with nothing newer listed, holds no colour either. Otherwise the waking reader would
-// show it holding its colour for another week, against teammates who let it go (#1165).
+// A presence read only after a long sleep of this daemon's own is dated from now (updatePeer), so
+// one dated over colorHold ago by colorFrom, with nothing newer listed, holds no colour either
+// (#1165).
 func (d *Daemon) colorGoneLocked(p *peer) bool {
 	if d.lastPollOK.IsZero() {
 		return false
@@ -82,10 +71,9 @@ func (d *Daemon) colorsLocked() map[string]bus.DeviceColor {
 
 // colorAwayLocked takes this device's pick out of its presence until a full sync begun after now
 // has settled it again, if the last presence of its own to reach the remote was built longer ago
-// than colorHold: its teammates let the colour go meanwhile, and one may have picked it. A daemon that
-// restarts starts unsettled; this is for one that never stopped, and slept through the week on a
-// laptop closed that long, or was awake and couldn't push. It is called before each presence is
-// built. Caller holds mu.
+// than colorHold: its teammates let the colour go meanwhile, and one may have picked it. A
+// restarted daemon starts unsettled; this is for one that slept through the week, or was awake and
+// couldn't push. It is called before each presence is built. Caller holds mu.
 func (d *Daemon) colorAwayLocked() {
 	now := time.Now()
 	if d.presenceLanded.IsZero() {

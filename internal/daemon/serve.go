@@ -27,10 +27,9 @@ const maxBody = bus.MaxBody
 
 // maxRequest caps a request's line, which is read before its token is checked: any local process,
 // of any user, can connect, and a line read whole however long would let one fill the daemon's
-// memory (about twice what it sent; a 1 GiB line, 2 GiB of heap). The largest legal request is a
-// send, its body at most maxBody, which JSON escaping can make six times longer (`<` for `<`),
-// with a subject and a few paths beside it. A body a little over maxBody still gets the reply that
-// says why it wasn't sent.
+// memory. The largest legal request is a send, its body at most maxBody, which JSON escaping can
+// make six times longer (`\u003c` for `<`), with a subject and a few paths beside it. A body a
+// little over maxBody still gets the reply that says why it wasn't sent.
 const maxRequest = 8 * maxBody
 
 var errTooLong = errors.New("line too long")
@@ -108,8 +107,7 @@ func (d *Daemon) handleConn(ctx context.Context, conn net.Conn) {
 	// token, which is answered with the proof that this is the daemon whose token is in
 	// daemon.json. The request it was opened for follows on the same connection, so nothing can
 	// take the port between the two. The proof tells whoever asks nothing they can use: the nonce
-	// is the client's, fresh each time, and only this listener answers at this address while it
-	// lives.
+	// is fresh each time, and only this listener answers at this address while it lives.
 	if req.Op == proto.OpPing && req.Nonce != "" {
 		writeResp(conn, proto.Response{OK: true, Protocol: proto.Protocol, Proof: proto.Proof(d.token, conn.LocalAddr().String(), req.Nonce)})
 		conn.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -188,12 +186,11 @@ func writeResp(conn net.Conn, resp proto.Response) {
 	conn.Write(append(b, '\n'))
 }
 
-// hello registers a session and holds its connection open until the session's process exits.
-// The connection closing starts the grace: the session's MCP server restarts while its
-// conversation carries on, so the session stays registered, with its inbox, for SessionGrace, and
-// a hello with the same ID in that time takes it over without anything going on the bus. Only
-// when the grace runs out is the session stopped. Its inbox is then kept for StoppedInbox, for a
-// session that comes back.
+// hello registers a session and holds its connection open until the session's process exits. The
+// connection closing starts the grace: the session stays registered, with its inbox, for
+// SessionGrace, and a hello with the same ID in that time, as from an MCP server that restarts,
+// takes it over without anything going on the bus. Only when the grace runs out is the session
+// stopped. Its inbox is then kept for StoppedInbox, for a session that comes back.
 func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *proto.Hello) {
 	if h == nil || !validName(h.ID) || h.ID == proto.CLISession || h.ID == bus.PersonSession {
 		writeResp(conn, fail("hello needs a session ID of lowercase letters, digits and dashes"))
@@ -211,7 +208,7 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	}
 	// The branch and the worktree are read while the registration waits for the first sync (see
 	// awaitFirstSync), not after it: one after the other, the wait's 10 s and git's could run past
-	// the 15 s a client gives a hello (Sol's review of #377).
+	// the 15 s a client gives a hello (#377).
 	var branch, worktree string
 	read := make(chan struct{})
 	go func() {
@@ -309,10 +306,9 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	}
 	// A session in its grace, taken over by a server of the same process, keeps the Claude ID the
 	// daemon has for it: the server may be a new one, started with the ID its process had at first,
-	// which a /clear or a /resume since has made stale. The daemon's is never older. It came from a
-	// hook, or from a hello, which carries the environment's ID or one the daemon gave out, and
-	// a hook may have moved it since: after a daemon restart, a hello with the live ID is followed by
-	// a takeover with the stale one. A server of another process is trusted.
+	// which a /clear or a /resume since has made stale. The daemon's is never older: it came from a
+	// hook, or from a hello, and a hook may have moved it since. A server of another process is
+	// trusted.
 	claude := h.ClaudeSession
 	if s != nil && h.ClientPID != 0 && h.ClientPID == s.clientPID && s.claudeSession != "" {
 		claude = s.claudeSession
@@ -539,9 +535,9 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 		d.stoppedKeys[h.ID] = s.key
 	}
 	// A session that took this one's name while it was in its grace, as a conversation resumed at
-	// another ID does (a command-line one after #51 hashed its ID), passed its inbox by: it was
-	// still among the sessions then. It takes it now (Opus's review of #51), and is handed it: its
-	// registration's look for messages to hand over is long done, and nothing after this kicks one.
+	// another ID does, passed its inbox by: it was still among the sessions then. It takes it now,
+	// and is handed it: its registration's look for messages to hand over is long done, and nothing
+	// after this kicks one (#51).
 	kept := d.keptForLocked(h.ID)
 	adopted := false
 	if holder := d.sessions[d.st.NameHolders[kept]]; kept != "" && holder != nil && holder.id != h.ID &&
@@ -562,20 +558,19 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	}
 }
 
-// graceBegins, if a test sets it, is called once a session whose connection dropped is recorded
-// as dropped, as its grace begins, and closing the channel it returns ends that grace as
+// graceBegins, if a test sets it, is called once a session whose connection dropped is recorded as
+// dropped, as its grace begins, and closing the channel it returns ends that grace as
 // SessionGrace's timer would. Tests take a long grace and end it when they are ready, instead of
-// racing a short one (Sol's review of #51).
+// racing a short one.
 var graceBegins func(id string) <-chan struct{}
 
-// stoppedWithDaemonLocked takes session id out as the daemon stops, and records it as stopped
-// then (#736). Its server may reconnect to the next daemon, which gives it back its inbox as it
-// does any session back from stopped (newSessionLocked). One that doesn't, a thread left open on
-// a laptop shut overnight, is then a stopped session like any other: its inbox, credited commits
-// and T3 route are kept for StoppedInbox, and what is sent meanwhile is queued for it
-// (keptSinceLocked). Unrecorded, the next daemon's pruneInboxes took all of that two minutes
-// after it started. No stop goes on the log: the goodbye deletes this device's presence, and a
-// session that reconnects never stopped as far as anyone else knows. Caller holds mu.
+// stoppedWithDaemonLocked takes session id out as the daemon stops, and records it as stopped then
+// (#736). Its server may reconnect to the next daemon, which gives it back its inbox
+// (newSessionLocked). One that doesn't is then a stopped session like any other: what is kept for
+// it is kept for StoppedInbox, where the next daemon's pruneInboxes would take it once that daemon
+// is sweepAfter old if the stop weren't recorded. No stop goes on the log: the goodbye deletes this
+// device's presence, and a session that reconnects never stopped as far as anyone else knows.
+// Caller holds mu.
 func (d *Daemon) stoppedWithDaemonLocked(id string) {
 	delete(d.sessions, id)
 	delete(d.st.Registered, id)
@@ -587,20 +582,16 @@ func (d *Daemon) stoppedWithDaemonLocked(id string) {
 	d.saveLocked()
 }
 
-// stopKilledLocked records as stopped the sessions the last daemon left registered: it was
-// killed, with no chance to record them itself (#762). A laptop whose battery died with threads
-// open then starts, the next morning, with those sessions stopped, as a daemon that was shut
-// down leaves them (stoppedWithDaemonLocked): their inboxes, credited commits and T3 routes are
-// kept for StoppedInbox, what was sent meanwhile is queued for them, and their servers are
-// waited for a little (Downed). They stopped at written, when that daemon last wrote its state,
-// which is the latest it is known to have run. A daemon that reaches the remote writes at least
-// once a minute (LastSync), so that is at most about a minute before it died; one that was
-// offline may have written long before. A time that early has a catch-up read more, and takes
-// that much off StoppedInbox, though never all of it for a session whose server is back as this
-// daemon starts (stopSpentLocked). A time ahead of the clock, from a clock since put right, counts as now: a stop
-// in the future never runs out. Nothing is saved here: the state isn't whole yet, and a daemon
-// killed again before its first save finds the same sessions with the same time. It runs as
-// the state is loaded, before any goroutine, so what its name says of mu holds.
+// stopKilledLocked records as stopped the sessions the last daemon left registered: it was killed,
+// with no chance to record them itself (#762), as stoppedWithDaemonLocked would have. Their servers
+// are waited for a little (Downed). They stopped at written, when that daemon last wrote its state,
+// which is the latest it is known to have run: at most about a minute before it died if it reached
+// the remote (LastSync), long before if it was offline. A time that early has a catch-up read more,
+// and takes that much off StoppedInbox, though never all of it for a session whose server is back
+// as this daemon starts (stopSpentLocked). A time ahead of the clock counts as now: a stop in the
+// future never runs out. Nothing is saved here: the state isn't whole yet, and a daemon killed
+// again before its first save finds the same sessions with the same time. It runs as the state is
+// loaded, before any goroutine, so what its name says of mu holds.
 func (d *Daemon) stopKilledLocked(written time.Time) {
 	if len(d.st.Registered) == 0 {
 		return
@@ -929,7 +920,7 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 			return fail("this daemon isn't serving the page")
 		}
 		// Under mu, as the restart onto an update decides, so no key is made after it has looked
-		// for keys still out: the next daemon's page wouldn't know it (Sol's review, 2026-11-09).
+		// for keys still out: the next daemon's page wouldn't know it.
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.updating {
@@ -947,19 +938,16 @@ func (d *Daemon) handle(ctx context.Context, req proto.Request) proto.Response {
 
 // notices returns the messages of a session it hasn't been told about yet, without bodies, and
 // marks them told, with how many it has unread when that is news. The hook calls it after a prompt
-// or a tool call, so the session is at work (see touchHookLocked); the hook knows only Claude
-// Code's session ID, and its process: with them, the sessions of that process follow the hook to
-// the ID it reports (see hookSessionsLocked), and a hook that matches nothing gets nothing. In Pi
-// it knows the session's file instead (nativeSessionsLocked).
+// or a tool call, so the session is at work (see touchHookLocked, which finds the hook's sessions);
+// a hook that matches nothing gets nothing.
 //
 // A message that would have gone in as a turn, but for the session being at work, is Held: it goes
 // in as one when the turn ends if it is still unread (#202). The count is told with each new
 // message and again only when it changes, so it isn't repeated after every tool call.
 //
 // A session the page sets to be given messages whole while busy (#204) gets each new one with its
-// body instead, which the hook shows as its turn would read: it is read then, and leaves the
-// inbox and the count. So does any session, for a message with no body (#355). Only a hook that
-// says it prints them (req.Whole) gets them so.
+// body instead: it is read then, and leaves the inbox and the count. So does any session, for a
+// message with no body (#355). Only a hook that says it prints them (req.Whole) gets them so.
 func (d *Daemon) notices(req proto.Request) proto.Response {
 	wake := d.wakeSnapshot() // setMu is taken alone, before mu
 	d.mu.Lock()
@@ -1032,16 +1020,16 @@ func (d *Daemon) notices(req proto.Request) proto.Response {
 				continue
 			}
 			if !m.Noticed && !d.queuedForPushLocked(id, m, wake) {
-				// One handed to T3 or the socket before may be there already: it gets the
-				// subject only, as after any handoff that failed, not a second whole telling.
+				// One handed to T3 or the socket before may be there already: it gets the subject
+				// only, as after any handoff that failed, not a second whole telling.
 				//
 				// A message with no body is given whole whatever the setting (#355): its notice
-				// would show all of it, and the agent, having it, wouldn't call inbox, so it
-				// would stay unread and come a second time when the turn ends.
+				// shows all of it, so the agent wouldn't call inbox, and it would come a second
+				// time when the turn ends.
 				//
-				// The reply has room for so much (wholeRoom): one that doesn't fit whole is told
-				// of as any other, and one whose notice doesn't fit either isn't told of yet, and
-				// waits, counted as unread, for the hook's next call.
+				// The reply has room for so much (wholeRoom): one that doesn't fit whole is told of
+				// as any other, and one whose notice doesn't fit either waits, counted as unread,
+				// for the hook's next call.
 				if printsWhole && (busyWhole || subjectOnly(m)) && !m.Attempted && !m.PushFailed && room.take(m) {
 					whole = append(whole, delivery{id, m})
 					continue
@@ -1482,10 +1470,9 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 	// A push that ends unsure leaves the message pending, pushed again until it lands, and the
 	// sender is told only if it is given up (pending.go, #781).
 	//
-	// Its files' ref may be taken by a send of the same files at once (filesSentLocked, below), as the
-	// files are on the remote whatever becomes of the message: holding that send back until this one
-	// settles would hold it past its own time (Sol's review of rc.2). So a pending send given up
-	// keeps its ref its full time, as one that may land does, since another message may name it.
+	// Its files' ref may be taken by a send of the same files at once (filesSentLocked, below), as
+	// holding that send back until this one settles would hold it past its own time. So a pending
+	// send given up keeps its ref its full time, since another message may name it.
 	settle := func(landed, absent bool, err error) {
 		if landed {
 			return
@@ -1497,8 +1484,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 		d.mu.Unlock()
 	}
 	// Not the person's: the page shows a send as sent once it answers, and has nowhere to show a
-	// give-up minutes later, so the person is told at once it wasn't sent and can try again, as before
-	// #781 (Fable's review of rc.2).
+	// give-up minutes later, so the person is told at once it wasn't sent and can try again.
 	if bus.IsPerson(from) {
 		settle = nil
 	}

@@ -7,34 +7,21 @@ import (
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
-// A person's message explains, in full, that the person sees only what the agent sends, and how to
-// answer, the first time a session is given one from that person (#249). After that it ends with
-// the line an agent's message does (#345, Tyler, 2026-11-09): the agent has been told, and a long
-// line on every message is noise. Every route that gives a session a message whole asks
-// explainedLocked: a turn by T3 or the messaging socket, the hook's whole message, the Stop hook's,
-// and inbox. A notice gives the subject alone, with no line, and doesn't count.
+// The first time a session is given a message from a person, it ends by explaining that the person
+// sees only what the agent sends, and how to answer (#249); after that with one short line, as an
+// agent's message does (#345, Tyler, 2026-11-09). A group's messages are explained the same way
+// (#184, Tyler, 2026-11-12), by the group's tag. A person's message in a group ends with the
+// group's line (#484), so it doesn't count as explaining them. Every route that gives a session a
+// message whole asks explainedLocked; a notice, which gives the subject alone, doesn't count.
 //
 // What a session has been told is kept in state.json by the session's name, as its tags are (see
-// tags.go), so it outlasts the session's MCP server restarting, a resume, and the daemon
-// restarting. A session whose name is pending keeps it by its conversation (the name key, "conv:"
-// and the key) until the name lands, not by its ID as its tags are: a session that /clears into
-// another conversation keeps its ID, and that conversation hasn't been told anything.
+// tags.go). A session whose name is pending keeps it by its conversation (the name key, "conv:" and
+// the key) until the name lands, not by its ID: a session that /clears keeps its ID, and its new
+// conversation hasn't been told anything.
 //
-// A message counts once it has reached the session: a turn whose handoff failed, and comes back by
-// the hook, explains again. So does another message from the same person that inbox or the hook
-// gives while a turn's handoff that explains is under way, as the handoff is recorded only once it
-// ends. An agent told twice is the cost, and the safe way to err, where recording first would leave
-// one whose handoff failed told never. It is rare: a handoff goes to a session that was idle when
-// it began, and typically takes seconds, though T3's can take up to 30.
-//
-// In a group, a person's message ends with the group's line, not their own (#484), so it doesn't
-// count as explaining them: their first direct message still does.
-//
-// A group's messages are explained the same way (#184, Tyler, 2026-11-12): the first a session is
-// given from a group says in full that it is in the group, how to answer the group or the sender,
-// and how to leave; later ones end with one short line. What is kept is the group's tag, beside the
-// people's addresses, which it can't be taken for. A session that leaves a group and joins it again
-// has been told.
+// A message counts only once it has reached the session. An agent told twice, as one given another
+// message while a handoff is under way can be, is the safe way to err: recording first would leave
+// one whose handoff failed told never.
 
 // conversationLocked is the name key of the conversation session id is in: a registered session's
 // own, else, for a session of T3 that has stopped, its thread's; "" if neither is known. Caller
@@ -125,11 +112,10 @@ func (d *Daemon) explainKeyOfPushLocked(j *pushJob) string {
 	return j.explainKey
 }
 
-// explainViewsLocked sets each of views' Explained, in order, and records the sessions as told: a
-// message is rendered as from a person already explained only if every session it is given to has
-// been (to says which those are), since the hook speaks for several sessions at once and shows a
-// message once, as wholeViewsLocked does for Introduced. A second message from the same person in
-// views is explained already by the first. The caller saves the state. Caller holds mu.
+// explainViewsLocked sets each of views' Explained, in order, and records the sessions as told. The
+// hook speaks for several sessions at once and shows a message once, so it is from a person already
+// explained only if every session it is given to (to says which) has been told. The caller saves
+// the state. Caller holds mu.
 func (d *Daemon) explainViewsLocked(views []proto.MessageView, to func(i int) []string) {
 	// known says every session of ids has been told of what, and records them as told.
 	known := func(ids []string, what string) bool {

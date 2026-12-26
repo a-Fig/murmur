@@ -28,12 +28,9 @@ import (
 // client's session ID brings the same name, though the session has another key now.
 //
 // The later of two servers of one client process stays a session of its own for that key (Later,
-// #38). Which of the two is the later was decided each time by who was live, so after both had
-// dropped, or the daemon had restarted, the one that came back first took the plain key and its
-// sibling's name, and the sibling, back to find them taken, got a new one: both names changed,
-// and a message to either went to the other or to nobody. Only siblings, which pid, the client's
-// process, tells from a second program on the same conversation: that one takes the plain key
-// and the conversation's name once the first has gone, as before. Caller holds mu.
+// #38), so that which of the two comes back first doesn't swap their names. Only siblings, which
+// pid, the client's process, tells from a second program on the same conversation: that one takes
+// the plain key and the conversation's name once the first has gone. Caller holds mu.
 func (d *Daemon) uniqueKeyLocked(key, id string, pid int) string {
 	if d.st.ThreadLeft[id] == key {
 		return key + "/" + id // a thread it gave up (yieldThreadLocked)
@@ -89,27 +86,19 @@ func (d *Daemon) trimLaterLocked(id string, keys []string) []string {
 }
 
 // yieldThreadLocked makes the live Codex sessions of other processes that hold key, a Codex
-// thread's, give it up to session id of process pid, which has just shown the thread is its
-// own, and returns their IDs. Codex keeps a thread's ID when another program resumes it, as the
-// app does a conversation begun in the command line, and each program starts an MCP server of
-// its own for it. With the first still open, the two were two live sessions of one key, and the
-// later one kept the name it had registered with: the conversation had a new name for having
-// moved (#568). The one that showed the thread last is where the conversation is, since a tool
-// call carried the thread there, so it takes the name. The other is a session of its own from
-// then on, with a new name, and stays one (ThreadLeft): it never says it has the thread again,
-// having said so once.
+// thread's, give it up to session id of process pid, which has just shown the thread is its own,
+// and returns their IDs (#568; docs/design/session-names.md, "A Codex thread that moves between
+// programs keeps its name"). The one that showed the thread last is where the conversation is, so
+// it takes the name. The other is a session of its own from then on (ThreadLeft): it never says it
+// has the thread again, having said so once. A Claude Code conversation that moves between the
+// command line and T3 does the same (#643), known by its Claude session ID, claude, as its keys
+// differ in the two.
 //
-// A Claude Code conversation does the same between the command line and T3 (#643), in either
-// direction: T3 imports a command-line conversation and resumes its Claude session, and `claude
-// --resume` goes on with one T3 had. Its keys differ in the two, the T3 thread's and the Claude
-// session's, so it is known by its Claude session ID, claude, instead (and shareNameLocked gives
-// the two keys one name).
-//
-// Only between processes: two servers of one Codex process on one thread are two MCP servers
-// in one client session, and the later is the session of its own, as before. A session with no
-// PID, or of an agent other than Codex outside T3 or Claude Code (a Codex one in T3 that hasn't
-// found its T3 thread has a Codex key meanwhile), is left as it was. The caller, once id is the
-// thread's session, gives it what the others had unread (takeInboxLocked). Caller holds mu.
+// Only between processes: two servers of one Codex process on one thread are two MCP servers in one
+// client session, and the later is the session of its own. A session with no PID, or of an agent
+// other than Codex outside T3 or Claude Code (a Codex one in T3 that hasn't found its T3 thread has
+// a Codex key meanwhile), is left as it was. The caller, once id is the thread's session, gives it
+// what the others had unread (takeInboxLocked). Caller holds mu.
 func (d *Daemon) yieldThreadLocked(id, agent string, pid int, key, claude string) []string {
 	codex := strings.HasPrefix(key, "codex:") && agent == "codex"
 	claude = cmp.Or(claude, "-") // no session ID matches none
@@ -132,10 +121,9 @@ func (d *Daemon) yieldThreadLocked(id, agent string, pid int, key, claude string
 		}
 		if !codex && slices.Contains(d.st.Later[o.id], strings.TrimSuffix(o.key, "/"+o.id)) {
 			// The later of two MCP servers of one client process, a session of its own with its own
-			// name (Later, #38), has nothing to give up (Sol's review of 7e4ead79). Another session
-			// of its own on the conversation, such as one resumed on the command line while T3 had
-			// the name, is the conversation's only holder once T3 has stopped, and gives it up as any
-			// holder does (Sol's review of 8d031b55).
+			// name (Later, #38), has nothing to give up. Another session of its own on the
+			// conversation, such as one resumed on the command line while T3 had the name, is the
+			// conversation's only holder once T3 has stopped, and gives it up as any holder does.
 			continue
 		}
 		if d.st.ThreadLeft == nil {
@@ -167,13 +155,11 @@ func isClaudeCode(agent string) bool {
 	return agent == "claude-code" || agent == "claude-code in T3"
 }
 
-// shareNameLocked gives a Claude Code conversation's two name keys one name (#643): key, the one it
-// registers with, and alias, its Claude session's, where key is its T3 thread's. T3 imports a
-// conversation from the command line and resumes its Claude session; `claude --resume` goes on
-// with one T3 had. Each key had a name of its own, so the conversation was named anew whichever
-// way it moved. Where one key has a name and the other none, the other takes it; where both have
-// one, each keeps its own, as the registry has them. id is the session sharing them. Caller holds
-// mu.
+// shareNameLocked gives a Claude Code conversation's two name keys one name, so that it keeps it as
+// it moves between the command line and T3 (#643): key, the one it registers with, and alias, its
+// Claude session's, where key is its T3 thread's. Where one key has a name and the other none, the
+// other takes it; where both have one, each keeps its own, as the registry has them. id is the
+// session sharing them. Caller holds mu.
 func (d *Daemon) shareNameLocked(key, alias, id string) {
 	if alias == "" || alias == key {
 		return
@@ -184,11 +170,11 @@ func (d *Daemon) shareNameLocked(key, alias, id string) {
 		d.st.NameKeys[key] = a
 		// From the command line, unless the name is at session id's own address and was given to a
 		// session in T3: one that registered before it knew its thread, and has just found it, gave
-		// the name itself, and its thread's next session is to take that address (threadIDLocked,
-		// Opus's review). Its ID is made from its Claude session, as the command line's is, so a
-		// name the command line gave, which T3 imported, is at that address too. Where nothing says
-		// which, the thread keeps an address of its own: taking the command line's would have the
-		// two ask for one ID (Sol's reviews).
+		// the name itself, and its thread's next session is to take that address (threadIDLocked).
+		// Its ID is made from its Claude session, as the command line's is, so a name the command
+		// line gave, which T3 imported, is at that address too. Where nothing says which, the
+		// thread keeps an address of its own: taking the command line's would have the two ask for
+		// one ID.
 		if d.st.Used[a] != bus.Addr(d.device, id) || !d.st.NamedInT3[a] {
 			if d.st.NamedFromCLI == nil {
 				d.st.NamedFromCLI = map[string]bool{}
@@ -255,14 +241,12 @@ func (d *Daemon) keptForLocked(id string) string {
 
 // threadIDLocked is the session ID for a hello: h.ID, unless the server made it from its T3 thread
 // (h.ByThread, #642) and the thread already has a name, which the registry has at a session of this
-// device. That session's ID is the thread's then. A thread named before servers took their ID from
-// it has its name at the address of the session that first had it, a Claude-derived one, and every
-// device names that address and no other: another would show as a bare address on other devices
-// once it stopped. If another session (such as the command line on a resumed conversation, #873)
-// currently holds that ID, h keeps its thread-derived ID so the two don't collide on one address
-// and the conversation can move cleanly; a live session of this same thread still holds it, so a
-// second server for the thread is refused as in use. The server takes the ID the reply's Self
-// names. Caller holds mu.
+// device. That session's ID is the thread's then: every device names that address and no other, so
+// another would show as a bare address on other devices once it stopped. If another session (such
+// as the command line on a resumed conversation, #873) currently holds that ID, h keeps its
+// thread-derived ID so the two don't collide on one address; a live session of this same thread
+// still holds it, so a second server for the thread is refused as in use. The server takes the ID
+// the reply's Self names. Caller holds mu.
 func (d *Daemon) threadIDLocked(h *proto.Hello) string {
 	if !h.ByThread || h.T3Thread == "" {
 		return h.ID
@@ -296,33 +280,21 @@ type piFile struct {
 func isPi(agent string) bool { return strings.TrimSuffix(agent, " in T3") == "pi" }
 
 // piIDLocked is the session ID for a hello of Pi's MCP server, h.ID for any other, and says whether
-// the hello follows a move (#1145). Pi moves a session to another file on /new, /resume and /fork,
-// in the same process, and starts Murmur's server again with the new file, from which the server
-// makes its ID. That made a new session with a new name, and the old one, its server gone for good,
-// kept what was sent to its name until its grace ran out. Now the hello says the file the session
-// left (h.From), and gets the ID of the session of the same process that had it, in its grace or
-// still live. It takes that session over, as any server back from its grace does, and its key, and
-// so its name, follow the new file, as followLocked moves a Claude Code session on /clear: its
-// address, inbox and place on the bus stay, and the registry still has the old name at that
-// address, so a message to it reaches the session. A session still live there is the server Pi is
-// closing, not yet seen gone: the hello is refused as in use, and tried again. Only the same
-// process, as a hook's PID moves only its own process's sessions.
+// the hello follows a move (#1145; docs/design/session-names.md, "A Pi session follows its moves").
+// A hello that names the file the session left (h.From) gets the ID of the session of the same
+// process that had it, in its grace or still live, and takes it over. A session still live there is
+// the server Pi is closing, not yet seen gone: the hello is refused as in use, and tried again.
+// Only the same process, as a hook's PID moves only its own process's sessions.
 //
-// From then on the session's ID isn't the one its file makes, and the file it left still makes
-// that ID, so the two are recorded (notePiMoveLocked): a server on either file registers at the
-// recorded ID. So a /reload, which starts the server again without a From, or Pi started again on
-// the file, finds the session that moved there, and a Pi on the file it left is a session of its
-// own, never handed what the moved one had. A recorded session live in another Pi process is that
-// process's, and the hello keeps its own ID, as two Pis on one file did before, unless that ID is
-// already held by another conversation's session or name, in which case it gets a fresh ID. The
-// same check guards against PiFiles being lost to a downgrade or pruned after 30 quiet days
-// (#1187): a Pi on the left file gets a fresh ID rather than taking over the moved session's grace,
-// its kept inbox, or a registry name that still points at its address.
+// From then on the session's ID isn't the one its file makes, and the file it left still makes that
+// ID, so a server on either file registers at the ID recorded for it (notePiMoveLocked). A recorded
+// session live in another Pi process is that process's, and the hello keeps its own ID, unless that
+// is held by another conversation's session or name, in which case it gets a fresh one. The same
+// check covers PiFiles being lost to a downgrade or pruned (#1187).
 //
-// Only a server's first registration, as one coming back (Reconnect) has its ID already, and only
-// a server that goes by the ID the reply's Self names (TakesSelf): one from before #1145 would
-// register at the ID it asked for whatever the reply said, and then be another session. Caller
-// holds mu.
+// Only a server's first registration, as one coming back (Reconnect) has its ID already, and only a
+// server that goes by the ID the reply's Self names (TakesSelf): an older one registers at the ID
+// it asked for whatever the reply says, and would then be another session. Caller holds mu.
 func (d *Daemon) piIDLocked(h *proto.Hello) (string, bool) {
 	if !isPi(h.Agent) || !h.TakesSelf || h.Native == "" || h.ClaudeSession != "" || h.Reconnect {
 		return h.ID, false
@@ -362,10 +334,10 @@ func (d *Daemon) piIDLocked(h *proto.Hello) (string, bool) {
 		// thread's Pi on one file are two conversations, either way round.
 		if o := d.sessions[f.ID]; o != nil && (o.dropped.IsZero() && o.clientPID != h.ClientPID || t3Apart(o, h)) || t3Other(d.t3ThreadOfLocked(f.ID), h) {
 			if d.piIDOtherLocked(h) {
-				// Not recorded: the file is the other session's in PiFiles. So this second Pi on the
-				// file takes a fresh ID, and with it a new name, at each full restart (a /reload
-				// finds its session through ofProcess), where it had kept the file's ID before. A
-				// new name each time is the price of not taking another conversation's address.
+				// Not recorded: the file is the other session's in PiFiles. So this second Pi on
+				// the file takes a fresh ID, and with it a new name, at each full restart (a
+				// /reload finds its session through ofProcess): the price of not taking another
+				// conversation's address.
 				return d.freshPiIDLocked(), false
 			}
 			return h.ID, false
@@ -501,11 +473,9 @@ func (d *Daemon) freshPiIDLocked() string {
 // notePiMoveLocked records that Pi session s has moved to the file it is on from the file from
 // (piIDLocked). The file left gets an ID of its own, new, unless another file's move gave it one
 // already. The file s is on now is recorded as s's only if no session of another Pi process is on
-// it, live or in its grace: that Pi has the file open too (a /resume of a file another Pi has, or
-// one restarting its server), its server would be given s's ID at its next start, and its unread
-// messages stay its own. A session left on the file whose Pi has gone hands its unread messages
-// to s as its grace ends, as s now holds the file's name (adoptLocked), as after a Claude Code
-// /resume. Caller holds mu.
+// it, live or in its grace: that Pi has the file open too, its server would be given s's ID at its
+// next start, and its unread messages stay its own. A session left on the file whose Pi has gone
+// hands its unread messages to s as its grace ends (adoptLocked). Caller holds mu.
 func (d *Daemon) notePiMoveLocked(s *session, from string) {
 	if d.st.PiFiles == nil {
 		d.st.PiFiles = map[string]piFile{}
@@ -558,11 +528,10 @@ func (d *Daemon) setNameLocked(s *session, name string) {
 
 // adoptLeftLocked moves to s's name, now that it has landed, what its key kept under the name it
 // had before this clone lost its keys and became a new device (NamesLeft, #827): the tags, unless
-// the new name has some already, the mutes, added to its own up to what a session may have, and
-// who has been explained to it. They are kept by name, and the old name stays on the old device
-// (#617), so without this the session came back with none of them. Until now it went by the old
-// name's (keptByLocked). The mutes other sessions here made of the old name become mutes of the
-// new one: a session muted on this clone stays muted. Caller holds mu.
+// the new name has some already, the mutes, added to its own up to what a session may have, and who
+// has been explained to it. Until now it went by the old name's (keptByLocked). The mutes other
+// sessions here made of the old name become mutes of the new one: a session muted on this clone
+// stays muted. Caller holds mu.
 func (d *Daemon) adoptLeftLocked(s *session) {
 	old := d.st.NamesLeft[s.key]
 	if s.key == "" || old == "" || s.name == "" {
@@ -632,13 +601,9 @@ const sessionNameKeep = 30 * 24 * time.Hour
 // pruneSessionNamesLocked forgets the name each long-gone session took last (#747), and says
 // whether it forgot any. One is kept while its session runs or its inbox is kept, while it is the
 // name's holder (NameHolders), and while it is the session the registry has the name down for,
-// which forwardLocked starts from. Past that, the name only labels the session's old messages on
-// the page and in lookup, and forwards a message sent to its old address: after sessionNameKeep
-// those show the address, and such a message is dropped as one to any session that is gone. A
-// session with no time noted, from a state.json older than NamesSeen, counts from now. So does one
-// kept for any of those reasons, whose time is renewed about once a day while it is: the 30 days
-// run from when the last of them ended, not from when a session that then ran for weeks took its
-// name. Caller holds mu.
+// which forwardLocked starts from. The time of one kept for any of those reasons is renewed about
+// once a day, so the 30 days run from when the last of them ended, not from when a session that
+// then ran for weeks took its name. A session with no time noted counts from now. Caller holds mu.
 func (d *Daemon) pruneSessionNamesLocked(now time.Time) bool {
 	changed := false
 	for id := range d.st.NamesSeen {
@@ -689,12 +654,10 @@ func (d *Daemon) pruneSessionNamesLocked(now time.Time) bool {
 
 // adoptLocked moves into s's inbox the inboxes kept for sessions stopped within StoppedInbox whose
 // last name was name, and says whether there were any. What is sent to a name whose sessions have
-// all stopped waits in a stopped session's inbox: the registry's address, or the last holder's,
-// to which forwardLocked sends it. But a conversation comes back as whichever session takes its
-// name next, which need be neither: the registry's own ID when Claude Code resumes it from the
-// command line (the server's ID is derived from the conversation's), or a third session that a
-// hook moves to it. Without this, what was forwarded to the last holder would wait for a session
-// that never returns. Caller holds mu.
+// all stopped waits in a stopped session's inbox: the registry's address, or the last holder's, to
+// which forwardLocked sends it. But a conversation comes back as whichever session takes its name
+// next, which need be neither, and what waits would then be for a session that never returns.
+// Caller holds mu.
 func (d *Daemon) adoptLocked(s *session, name string) bool {
 	box := d.st.Inbox[s.id]
 	seen := map[string]bool{}
@@ -722,8 +685,8 @@ func (d *Daemon) adoptLocked(s *session, name string) bool {
 			}
 			took = true
 			// It was queued under the mutes of the name the session had last; one for another name
-			// is the new session's only if that name hasn't muted its sender (Sol's review). s may
-			// not be among the sessions yet, so its mutes are found by the name it takes.
+			// is the new session's only if that name hasn't muted its sender. s may not be among
+			// the sessions yet, so its mutes are found by the name it takes.
 			if last != name && d.mutedHereKeyLocked(tagKeyOf(name, s.id), m.Event) {
 				d.log.Printf("message %s is from %s, which %s has muted; dropped", m.Event.ID, m.Event.From, name)
 				d.mutedropLocked(s.id, m.Event)
@@ -761,18 +724,16 @@ func (d *Daemon) adoptLocked(s *session, name string) bool {
 // reports and, if it has one, the PID of the Claude Code process it runs under.
 //
 // The sessions whose MCP servers that process started are the hook's, whatever ID they hold: the
-// hook's is the live one, so each moves to it (followLocked). The PID is what pairs them, and it
-// moves nothing between processes: only a session whose own PID is the hook's is touched. Where no
-// session is the process's, because the hook has no PID, the session's server gave none, or a
-// wrapper between them made the server's parent another process, the sessions with the hook's
-// Claude ID are the hook's, as they were before PIDs were known. A session in its grace is
-// neither: it is told of its notices once it is back. Another agent's hook is found by
-// agentHookSessionsLocked.
+// hook's is the live one, so each moves to it (followLocked). A PID moves only its own process's
+// sessions. Where no session is the process's, because the hook has no PID, the session's server
+// gave none, or a wrapper between them made the server's parent another process, the sessions with
+// the hook's Claude ID are the hook's. A session in its grace is neither: it is told of its notices
+// once it is back. Another agent's hook is found by agentHookSessionsLocked.
 //
 // A subagent's hook (req.Subagent) reports the Claude ID the session had when the subagent started,
 // which a /clear since may have left behind: its process's sessions are still its own, for what it
-// commits, but none follows it, as that would take the session back to the conversation it left,
-// with that one's name, tags and holds (#231). Caller holds mu.
+// commits, but none follows it, as that would take the session back to the conversation it left
+// (#231). Caller holds mu.
 func (d *Daemon) hookSessionsLocked(req proto.Request) []*session {
 	if req.Child {
 		d.noteHookChildLocked(req.Native, req.ParentNative)
@@ -838,7 +799,7 @@ func (d *Daemon) inGraceLocked(req proto.Request, conv string, id func(*session)
 // for: those whose MCP server registered with native, the client's own ID for its conversation
 // (Pi's session file, which Murmur's extension gives both, #205). A Pi session that moves to
 // another file (/new, /resume, /fork) starts its server again with the new one, and the server's
-// hello follows the move (fromIDLocked). Caller holds mu.
+// hello follows the move (piIDLocked). Caller holds mu.
 func (d *Daemon) nativeSessionsLocked(native string) []*session {
 	if native == "" {
 		return nil
@@ -952,14 +913,13 @@ func (d *Daemon) queuedAtNamedLocked(to, name string) string {
 // ID and Muse's from their environment) or as an earlier hook of theirs taught the daemon
 // (hookNative).
 //
-// Codex's MCP server learns its thread's ID only from a call to one of Murmur's tools, so a session
-// whose agent hasn't called one is found by its process instead: the agent that ran the hook started
-// the session's MCP server, and is among the hook's ancestors. Where that process has one session
-// of the agent, with no ID yet, it takes the hook's. Where it has several (T3 runs every Codex
-// thread in one app server), nothing tells the hook's apart, even when only one has no ID: the hook
-// speaks for none of them, but each is marked as having its hook run, which is true of every
-// session of that process. An ID the MCP server learns overrides one taken from a hook. Caller
-// holds mu.
+// Codex's MCP server learns its thread's ID only from a call to one of Murmur's tools, so until
+// then a session is found by its process: the agent that ran the hook started the session's MCP
+// server, and is among the hook's ancestors. Where that process has one session of the agent, with
+// no ID yet, it takes the hook's. Where it has several (T3 runs every Codex thread in one app
+// server), nothing tells the hook's apart, even when only one has no ID: the hook speaks for none
+// of them, but each is marked as having its hook run. An ID the MCP server learns overrides one
+// taken from a hook. Caller holds mu.
 func (d *Daemon) agentHookSessionsLocked(req proto.Request) []*session {
 	sessions := d.sortedSessionsLocked()
 	// A turn can end while the MCP server reconnects (Muse's first, #1504): the end is recorded by
