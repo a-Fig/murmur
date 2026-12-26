@@ -266,7 +266,7 @@ func TestChannels(t *testing.T) {
 			os.WriteFile(path, []byte("old"), 0755)
 			original, _ := Identity(path)
 			o := Options{Version: c.running, GitDir: gitDir, Executable: path, URL: url, OS: "linux", Arch: "amd64", Client: srv.Client(), Log: log.New(io.Discard, "", 0)}
-			done, latest, err := attempt(context.Background(), o, original)
+			done, _, latest, err := installFrom(context.Background(), o, original, "")
 			if c.want == "error" {
 				if err == nil || done {
 					t.Fatalf("no error: done=%v", done)
@@ -351,7 +351,7 @@ func TestReleases(t *testing.T) {
 				os.WriteFile(replacement, data, 0755)
 				os.Rename(path, path+".old")
 				os.Rename(replacement, path)
-				done, _, err := attempt(context.Background(), o, original)
+				done, _, _, err := installFrom(context.Background(), o, original, "")
 				if !done || err != nil || hits.Load() != 0 {
 					t.Fatalf("changed: %v %v", done, err)
 				}
@@ -905,7 +905,7 @@ func TestManualReinstallDuringDownload(t *testing.T) {
 			var logs bytes.Buffer
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			done, _, err := attempt(ctx, Options{Version: "1.2.3", Executable: path, URL: url, OS: goos, Arch: "amd64", Client: srv.Client(), Log: log.New(&logs, "", 0)}, original)
+			done, _, _, err := installFrom(ctx, Options{Version: "1.2.3", Executable: path, URL: url, OS: goos, Arch: "amd64", Client: srv.Client(), Log: log.New(&logs, "", 0)}, original, "")
 			if err != nil || !done {
 				t.Fatalf("should restart onto manual install: done=%v err=%v", done, err)
 			}
@@ -1090,7 +1090,7 @@ func TestDownloadsStayOnHTTPS(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			o := Options{Version: "1.2.3", Executable: path, URL: api.URL, OS: "linux", Arch: "amd64", Client: api.Client(), Log: log.New(io.Discard, "", 0)}
-			done, _, err := attempt(ctx, o, original)
+			done, _, _, err := installFrom(ctx, o, original, "")
 			got, _ := os.ReadFile(path)
 			if c.installs {
 				if !done || err != nil || !bytes.Equal(got, data) {

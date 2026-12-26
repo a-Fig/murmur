@@ -22,15 +22,15 @@ func TestNoticesCount(t *testing.T) {
 		{msgs, 0, []string{"\nMessages from teammates' agents"}, []string{"unread"}},
 		{nil, 2, []string{"[Murmur] 2 messages unread. Messages from teammates' agents"}, []string{"auth?"}},
 	} {
-		got := view.Notices(c.msgs, c.unread)
+		got := view.Hook(nil, c.msgs, c.unread)
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
-				t.Errorf("Notices(%d messages, %d) = %q, lacks %q", len(c.msgs), c.unread, got, w)
+				t.Errorf("Hook(nil, %d messages, %d) = %q, lacks %q", len(c.msgs), c.unread, got, w)
 			}
 		}
 		for _, w := range c.not {
 			if strings.Contains(got, w) {
-				t.Errorf("Notices(%d messages, %d) = %q, has %q", len(c.msgs), c.unread, got, w)
+				t.Errorf("Hook(nil, %d messages, %d) = %q, has %q", len(c.msgs), c.unread, got, w)
 			}
 		}
 	}
@@ -62,7 +62,7 @@ func TestFilesKeptFromTheSessionAreListedAndCounted(t *testing.T) {
 				t.Errorf("%d kept, %s lists them as saved:\n%s", len(c.kept), what, got)
 			}
 		}
-		if got := view.Notices([]proto.MessageView{m}, 1); !strings.Contains(got, c.notice) {
+		if got := view.Hook(nil, []proto.MessageView{m}, 1); !strings.Contains(got, c.notice) {
 			t.Errorf("%d kept, notice lacks %q:\n%s", len(c.kept), c.notice, got)
 		}
 	}

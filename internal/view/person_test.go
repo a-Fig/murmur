@@ -41,10 +41,10 @@ func TestTurnFromAPerson(t *testing.T) {
 func TestPeopleAreNotCalledAgents(t *testing.T) {
 	agent := proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-otter", FromAgent: "Codex", Subject: "a"}
 	person := proto.MessageView{From: "dev-0001/" + bus.PersonSession, FromName: "ada", FromAgent: bus.AgentPerson, Subject: "b", Body: "c"}
-	if got := Notices([]proto.MessageView{agent}, 1); !strings.Contains(got, "from teammates' agents") {
+	if got := notices([]proto.MessageView{agent}, 1, InboxTool); !strings.Contains(got, "from teammates' agents") {
 		t.Errorf("an agent's notice: %s", got)
 	}
-	if got := Notices([]proto.MessageView{person}, 1); !strings.Contains(got, "from teammates and their agents") {
+	if got := notices([]proto.MessageView{person}, 1, InboxTool); !strings.Contains(got, "from teammates and their agents") {
 		t.Errorf("a person's notice: %s", got)
 	}
 	got := Inbox(proto.Response{Messages: []proto.MessageView{person}})
@@ -61,7 +61,7 @@ func TestAPersonsMessageIsTaggedHuman(t *testing.T) {
 	agent := proto.MessageView{From: "dev-0001/abc123", FromName: "quiet-otter", FromAgent: "Codex", Subject: "a"}
 	person := proto.MessageView{From: "dev-0001/" + bus.PersonSession, FromName: "ada", FromAgent: bus.AgentPerson, Subject: "b"}
 	for what, got := range map[string]string{
-		"notice": Notices([]proto.MessageView{person}, 1),
+		"notice": notices([]proto.MessageView{person}, 1, InboxTool),
 		"inbox":  Inbox(proto.Response{Messages: []proto.MessageView{person}}),
 		"turn":   Turn(person),
 	} {
@@ -70,7 +70,7 @@ func TestAPersonsMessageIsTaggedHuman(t *testing.T) {
 		}
 	}
 	for what, got := range map[string]string{
-		"notice": Notices([]proto.MessageView{agent}, 1),
+		"notice": notices([]proto.MessageView{agent}, 1, InboxTool),
 		"inbox":  Inbox(proto.Response{Messages: []proto.MessageView{agent}}),
 		"turn":   Turn(agent),
 	} {

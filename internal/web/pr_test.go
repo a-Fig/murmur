@@ -72,13 +72,13 @@ func TestGHListing(t *testing.T) {
 func TestCloseEndsLookups(t *testing.T) {
 	started := make(chan struct{}, 4)
 	var ended atomic.Int32
-	s := NewWithPRs(newFake(), testToken, func(ctx context.Context) (map[string]PR, error) {
+	s := NewWithGitHub(newFake(), testToken, func(ctx context.Context) (map[string]PR, error) {
 		started <- struct{}{}
 		<-ctx.Done() // a gh that hangs until it is stopped
 		ended.Add(1)
 		return nil, ctx.Err()
-	})
-	s.prs.get([]string{"feat-1"})
+	}, nil)
+	s.prs.answer([]string{"feat-1"}, true)
 	select {
 	case <-started:
 	case <-time.After(10 * time.Second):
@@ -88,7 +88,7 @@ func TestCloseEndsLookups(t *testing.T) {
 	if ended.Load() != 1 {
 		t.Errorf("Close returned with %d of 1 listings ended", ended.Load())
 	}
-	s.prs.get([]string{"feat-2"})
+	s.prs.answer([]string{"feat-2"}, true)
 	time.Sleep(100 * time.Millisecond)
 	select {
 	case <-started:
@@ -113,7 +113,7 @@ func TestFailedListingKeepsWhatWasKnown(t *testing.T) {
 		c.mu.Lock()
 		c.fetched = time.Time{} // as if the last were old
 		c.mu.Unlock()
-		c.get([]string{"feat"})
+		c.answer([]string{"feat"}, true)
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 			c.mu.Lock()
 			done := !c.inflight && !c.fetched.IsZero()
@@ -127,12 +127,12 @@ func TestFailedListingKeepsWhatWasKnown(t *testing.T) {
 		}
 	}
 	list()
-	if got := c.get([]string{"feat"}); got["feat"].Number != 1 {
+	if got := c.answer([]string{"feat"}, true); got["feat"].Number != 1 {
 		t.Fatalf("after a listing: %+v", got)
 	}
 	fail.Store(true)
 	list()
-	if got := c.get([]string{"feat"}); got["feat"].Number != 1 {
+	if got := c.answer([]string{"feat"}, true); got["feat"].Number != 1 {
 		t.Errorf("after a failed listing: %+v, want what was known", got)
 	}
 }
@@ -189,7 +189,7 @@ func TestARemoteGhDoesntKnowIsAskedHourly(t *testing.T) {
 			}
 		}
 	}
-	c.get([]string{"feat"})
+	c.answer([]string{"feat"}, true)
 	settle()
 	c.mu.Lock()
 	wait := time.Until(c.fetched.Add(prTTL))
@@ -197,7 +197,7 @@ func TestARemoteGhDoesntKnowIsAskedHourly(t *testing.T) {
 	if wait < notGitHubWait-time.Minute || wait > notGitHubWait {
 		t.Errorf("the next listing is due in %s, want about %s", wait, notGitHubWait)
 	}
-	c.get([]string{"feat"})
+	c.answer([]string{"feat"}, true)
 	settle()
 	if n := calls.Load(); n != 1 {
 		t.Errorf("%d listings, want the one", n)
@@ -207,7 +207,7 @@ func TestARemoteGhDoesntKnowIsAskedHourly(t *testing.T) {
 	c.mu.Lock()
 	c.fetched = time.Time{}
 	c.mu.Unlock()
-	c.get([]string{"feat"})
+	c.answer([]string{"feat"}, true)
 	settle()
 	c.mu.Lock()
 	wait = time.Until(c.fetched.Add(prTTL))

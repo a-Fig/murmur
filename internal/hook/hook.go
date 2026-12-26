@@ -328,10 +328,6 @@ func ownRecord(agent, native, t3Thread string, recs []here.Session) (here.Sessio
 	return here.Session{}, false
 }
 
-// Run reads a hook payload from stdin and writes the hook's answer, if any, to stdout. It is
-// Claude Code's hook.
-func Run(stdin io.Reader, stdout io.Writer) { RunFor("", stdin, stdout) }
-
 // Agents other than Claude Code that join installs the hook in, by the name their hook's command
 // line gives (`mur hook codex`). Their hooks take Claude Code's payload and answers, Grok's with
 // some fields of its own (#225) and Muse's with side sessions of its own (muse.go, #461), except
@@ -354,7 +350,7 @@ const (
 // key it by Hermes' own session ID.
 func HermesNative(sessionID string) string { return "hermes:" + sessionID }
 
-// KnownAgent says RunFor knows the agent named: "" (Claude Code), codex, grok, pi, opencode,
+// KnownAgent says RunForEvent knows the agent named: "" (Claude Code), codex, grok, pi, opencode,
 // antigravity, muse, cursor, kiro or hermes.
 func KnownAgent(agent string) bool {
 	return agent == "" || agent == Codex || agent == Grok || agent == Pi || agent == OpenCode || agent == Antigravity || agent == Muse ||
@@ -367,12 +363,11 @@ func KnownAgent(agent string) bool {
 // interrupted.
 func byExtension(agent string) bool { return agent == Pi || agent == OpenCode || agent == Hermes }
 
-// RunFor is Run for agent, "" for Claude Code. It does nothing for an agent it doesn't know, rather
-// than take another agent's hook for Claude Code's. Claude Code's hook sends its transcript.
-func RunFor(agent string, stdin io.Reader, stdout io.Writer) { RunForEvent(agent, "", stdin, stdout) }
-
-// RunForEvent is RunFor with the event its command line names. Antigravity's and Cursor's hooks
-// answer every event with a JSON object.
+// RunForEvent reads a hook payload from stdin and writes the hook's answer, if any, to stdout. agent
+// is "" for Claude Code, whose hook sends its transcript, and event is the one the hook's command
+// line names, "" where it names none. It does nothing for an agent it doesn't know, rather than take
+// another agent's hook for Claude Code's. Antigravity's and Cursor's hooks answer every event with a
+// JSON object.
 func RunForEvent(agent, event string, stdin io.Reader, stdout io.Writer) {
 	if stdout == nil {
 		stdout = io.Discard
