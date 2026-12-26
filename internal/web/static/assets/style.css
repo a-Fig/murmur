@@ -806,6 +806,13 @@ kbd {
 .btn-primary:hover {
   background: color-mix(in oklab, var(--primary) 90%, var(--background));
 }
+/* Its colour, even dimmed, says it can be pressed (#1676). */
+.btn-primary:disabled {
+  border-color: transparent;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
 .btn-outline {
   border-color: var(--input);
   background: color-mix(in oklab, var(--input) 32%, transparent);

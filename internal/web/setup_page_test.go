@@ -49,7 +49,7 @@ async function runCase(label, accountState, fn) {
   const ctx = {
     ui: { state: { account: accountState, devices: [{ id: "tyler-mbp-7a20", self: true }] }, setup: null, rowErrors: {}, accountDraft: null, nickDraft: null },
     h,
-    dialog: (label, _close, ...kids) => makeNode("div", { class: "dialog", "aria-label": label }, flatten(kids)),
+    dialog: (label, ...kids) => makeNode("div", { class: "dialog", "aria-label": label }, flatten(kids)),
     document: { activeElement: null },
     root: { querySelector: () => null },
     icon: (n) => "[icon:" + n + "]",
@@ -209,7 +209,7 @@ async function runCase(label, accountState, fn) {
 func TestSetupOfferPageLogic(t *testing.T) {
 	got := runPage(t, setupPageHarness,
 		"accountOffers", "usableOffers", "primaryOffer", "offeredNick",
-		"takenOfferNotice", "askForName", "submitName", "setupDialog",
+		"takenOfferNotice", "askForName", "submitName", "closeDialog", "setupDialog",
 		"acceptOffer", "saveAccount", "putAccount",
 	)
 	wantLines(t, got, []string{"setupPageHarness: ok"})

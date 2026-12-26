@@ -18,7 +18,7 @@ import { moveToName } from "./settings.js";
 
 export {
   startGroup, startChat, askForName, refocus, setupDialog, newMessageButton, newGroupButton, openPicker,
-  pickerDialog, startPane,
+  pickerDialog, closeDialog, startPane,
 };
 
 // Start a group chat with these sessions and open it, ready to write in (#517, #518). A group is a
@@ -176,19 +176,31 @@ function refocus(key) {
   if (key && !root.contains(document.activeElement)) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
 
-function dialog(label, close, ...kids) {
+// Closes the dialog that is open, if one is, and says whether one was.
+function closeDialog() {
+  const s = ui.setup;
+  const p = ui.picker;
+  if (s) {
+    ui.setup = null;
+    render();
+    refocus(s.from);
+  } else if (p) {
+    ui.picker = null;
+    render();
+    if (p.from) root.querySelector(`[data-key="${CSS.escape(p.from)}"]`)?.focus();
+  }
+  return !!(s || p);
+}
+
+// Escape closes it too, from app.js: a click on anything here that takes no focus leaves the focus on
+// the page's body, where a listener on the dialog wouldn't hear the key (#1676).
+function dialog(label, ...kids) {
   return h(
     "div",
     {
       class: "scrim",
       onclick: (e) => {
-        if (e.target === e.currentTarget) close();
-      },
-      onkeydown: (e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          close();
-        }
+        if (e.target === e.currentTarget) closeDialog();
       },
     },
     h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": label }, kids),
@@ -215,11 +227,6 @@ function setupDialog() {
       }
     }
   }
-  const close = () => {
-    ui.setup = null;
-    render();
-    refocus(s.from);
-  };
   if (s.mode === "offer") {
     const offer = offers[s.offerIndex] || usable[0];
     const shownNick = a?.nick || offer.nick || "";
@@ -227,7 +234,6 @@ function setupDialog() {
     const blocked = offers.find((o, i) => i < s.offerIndex && (o.taken || o.problem));
     return dialog(
       title,
-      close,
       h("h2", { class: "dialog-title" }, "Use your name from ", h("span", { class: "setup-repo" }, offer.repo), "?"),
       h(
         "p",
@@ -314,7 +320,7 @@ function setupDialog() {
         h(
           "div",
           { class: "dialog-actions" },
-          h("button", { type: "button", class: "btn btn-ghost", "data-key": "setup-cancel", onclick: close }, "Cancel"),
+          h("button", { type: "button", class: "btn btn-ghost", "data-key": "setup-cancel", onclick: closeDialog }, "Cancel"),
           h("button", { type: "submit", class: "btn btn-primary", "data-key": "setup-accept", disabled: s.busy }, s.busy ? "Saving…" : "Accept"),
         ),
       ),
@@ -325,7 +331,6 @@ function setupDialog() {
   const nickProblem = hasCrossRepo ? (offers.find((o) => o.nickProblem)?.nickProblem || "") : "";
   return dialog(
     taken ? "Choose a new name" : "Choose your name",
-    close,
     h("h2", { class: "dialog-title" }, taken ? "Choose a new name" : "Choose your name"),
     h(
       "p",
@@ -413,7 +418,7 @@ function setupDialog() {
       h(
         "div",
         { class: "dialog-actions" },
-        h("button", { type: "button", class: "btn btn-ghost", "data-key": "setup-cancel", onclick: close }, "Cancel"),
+        h("button", { type: "button", class: "btn btn-ghost", "data-key": "setup-cancel", onclick: closeDialog }, "Cancel"),
         h("button", { type: "submit", class: "btn btn-primary", "data-key": "setup-continue", disabled: s.busy }, s.busy ? "Saving…" : "Continue"),
       ),
     ),
@@ -493,11 +498,6 @@ function newGroupDraft() {
 function pickerDialog() {
   const p = ui.picker;
   const g = p.group;
-  const close = () => {
-    ui.picker = null;
-    render();
-    if (p.from) root.querySelector(`[data-key="${CSS.escape(p.from)}"]`)?.focus();
-  };
   const q = p.q.trim().toLowerCase();
   // A group's members are sessions: a group is a tag, and a person has none.
   const rows = reachable().filter((r) => (!g || r.s) && matches(r, q));
@@ -521,7 +521,6 @@ function pickerDialog() {
   };
   return dialog(
     g ? "New group chat" : "New message",
-    close,
     h(
       "label",
       { class: "pick-search" },
@@ -574,7 +573,7 @@ function pickerDialog() {
   function makeGroup() {
     const sessions = g.picked.map(sessionByAddr).filter(Boolean);
     if (!sessions.length) {
-      g.err = "Pick at least one session.";
+      g.err = needsSession();
       return render();
     }
     if (!g.name.trim()) return startGroup(sessions); // the group that is just them, or a new one
@@ -587,13 +586,18 @@ function pickerDialog() {
   }
 }
 
+// Why a group can't be started with nobody picked.
+function needsSession() {
+  return reachable().some((r) => r.s) ? "Pick at least one session." : "A group chat needs a running session.";
+}
+
 // Under the list while it makes a group: the group's name, and the way back to one person.
 function groupFoot(g, back, make) {
   const sessions = g.picked.map(sessionByAddr).filter(Boolean);
   const same = sessions.length ? groupOf(sessions) : null;
   const offered = same ? same.slice(6) : sessions.length ? newGroupTag(sessions.map((s) => s.name)).slice(6) : "";
   const tag = "group:" + (g.name.trim() || offered);
-  const note = g.err || (tag === same ? "Opens existing group " + tag + " (same sessions)." : g.named && liveGroups().includes(tag) ? "Adds these sessions to existing group " + tag + "." : "");
+  const note = g.err || (!sessions.length ? needsSession() : tag === same ? "Opens existing group " + tag + " (same sessions)." : g.named && liveGroups().includes(tag) ? "Adds these sessions to existing group " + tag + "." : "");
   return h(
     "form",
     {
