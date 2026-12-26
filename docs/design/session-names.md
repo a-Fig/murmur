@@ -117,10 +117,8 @@ bus, so the event format is unchanged and a daemon that knows no names routes by
     session there shows it, the message waits at the saved address. A name only set aside has none, so
     the send fails and says which device set it aside. `who`, `lookup` and the page still show a name
     on each device that claims it.
-  - Before #604, another device's presence could answer for a name while its device was away: a clone
-    that lost its keys before #617 returned under a new device ID with its names. Sends to those names
-    can now go to the old device ID, or, for a name the clone took from those set aside after losing
-    its keys, be refused, live session or not.
+  - A clone that lost its keys before #617 returned under a new device ID with its names. Sends to
+    those names can go to the old device ID, or be refused, live session or not.
   - *Cost.* A daemon keeps the first address or reservation it saves for a name, even if it's wrong.
     Sends to that name can then fail or go to another device, including in Private mode, even while
     the right device is online. Someone with push access can cause this if a daemon reads their record
@@ -213,29 +211,12 @@ evidence is in #19.
   Code session that started Codex, so that variable doesn't prove a hook runs under Claude Code.
 - **A Pi session follows its moves** (#1145). Pi runs one session per process and moves it to another
   file on `/new`, `/fork` and `/resume`, and Murmur's extension restarts the MCP server on the new
-  file. The server's ID is made from the file, so without the follow a move would make a new session
-  with a new name, and messages to the old name would sit in an inbox nobody reads.
-  - The extension passes on the file the session left, which Pi's `session_start` names
-    (`previousSessionFile`, in Pi 0.99.0's types), and the server's hello says it (`From`).
-  - The daemon gives the server the address of the session of the same Pi process that had that file,
-    and the hello takes that session over, as a server back from its grace does. Its key, and so its
-    name, follow the new file. Its address, inbox and place on the bus stay, so a message to the old
-    name still reaches it ("A name a session has left", above), and `who` shows it once.
-  - A `/resume` back to a file that had a name takes that name. If that file's own session is in its
-    grace, its Pi gone, the moved session takes what it had unread when the grace runs out, as after a
-    Claude Code `/resume`.
-  - *Which ID each file has.* After a move, the session's ID is no longer the one its file makes. So
-    the daemon records both in its state file (`PiFiles`): the new file has the session's ID, and the
-    file it left gets a new one. A server on either file registers at the recorded ID, with or
-    without `From`, so a `/reload` (no `From`) or Pi started again on the file finds the session that
-    moved there, with its unread messages.
-    - Another Pi on the file left is a session of its own, and is never handed what the moved session
-      had. A server of the same Pi process on the file it is on is that process's session there.
-    - An entry goes 30 days after its last use, once no session runs or is kept at either ID.
-    - If `PiFiles` has no entry for a file (after pruning, or a downgrade to a daemon from before
-      #1145), and the ID the file makes is still held by another conversation's session, kept inbox,
-      or registry name (`Used`), the hello gets a fresh ID, so it neither takes over that session nor
-      receives messages sent to its name (#1187).
+  file, from which the server makes its ID. The extension passes on the file the session left, and the
+  session keeps its address, inbox and place on the bus. Its name follows the file, so `who` shows it
+  once, a message to the old name still reaches it ("A name a session has left", above), and a
+  `/resume` back to a file that had a name takes that name. The comments above `piIDLocked` and
+  `notePiMoveLocked` in `internal/daemon/follow.go` say which ID each file has, and who gets what was
+  unread.
   - *A file open in T3 and outside it* (#1260). A T3 thread's Pi and a Pi outside T3 on one file are
     two conversations, and so are the Pis of two threads once their threads are known. Whichever comes
     second takes an ID of its own, whether the first is live or in its grace.
