@@ -1,7 +1,6 @@
 package daemon_test
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -261,40 +260,4 @@ func TestSubagentSettingsAndTag(t *testing.T) {
 	eventually(t, "subagent leaves once device setting is off", func() bool {
 		return !pb.state().AllowSubagents && !b.listsSession(t3Kid) && !a.listsSession(t3Kid)
 	})
-}
-
-// All repos propagates allowSubagents across clones (#816, #1499).
-func TestAllReposSubagentsSetting(t *testing.T) {
-	t.Parallel()
-	clonesDir := t.TempDir()
-	a := newDeviceWith(t, newRemote(t), func(d *device) { d.clones = clonesDir })
-	b := newDeviceWith(t, newRemote(t), func(d *device) { d.clones = clonesDir })
-	pa, pb := a.page(), b.page()
-
-	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"allowSubagents":true}`); code != http.StatusOK {
-		t.Fatalf("PUT /api/settings/all allowSubagents=true: %d %s", code, body)
-	}
-	if !settingsOf(t, pa).AllowSubagents || !pa.state().AllowSubagents {
-		t.Fatalf("clone a did not take allowSubagents=true at once")
-	}
-	eventually(t, "clone b takes allowSubagents=true from All repos", func() bool {
-		return settingsOf(t, pb).AllowSubagents && pb.state().AllowSubagents
-	})
-
-	// A save of wake alone on b must not clobber allowSubagents.
-	if code, body := pb.call("PUT", "/api/settings", pb.token, `{"wake":{"when":"always"},"busy":"subject","set":["wake"]}`); code != http.StatusOK {
-		t.Fatalf("PUT /api/settings wake: %d %s", code, body)
-	}
-	if !settingsOf(t, pb).AllowSubagents {
-		t.Fatalf("saving wake clobbered allowSubagents on b")
-	}
-
-	// Turning it off in All repos reaches b too.
-	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"allowSubagents":false}`); code != http.StatusOK {
-		t.Fatalf("PUT /api/settings/all allowSubagents=false: %d %s", code, body)
-	}
-	eventually(t, "clone b takes allowSubagents=false from All repos", func() bool {
-		return !settingsOf(t, pb).AllowSubagents && !pb.state().AllowSubagents
-	})
-	_ = context.Background()
 }

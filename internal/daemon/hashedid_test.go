@@ -44,30 +44,8 @@ func TestAConversationResumedAtAHashedIDKeepsItsNameAndMessages(t *testing.T) {
 
 // #51 with the resume inside the old session's grace, as it may be right after the upgrade (Opus's
 // review): the new session took the name while the old one was still among the sessions, so its
-// unread messages weren't adopted then. They are when its grace runs out.
-func TestAResumeInTheOldSessionsGraceTakesItsInbox(t *testing.T) {
-	t.Parallel()
-	remote := newRemote(t)
-	b := newTimedDevice(t, remote, 2*time.Second, 0)
-	const claude = "0a1b2c3d-aaaa-bbbb-cccc-ddddeeeeffff"
-	old, conn, _ := b.sessionPID("0a1b2c", claude, procP)
-	name := b.named(old)
-	if r := b.do(proto.Request{Op: proto.OpSend, To: old, Subject: "unread"}); r.Error != "" {
-		t.Fatalf("send: %+v", r)
-	}
-	eventually(t, "the message to be queued", func() bool { return logHas(b, "unread") })
-	conn.Close()
-
-	resumed, _, _ := b.sessionPID("f88c42", claude, procQ)
-	b.nameIs(resumed, name)
-	if n := busLines(b, old, "stopped"); n != 0 {
-		t.Fatalf("the old session stopped before the resume; the test needs it in its grace")
-	}
-	b.noticed(claude, procQ, "unread")
-}
-
-// And a resumed session with a way to be handed a message is handed what it took when the old
-// one's grace ran out (Sol's review): nothing else may come to wake delivery then. The grace is an
+// unread messages weren't adopted then. They are when its grace runs out, and a session with a way to
+// be handed them is (Sol's review): nothing else may come to wake delivery then. The grace is an
 // hour, and the test ends it once the new session holds the name, so a slow machine can't run it
 // out first. Not parallel: the hook that ends it is the package's, and another test's daemon
 // would read it as this one sets it.

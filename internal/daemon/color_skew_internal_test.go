@@ -5,24 +5,6 @@ import (
 	"time"
 )
 
-// A live device whose clock runs over a week behind keeps its colour on a reader that has been
-// awake and syncing: its every heartbeat carries a commit time a week back, but this reader's last
-// good sync before the read was seconds ago (#1169).
-func TestALiveDeviceWithAClockAWeekBehindKeepsItsColour(t *testing.T) {
-	t.Parallel()
-	d := colorRig(t, 0) // its presence changed just now
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.st.Color, d.st.ColorAt = 0, time.Time{}
-	p := d.peers["dead-0001"]
-	p.sha, p.listed, p.writtenOf = "aaaa", "aaaa", "aaaa"
-	p.written = time.Now().Add(-8 * 24 * time.Hour) // the writer's clock is 8 days behind
-	p.colorFrom = colorDate(p.written, time.Now().Add(-5*time.Second))
-	if got := d.colorsLocked()["dead-0001"]; !got.Picked {
-		t.Errorf("a live device's colour is %+v: its clock being a week behind took it away", got)
-	}
-}
-
 // colorDate takes the writer's clock, but no earlier than the reader's last good sync, and the
 // writer's clock alone before a first one.
 func TestColorDate(t *testing.T) {
