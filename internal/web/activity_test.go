@@ -6,6 +6,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,6 +89,54 @@ func TestGitHubItemsBecomeEvents(t *testing.T) {
 	if got[1].URL != "" {
 		t.Errorf("a URL that isn't https was kept: %q", got[1].URL)
 	}
+}
+
+// A listing of the issues that fails leaves the issues known from the last one, beside the pull
+// requests just listed (#1703); one that works replaces them.
+func TestAFailedIssueListingKeepsTheIssuesKnown(t *testing.T) {
+	bin := t.TempDir()
+	// This gh prints pr.json or issue.json, by what it is asked for, and fails if that isn't there.
+	name, script := "gh", "#!/bin/sh\ncat \"$(dirname \"$0\")/$1.json\"\n"
+	if runtime.GOOS == "windows" {
+		name, script = "gh.cmd", "@type \"%~dp0%1.json\"\r\n"
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(name, script)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	lookup := GHEvents(t.TempDir())
+	check := func(when string, want ...string) {
+		t.Helper()
+		events, err := lookup(context.Background())
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		var got []string
+		for _, e := range events {
+			got = append(got, e.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", when, got, want)
+		}
+	}
+
+	write("pr.json", `[{"number": 1, "createdAt": "2026-12-01T10:00:00Z"}]`)
+	check("with no issue listing yet", "gh-pr-1-opened")
+	write("issue.json", `[{"number": 2, "createdAt": "2026-12-01T11:00:00Z"}]`)
+	check("with both", "gh-pr-1-opened", "gh-issue-2-opened")
+
+	if err := os.Remove(filepath.Join(bin, "issue.json")); err != nil {
+		t.Fatal(err)
+	}
+	write("pr.json", `[{"number": 3, "createdAt": "2026-12-01T12:00:00Z"}]`)
+	check("after the issues failed", "gh-pr-3-opened", "gh-issue-2-opened")
+
+	write("issue.json", `[]`)
+	check("once they are listed again", "gh-pr-3-opened")
 }
 
 // The page's poll never waits on GitHub: the first answer has no events and starts a listing, a
