@@ -34,7 +34,7 @@ for (const [name, [narrow, ev]] of Object.entries(cases)) console.log(name + ": 
 // sends that keydown after the composition has ended, so isComposing is false and only keyCode
 // 229 tells it from a real Enter.
 func TestComposerEnterThatAcceptsAnInputMethodSuggestionSendsNothing(t *testing.T) {
-	wantLines(t, runPage(t, imeEnterHarness, "committing", "composers", "composerFor"), []string{
+	wantLines(t, runPage(t, imeEnterHarness, "committing", "composers", "newComposer", "composerFor"), []string{
 		"plain Enter: 1 prevented",
 		"Shift+Enter: 0 left alone",
 		"Enter while composing: 0 left alone",

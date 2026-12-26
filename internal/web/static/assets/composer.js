@@ -21,7 +21,7 @@ import { groupName, scrollToEnd } from "./messages.js";
 
 export {
   composers, composing, fitComposers, focusComposer, pendingIn, deviceMode, MODE_HELP, modeNote,
-  setMode, paneFoot, namesOf, editFailed, waitLine,
+  setMode, paneFoot, namesOf, editFailed, waitLine, keepDrafts, takeDrafts, reopening, reopened,
 };
 
 // The composer. Each conversation keeps one textarea element across renders, so a draft, its caret
@@ -29,18 +29,59 @@ export {
 const composers = new Map();
 let composing = false; // an input method is partway through a character
 
+function newComposer(key) {
+  const el = document.createElement("textarea");
+  el.rows = 1;
+  el.className = "composer-input";
+  el.dataset.key = "composer-" + key;
+  el.dataset.composer = key;
+  el.addEventListener("compositionstart", () => (composing = true));
+  el.addEventListener("compositionend", () => (composing = false));
+  composers.set(key, el);
+  return el;
+}
+
+// Drafts outlast a reload too (#1675): their words, not the files with them. They are kept for this
+// tab as the page goes, with the token they were written under: another repo's daemon can come to
+// serve at this address, and has another.
+const DRAFTS_KEY = NAME + ":drafts";
+let reopening = null; // the conversation takeDrafts opened, until the page has its messages
+
+function keepDrafts() {
+  if (!ui.token) return; // it goes before it has taken those of the page before it
+  const text = {};
+  for (const [key, el] of composers) if (el.value.trim()) text[key] = el.value;
+  const { conversation, draftTo, draftGroup, restored } = ui;
+  const at = text[conversation] ? { conversation, draftTo, draftGroup, restored } : null;
+  try {
+    if (Object.keys(text).length) sessionStorage.setItem(DRAFTS_KEY, JSON.stringify({ token: ui.token, text, at }));
+    else sessionStorage.removeItem(DRAFTS_KEY);
+  } catch {} // storage is full
+}
+
+// takeDrafts puts them back in their composers, and opens again the conversation that was open with
+// one in it. It may have no messages, and so be in no list. Each is there once: from then on the page
+// has it.
+function takeDrafts() {
+  reopening = null;
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(DRAFTS_KEY));
+    sessionStorage.removeItem(DRAFTS_KEY);
+    if (!kept || kept.token !== ui.token) return;
+    for (const [key, text] of Object.entries(kept.text)) newComposer(key).value = text;
+    Object.assign(ui, kept.at);
+    reopening = ui.conversation;
+  } catch {}
+}
+
+// Until the page has its messages it can't tell whether that conversation is still there, so it
+// leaves it open. Only the person closes it, by opening another.
+function reopened() {
+  reopening = null;
+}
+
 function composerFor(key, send, onchange) {
-  let el = composers.get(key);
-  if (!el) {
-    el = document.createElement("textarea");
-    el.rows = 1;
-    el.className = "composer-input";
-    el.dataset.key = "composer-" + key;
-    el.dataset.composer = key;
-    el.addEventListener("compositionstart", () => (composing = true));
-    el.addEventListener("compositionend", () => (composing = false));
-    composers.set(key, el);
-  }
+  const el = composers.get(key) || newComposer(key);
   // Set anew each time: who it sends to can change while the element lasts.
   el.oninput = () => {
     fit(el);
@@ -254,6 +295,7 @@ function sendFrom(c, target, el, big) {
   attached.delete(c.key);
   ui.fileNote = null;
   el.value = "";
+  keepDrafts(); // the one just sent mustn't come back
   scrollToEnd();
   deliver(item);
   if (!NARROW.matches) el.focus({ preventScroll: true });

@@ -22,7 +22,7 @@ from memory, so a poll makes no git call. Writing from the page is in
     tab trades the key at the other page's `/api/key` for its token. `/api/key` takes no token and
     only JSON, which another site can't send without a preflight nothing grants.
   - *Cost:* a page's token reaches every joined clone's page on the machine, never a sessions' port.
-    A composer draft must be sent or cleared first, as it lives only in the page.
+    A composer draft stays behind with its page, and is there on switching back in the same tab.
 - **What it shows.** Every device the daemon knows, this one first, with each session's name, agent,
   branch, activity and last-active time (#21). A device is unreachable when its presence goes
   stale. Messages are every one this daemon reads, whoever it is for, since every record is
