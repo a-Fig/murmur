@@ -97,6 +97,20 @@ panic: test timed out after 50m0s
 FAIL	github.com/x/a	3000.1s
 FAIL
 EOF
+# go killed mid-run, by the runner or for its memory: the packages it hadn't finished say nothing.
+scenario "a run cut off after a failed test is not retried" 137 1 137 <<'EOF'
+ok  	github.com/x/b	0.2s
+--- FAIL: TestA (1.00s)
+    a_test.go:1: timed out waiting for a name
+EOF
+scenario "a run cut off after a failed package is not retried" 137 1 137 <<'EOF'
+--- FAIL: TestA (1.00s)
+    a_test.go:1: timed out waiting for a name
+FAIL
+exit status 1
+FAIL	github.com/x/a	1.2s
+ok  	github.com/x/b	0.2s
+EOF
 scenario "six failures are not retried" 1 1 1 <<'EOF'
 --- FAIL: Test1 (1s)
 --- FAIL: Test2 (1s)
