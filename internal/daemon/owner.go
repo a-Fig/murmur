@@ -31,12 +31,11 @@ const OwnerNote = "This clone is the mesh owner. Before you delete it or its .gi
 	brand.Command + " owner transfer DEVICE`. Without this clone, nobody can rotate the team key, change the repo's settings or transfer ownership again."
 
 // OwnsMesh says whether the clone with this git directory owns its mesh, as its daemon last saved,
-// read from its files so a leave or an uninstall can ask with the daemon stopped. A clone whose files
-// can't be read says no: a missing or corrupt state.json reads as not owning, though its device and
-// keys still own the mesh and its daemon finds that again on its next start. A no never blocks
-// anyone, so the cost of a wrong no is a missed warning. It reads the saved owner as is, without
-// the history-verification flags `mur owner` waits on, so a daemon stopped partway through its first
-// owner-aware replay can leave an earlier owner here (narrow, and it errs toward a warning).
+// read from its files so a leave or an uninstall can ask with the daemon stopped. A clone whose
+// files can't be read says no. A no never blocks anyone, so the cost of a wrong no is a missed
+// warning. It reads the saved owner as is, without the history-verification flags `mur owner` waits
+// on, so a daemon stopped partway through its first owner-aware replay can leave an earlier owner
+// here (it errs toward a warning).
 func OwnsMesh(gitDir string) bool {
 	dir := filepath.Join(gitDir, brand.StateDir)
 	b, err := readStateRetry(filepath.Join(dir, "state.json"))
@@ -63,7 +62,7 @@ func OwnsMesh(gitDir string) bool {
 
 // readStateRetry reads a running daemon's state.json. On Windows the daemon saves it by renaming a
 // new file over it, which fails while another process has it open, and a read during that rename
-// fails too; a few short tries ride out the gap (Fable's review of #1290).
+// fails too; a few short tries ride out the gap (#1290).
 func readStateRetry(path string) ([]byte, error) {
 	var b []byte
 	err := atomicfile.Retry(0, false, func() (err error) {
@@ -225,10 +224,10 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 			newest = l
 		}
 		if rp.writtenOf != newest {
-			// What the recipient can do is what its latest presence says. A newer one listed but not
-			// read yet may say less, after a downgrade (Sol's re-review of #1289). presenceListed is
-			// the newest a sync has seen, which a background sync can note after this transfer's own
-			// sync and before this device reads it (Sol's third review).
+			// What the recipient can do is what its latest presence says. A newer one listed but
+			// not read yet may say less, after a downgrade. presenceListed is the newest a sync has
+			// seen, which a background sync can note after this transfer's own sync and before this
+			// device reads it (#1289).
 			name := d.deviceCalledLocked(to)
 			if d.refusedSHA[to] == newest || rp.sha == newest {
 				// The sync is done with it and won't read it again, so trying again changes nothing.

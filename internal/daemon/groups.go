@@ -13,15 +13,14 @@ import (
 	"github.com/a-Fig/murmur/internal/tags"
 )
 
-// Group chats (#184, docs/design/tags.md, "Groups"). A group is a tag that starts with group:, its
-// members are the sessions that have the tag, and the tag is the group's address. A session joins
-// one by setting the tag, as it sets any tag, and leaves by taking it off. An agent can also add
-// other sessions to a group, which no other tag allows: the add goes to each session's device as a
-// group.add event on the adder's log, and that device makes the tag the session's own.
+// Group chats (#184, docs/design/tags.md, "Groups"). A group is a tag that starts with group:, and
+// its members are the sessions that have the tag. An agent can add other sessions to one, which no
+// other tag allows: the add goes to each session's device as a group.add event on the adder's log,
+// and that device makes the tag the session's own.
 //
-// Nothing holds a group's members but the sessions' tags. A message to a group goes out addressed
-// to the tag, and each daemon gives it to those of its sessions that have the tag when it reads the
-// message (addressedLocked), so no sender's view of who is in can be out of date.
+// Nothing holds a group's members but the sessions' tags. Each daemon gives a message to those of
+// its sessions that have the tag when it reads it (addressedLocked), so no sender's view of who is
+// in can be out of date.
 
 // maxGroupAdd caps the sessions one call adds to groups: each is an event, and a push.
 const maxGroupAdd = 12
@@ -253,13 +252,12 @@ func (d *Daemon) applyGroupAddLocked(e bus.Event, mode syncMode) {
 
 // groupAddWhyLocked is why the session at dev/sess, shown as who, can't be added to groups, as far
 // as this device can tell, or "" if it can't tell. The session's own device decides, by
-// applyGroupAddLocked. For a session here that is the same rule on the same state, so it refuses
-// every add its device would refuse or leave a group out of. An add of several groups is refused
-// whole when one would be left out, though the device would give the rest: an add is all or
-// nothing, and the reply names the group, so the adder can add the rest again. For one on another
-// device it is that device's presence, which shows the tags the session set itself but not those a
-// person turned off, nor a person's choice that it be out of a group: what the add is sure to fail
-// on is refused, and the reply says the rest may be (#524, #543). Caller holds mu.
+// applyGroupAddLocked. For a session here that is the same rule on the same state. An add of
+// several groups is refused whole when one would be left out: the reply names the group, so the
+// adder can add the rest again. For one on another device it is that device's presence, which shows
+// the tags the session set itself but not those a person turned off, nor a person's choice that it
+// be out of a group: what is sure to fail is refused, and the reply says the rest may be (#524,
+// #543). Caller holds mu.
 func (d *Daemon) groupAddWhyLocked(dev, sess, who string, groups []string) string {
 	full := func(own, off int) string {
 		has := fmt.Sprintf("%s has %d tags of its own", who, own)

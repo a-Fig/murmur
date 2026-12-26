@@ -66,8 +66,7 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 		return "", err
 	}
 	// As a daemon's start does: loadIdentity may rewrite a damaged state.json (#1380). A file that
-	// can't be read at all goes on as before, so `mur init` doesn't fail where it used to work;
-	// and where the copy is kept isn't said (#1403's re-check).
+	// can't be read at all doesn't stop `mur init`, and where the copy is kept isn't said.
 	if _, _, err := keepDamagedState(filepath.Join(dir, "state.json"), time.Now()); err != nil && !errors.As(err, new(stateReadError)) {
 		return "", err
 	}
@@ -90,11 +89,10 @@ func InitialTeamRecord(ctx context.Context, gitDir string) (string, error) {
 // only the device file, still finds its ID.
 //
 // A device that has published keys is known to its teammates by them, and they refuse any other
-// under its ID. So a device whose keys are lost takes a new ID with new keys: to its teammates it is
-// a new device, rather than one whose presence they refuse. It had keys if its state pinned them,
-// or, should state.json be gone too, if the clone's copy of its own presence is sealed (sealed, as
-// git reads it from that copy). A device that never had keys, a daemon from before encryption,
-// keeps its ID.
+// under its ID. So a device whose keys are lost takes a new ID with new keys. It had keys if its
+// state pinned them, or, should state.json be gone too, if the clone's copy of its own presence is
+// sealed (sealed, as git reads it from that copy). A device that never had keys, a daemon from
+// before encryption, keeps its ID.
 func loadIdentity(dir string, lg *log.Logger, sealed func(device string) bool) (device string, sign ed25519.PrivateKey, box *ecdh.PrivateKey, err error) {
 	device, err = loadDevice(dir)
 	if err != nil {
@@ -142,22 +140,18 @@ func loadIdentity(dir string, lg *log.Logger, sealed func(device string) bool) (
 
 // dropOldNames takes out of the state file at path the session names this clone holds, before
 // loadIdentity gives it a new device ID. The registry has each of them on the old device, or set
-// aside for it, and a new device can't take them over: a move between devices is something the
-// registry never allows. Kept, they were what a reconnecting session took under the new ID, and
-// names the old one had set aside went to new sessions, while every other device still had them on
-// the old one: a message to one, once its session stopped, went to the old address, where nobody
-// would read it (#617). So the new ID starts with new names, as on any other new device, and the
-// old ones stay taken (Used).
+// aside for it, and never moves a name between devices: kept, a message to one, once its session
+// stopped, would go to the old address, where nobody reads it (#617). So the new ID starts with new
+// names, and the old ones stay taken (Used).
 //
-// What a session kept by its name is the session's, not the name's: its tags, with the groups it
-// is in and do not disturb, its mutes, and who has been explained to it. So which name each key
-// had goes to namesLeft, for the names that have any of those, are muted by another session
-// here, or have a wake or busy choice of their own on the page (#836), and the name the key gets next takes them (adoptLeftLocked, #827). Without that a session
-// in a group, on do not disturb, came back out of the group and was given turns again.
+// What a session kept by its name is the session's, not the name's: its tags, its mutes, and who
+// has been explained to it. So which name each key had goes to namesLeft, for the names that have
+// any of those, are muted by another session here, or have a wake or busy choice of their own on
+// the page (#836), and the name the key gets next takes them (adoptLeftLocked, #827).
 //
 // The starts and stops not yet written (unwritten) go too: they are from the old device's
-// addresses, and written to the new device's log every reader would drop them, their sender not
-// being the log's device. Everything else in the file is kept as it was.
+// addresses, and every reader would drop them from the new device's log. Everything else in the
+// file is kept as it was.
 func dropOldNames(path string) error {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -240,7 +234,7 @@ func dropOldNames(path string) error {
 		return nil
 	}
 	// Written as the daemon writes it, and with the time it had: loadState takes that for when the
-	// last daemon last saved, which dates the stops of the sessions a killed one left (Opus's review).
+	// last daemon last saved, which dates the stops of the sessions a killed one left.
 	fi, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -273,10 +267,9 @@ func parseKeys(b []byte) (ed25519.PrivateKey, *ecdh.PrivateKey, bool) {
 
 // writeFileAtomic writes a private file whole or not at all, flushed to the disk before it replaces
 // the old one, through syncFile (#1380), and tried again for a moment while Windows refuses the
-// rename because another process is reading the file, as `mur owner` reads state.json (#1383).
-// Most of these writes are made under mu, which every hook and call waits on, so that moment is
-// short: a reader holds the file for milliseconds, and a file held longer fails this save, as it
-// did before it was tried again at all; the next save puts the state down whole.
+// rename because another process is reading the file, as `mur owner` reads state.json (#1383). That
+// moment is short, as most of these writes are made under mu, which every hook and call waits on: a
+// file held longer fails this save, and the next puts the state down whole.
 func writeFileAtomic(path string, b []byte) error {
 	return atomicfile.WriteWith(path, b, 0o600, stateFile())
 }
@@ -331,14 +324,13 @@ func (d *Daemon) pinSelfLocked() {
 
 // checkPresenceLocked decides whether a presence read from dev's ref is to be taken as dev's, and
 // pins dev's keys from it. The first sealed presence read for a device pins its signing key, and
-// from then on only presence sealed with that key is: none unsealed, so a seal can't be stripped
-// off, and none with another key, so a pin can't be undone by the next writer. Until then an
-// unsealed presence is taken as it always was, since daemons from before encryption write nothing
-// else. A refusal is logged, at most once a minute for each device, and nobody is asked anything.
+// from then on only presence sealed with that key is taken: none unsealed, so a seal can't be
+// stripped off, and none with another key, so a pin can't be undone by the next writer. Until then
+// an unsealed presence is taken, since daemons from before encryption write nothing else. A refusal
+// is logged, at most once a minute for each device.
 //
-// This trusts whoever seals first. Anyone who can push could seal a presence for a device before a
-// reader has seen the device's own, and that reader would then refuse the device: what a team of
-// people who can all push already trust each other with. Caller holds mu.
+// This trusts whoever seals first (docs/design/encryption.md): anyone who can push could seal a
+// presence for a device before a reader has seen the device's own. Caller holds mu.
 func (d *Daemon) checkPresenceLocked(dev, ref string, c bus.Commit, pres bus.Presence) (ok, sealed bool) {
 	state, seal := bus.OpenSeal(c.Message, ref)
 	pin := d.st.Pins[dev]
@@ -381,10 +373,10 @@ func (d *Daemon) checkPresenceLocked(dev, ref string, c bus.Commit, pres bus.Pre
 // newPresenceLocked says whether a sealed presence of dev's, signed with time at, is one dev wrote
 // after every other this daemon has taken from it, and raises the high-water mark if so. Anyone who
 // can push could put an older presence of a device back on its ref, or wrap the same one in a new
-// commit, and a device whose user has lost push access would then look current for good (Sol's
-// review of #156); neither is new by this. The time is the one inside the seal, so a new commit
-// can't change it, and a device's own presence times never go back (nextPresenceAtLocked). The mark
-// is kept in state.json, as a restart mustn't take an old presence for a new one. Caller holds mu.
+// commit, and so have a device whose user lost push access look current for good. The time is the
+// one inside the seal, so a new commit can't change it, and a device's own presence times never go
+// back (nextPresenceAtLocked). The mark is kept in state.json, as a restart mustn't take an old
+// presence for a new one. Caller holds mu.
 func (d *Daemon) newPresenceLocked(dev string, at time.Time) bool {
 	pin := d.st.Pins[dev]
 	if pin == nil || !at.After(pin.At) {
@@ -478,11 +470,10 @@ type unknownKey struct {
 // yet granted to this device: the log is read no further until it is, so nothing is missed.
 //
 // A box for a team key the team ref doesn't show waits too, until a sync that began after this
-// record was first met has read the team ref whole. A rotation's first records can be fetched before
-// its epoch is read: the team ref's fetch failed in that sync, or the log's fetch went past what the
-// sync listed. Passing over them at once would lose them for good (Sol's review, 2026-11-10). If
-// that later sync still shows no such key, the box is junk, and passed over, so junk holds a log up
-// for one sync and no longer. Caller holds mu.
+// record was first met has read the team ref whole: a rotation's first records can be fetched
+// before its epoch is read, and passing over them would lose them for good. If that later sync
+// still shows no such key, the box is junk, and passed over, so junk holds a log up for one sync
+// and no longer. Caller holds mu.
 func (d *Daemon) openEventLocked(e bus.Event, dev, ref, sha string) (out bus.Event, ok, wait bool) {
 	if e.Type != bus.Boxed {
 		return e, true, false

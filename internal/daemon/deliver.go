@@ -20,33 +20,22 @@ import (
 )
 
 // Delivering a message as a turn (#57). A message that arrives for a session is handed over to the
-// session's client at once, to become the next thing it is asked to do, the way a message
-// between T3 threads is, so an idle agent starts working on it and nobody has to type. Where that
-// can't be done the message waits for the hook's notice and `inbox`, as it did before.
+// session's client at once, to become the next thing it is asked to do. Where that can't be done it
+// waits for the hook's notice and `inbox`. docs/design/delivery.md has the reasons.
 //
-// There are three ways in, by what the session's MCP server found out about its client (proto.Route):
-//   - inside T3, `t3 thread send <thread>`: an idle thread starts a turn, a busy one takes the
-//     message as its next turn, nothing is interrupted, and it works for a thread whose MCP server
-//     T3 has stopped (idle threads lose theirs after 30 minutes), which is the thread most worth
-//     waking;
+// The ways in, by what the session's MCP server found out about its client (proto.Route):
+//   - inside T3, `t3 thread send <thread>`, which works for a thread whose MCP server T3 has stopped;
 //   - in Claude Code outside T3, the session's messaging socket (package msgsock), and in Pi
 //     outside T3 the socket Murmur's extension opens in the session, which speaks the same lines;
-//   - in Codex and OpenCode 2 outside T3, the client's own command line (package clientcli, #135):
-//     `codex queue` and `opencode api session.prompt`, which do as `t3 thread send` does.
+//   - in Codex and OpenCode 2 outside T3, the client's own command line (package clientcli, #135).
 //
-// A session Murmur's hook runs in (Claude Code, and Pi through its extension) is not given a turn
-// while it is at work (#202): T3 would queue it behind the running turn, and nothing could take it
-// back, so the agent could read it with `inbox` and then get it again as a turn. The hook tells it
-// of the message after its next tool call instead, and what it hasn't read when the turn ends keeps
-// the turn going: the Stop hook gives it to the agent (continueTurnLocked). A turn that ends without
-// Stop, one the user interrupted in T3, has it handed over as a turn instead, and so does one whose
-// Stop can't keep it going (Pi's after Escape or an error).
+// A session Murmur's hook runs in is not given a turn while it is at work (#202): the hook tells it
+// of the message after its next tool call, and what it hasn't read when the turn ends keeps the
+// turn going (continueTurnLocked), or is handed over as a turn if that turn ended without a Stop,
+// or with one that can't keep it going (Pi's after Escape or an error, or past stopBlockCap).
 //
-// Handing a message over is not the agent having it: it is read (it arrives whole, so it skips
-// delivered) when the turn carrying it starts, which the daemon doesn't see
-// (docs/design/delivery.md, "Delivered and read", #325). A message handed over is removed from the
-// inbox, as the client holds it now: neither the hook nor `inbox` shows it again.
-// docs/design/delivery.md has the reasons.
+// Handing a message over is not the agent having it: it is read when the turn carrying it starts
+// (#325). It leaves the inbox when handed over, as the client holds it then.
 
 const (
 	// maxPushes is how many handoffs run at once. Each `t3 thread send` starts a process, and a
@@ -64,9 +53,7 @@ var errNotNow = errors.New("the session may not be woken now")
 
 // errUnsaved is what a handoff ends with when the mark that it was tried couldn't be saved (a full
 // disk, say), so nothing was sent (see attempt). It is not a failed handoff: the message waits in
-// the inbox and is tried again, after unsavedWait (#952). Marked as failed, it was never handed
-// over even once the disk had room, and a session with no hook to give it a notice never heard of
-// it until it read its inbox.
+// the inbox and is tried again, after unsavedWait (#952).
 var errUnsaved = errors.New("the mark that the message was handed over can't be saved")
 
 // unsavedWaitMax is the longest a handoff waits after one whose mark couldn't be saved.
@@ -139,11 +126,9 @@ func (d *Daemon) pushLoop(ctx context.Context) {
 
 // pusher hands session id's messages over until it has none left to hand over.
 //
-// Nothing is handed over for a user who has left (docs/design/joining.md): the daemon exits
-// within ConsentPoll of the consent going, and until then a message that comes in by sync waits in
-// the inbox instead of being put into a thread or a socket. The handoff is the one thing the daemon does
-// to the user's other programs, so it asks here, before taking a message, and again in sendTurn,
-// before each attempt.
+// Nothing is handed over for a user who has left (docs/design/joining.md). The daemon exits within
+// ConsentPoll of the consent going, and a handoff acts on the user's other programs, so it asks
+// here, before taking a message, and again in sendTurn, before each attempt.
 func (d *Daemon) pusher(ctx context.Context, id string) {
 	for {
 		if !d.consented() || d.hidden.Load() {
@@ -333,12 +318,12 @@ func (d *Daemon) routeOfLocked(id string) proto.Route {
 	return proto.Route{}
 }
 
-// viaOf is the way to hand a message over to a session with route r, "" if there is none. A session in T3
-// is reached through T3 only: its messaging socket is T3's to use, and T3 may not take a turn it
-// didn't start. live says the session's MCP server is connected, which the socket needs, as the
-// token dies with the server's process. The client's command line is used only then too: a Codex
-// thread nobody has open keeps a queued message until it is next resumed, which may be days on,
-// and by then the message has left the inbox.
+// viaOf is the way to hand a message over to a session with route r, "" if there is none. A session
+// in T3 is reached through T3 only: its messaging socket is T3's to use, and T3 may not take a turn
+// it didn't start. live says the session's MCP server is connected. The socket needs it, as the
+// token dies with the server's process, and so does the client's command line: a Codex thread
+// nobody has open keeps a queued message until it is next resumed, which may be days on, and by
+// then the message has left the inbox.
 func viaOf(r proto.Route, live bool) string {
 	switch {
 	case r.T3CLI != "" && r.T3Thread != "":
@@ -357,13 +342,11 @@ func viaOf(r proto.Route, live bool) string {
 	return ""
 }
 
-// candidateLocked finds the next message to hand over to session id, with how and where, or nil.
-// A message that is being handed over, that the hook has told the session about, whose handoff
-// failed, or that is too old, is passed over, and so is every message do not disturb holds
-// (heldLocked), and every other message of a session that may not be woken now (mayWakeLocked)
-// but for a person's question (#242). The session waits while another session's copy of its next message
-// is on its way into the same T3 thread (see handing). A session with a message and no way in is
-// logged, once. Caller holds mu.
+// candidateLocked finds the next message to hand over to session id, with how and where, or nil. It
+// passes over a message that isn't pushable or that do not disturb holds (heldLocked), and in a
+// session that may not be woken now (mayWakeLocked) every message but a person's question (#242).
+// The session waits while another session's copy of its next message is on its way into the same T3
+// thread (see handing). A session with a message and no way in is logged, once. Caller holds mu.
 func (d *Daemon) candidateLocked(id string, wake pageSettings) (*inMsg, string, proto.Route) {
 	var next, person *inMsg
 	for _, m := range d.st.Inbox[id] {
@@ -387,9 +370,8 @@ func (d *Daemon) candidateLocked(id string, wake pageSettings) (*inMsg, string, 
 		return nil, "", proto.Route{}
 	}
 	if !d.mayWakeLocked(id, wake) {
-		// A person asked this session something, and an answer that waits for its next prompt is no
-		// answer: their message goes in past how long it has been idle, ahead of what from other
-		// agents is left waiting for that (#242).
+		// An answer that waits for the session's next prompt is no answer, so a person's question
+		// goes in past how long it has been idle, ahead of other agents' messages (#242).
 		if person == nil || !d.personWakesLocked(id, wake) {
 			return nil, "", proto.Route{}
 		}
@@ -482,11 +464,10 @@ func (d *Daemon) sessionWayInLocked(id string, wake pageSettings) bool {
 	return viaOf(d.routeOfLocked(id), s != nil && s.dropped.IsZero()) != ""
 }
 
-// queuedForPushLocked says message m of session id is on its way in as a turn, or will be: the
-// hook's notice leaves it alone, as it would be a second telling of what the turn says, and
-// would take the message out of the handoff for good. A session the hook has at work gets the
-// notice instead (#202), unless another session's copy of m is on its way into its T3 thread
-// (#99): that turn carries it. Caller holds mu.
+// queuedForPushLocked says message m of session id is on its way in as a turn, or will be, so the
+// hook's notice leaves it alone: that would tell it twice, and take it out of the handoff for good.
+// A session the hook has at work gets the notice instead (#202), unless another session's copy of m
+// is on its way into its T3 thread (#99): that turn carries it. Caller holds mu.
 func (d *Daemon) queuedForPushLocked(id string, m *inMsg, wake pageSettings) bool {
 	if r := d.routeOfLocked(id); m.Pushing || r.T3Thread != "" && d.handing[handing{threadKey{r.T3Home, r.T3Thread}, m.Event.ID}] {
 		return true
@@ -494,25 +475,18 @@ func (d *Daemon) queuedForPushLocked(id string, m *inMsg, wake pageSettings) boo
 	return !d.hookBusyLocked(id) && d.turnableLocked(id, m, wake)
 }
 
-// hookBusyLocked says Murmur's hook has session id at work: it ran for a prompt or a tool call,
-// and not yet for the end of the turn. Such a session is told of a message by the hook after its
-// next tool call, not given it as a turn (#202). Only where the end of the turn will be seen: the
-// Stop hook has run for the session before, or T3's database has its thread.
+// hookBusyLocked says session id is at work, so it is told of a message by the hook after its next
+// tool call, not given it as a turn (#202; docs/design/delivery.md, "A session at work"). By the
+// hook, it is from a prompt or a tool call until the turn ends, only where that end will be seen:
+// the Stop hook has run for the session before, or T3's database has its thread.
 //
-// In T3 the database ends a turn too, as one the user interrupts fires no Stop: a read of it that
-// began after the hook last ran, and finds no run of the thread queued or running, means the turn
-// is over, whatever the order in which a late hook and the run's end came. A session whose
-// connection dropped keeps its state through its grace, and one that reconnected after this
-// daemon restarted, before its hook has run here, is at work while T3 shows its thread's run going.
-// Outside T3 nothing but Stop ends a turn. Claude Code fires none when interrupted, so its session
-// waits for its next prompt and the Stop after it; Pi's extension sends an interrupted Stop.
-//
-// In T3 a turn can also start before the hook sees it (runUnseen).
-//
-// A session in T3 whose hook hasn't run (none runs for OpenCode 1 there, and none for Muse before
-// #461 or before its user runs join again) is at work by T3's database alone (hooklessBusy): its
-// messages wait in the inbox, where `inbox` finds them, and go in together as one turn when the
-// run ends (#699). Once its hook runs it is a hooked session like any other. Caller holds mu.
+// In T3 a read of the database that began after the hook last ran, and finds no run of the thread
+// queued or running, ends the turn too, as one the user interrupts fires no Stop. A turn there can
+// also start before the hook sees it (runUnseen). A session that reconnected after this daemon
+// restarted, before its hook has run here, is at work while T3 shows its thread's run going, and
+// one whose hook hasn't run at all by T3's database alone (hooklessBusy). Outside T3 only Stop ends
+// a turn: Claude Code fires none when interrupted, so its session waits for its next prompt and the
+// Stop after it. Caller holds mu.
 func (d *Daemon) hookBusyLocked(id string) bool {
 	s := d.sessions[id]
 	if s == nil {
@@ -541,11 +515,9 @@ func (d *Daemon) hookBusyLocked(id string) bool {
 	return runGoing(st) || !read.After(s.busyAt)
 }
 
-// endsEveryTurn says Murmur's hook reports the end of every turn of a session of agent, wherever
-// it runs, so a session at work by the hook is at work before its first Stop: Hermes', whose plugin
-// is the hook and fires Stop at each turn's end (#1259). A message during the first turn after the
-// session registered, or after this daemon restarted, is then a notice after a tool's result, not a
-// turn queued behind the one going.
+// endsEveryTurn says Murmur's hook reports the end of every turn of a session of agent, wherever it
+// runs, so a session at work by the hook is at work before its first Stop: Hermes', whose plugin is
+// the hook and fires Stop at each turn's end (#1259).
 func endsEveryTurn(agent string) bool { return isAgent(agent, "hermes") }
 
 // museStartHold covers the gap between admission and the first hook of the new turn.
@@ -553,24 +525,16 @@ func endsEveryTurn(agent string) bool { return isAgent(agent, "hermes") }
 const museStartHold = 5 * time.Second
 
 // runUnseen says T3 has a run of session s's thread going that the hook hasn't seen start, where
-// the hook has no turn of s's going: st is what T3's database last said, inT3 that it has said
-// anything, and read when that read began (#607).
+// the hook has no turn of s's going (#607): T3 marks a run queued or running when it takes the
+// prompt, and Claude Code fires UserPromptSubmit only when it starts the turn, which can be minutes
+// later. st is what T3's database last said, inT3 that it has said anything, and read when that
+// read began.
 //
-// T3 marks a run queued or running when it takes the prompt, and Claude Code fires
-// UserPromptSubmit only when it starts the turn, which can be minutes later. Between the two the
-// session looked idle, and a message was handed to T3, which queued it behind the run as a turn
-// of its own (docs/design/delivery.md has what T3's database showed).
-//
-// So a read that began after the turn last ended and finds a run going is a turn. A read from
-// before the end, or within closeGrace after it, may have seen the run Stop ended, and doesn't
-// count. That also covers a turn a Stop hook of the user's own kept going after Murmur's saw
-// Stop, once the next read comes. A message just handed to the thread is a turn too, until a read
-// that began after it says (T3 has made the run by the time `t3 thread send` returns), or
-// handedHold passes with no read; sendTurn also reads the thread just before each handoff.
-//
-// A run no hook has shown going for unseenHold no longer counts: T3 can leave a run queued for
-// days (one from 2026-11-03 was still queued on 11-15), and no hook would ever tell the session
-// of its messages.
+// A read from before the turn last ended, or within closeGrace after it, may have seen the run Stop
+// ended, and doesn't count. A message just handed to the thread is a turn too, until a read that
+// began after it says (T3 has made the run by the time `t3 thread send` returns), or handedHold
+// passes with no read. A run no hook has shown going for unseenHold no longer counts: T3 can leave
+// a run queued for days, and no hook would ever tell the session of its messages.
 func runUnseen(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 	if s.handedAt.After(s.endedAt) && !read.After(s.handedAt) && time.Since(s.handedAt) < handedHold {
 		return true
@@ -583,18 +547,13 @@ func runUnseen(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 
 // hooklessBusy says session s, in T3 and with no hook of its own seen, is at work by T3's database
 // (#699): st, what it last said, shows a run of the thread going, or the daemon has just handed the
-// thread a message and no read has begun since (T3 has made the run by the time `t3 thread send`
-// returns), for at most handedHold. inT3 says the database has said anything, and read is when that
-// read began. A thread never read holds nothing: where T3's database can't be read, messages go to
-// T3 as they did before #699, rather than each waiting out handedHold behind the last.
+// thread a message and no read has begun since (see runUnseen), for at most handedHold. T3 would
+// queue each message sent during the run as a turn of its own. inT3 says the database has said
+// anything, and read is when that read began. A thread never read holds nothing, so that where T3's
+// database can't be read messages still go to T3.
 //
-// Until 2026-11-16 nothing said such a session was at work, so each message went to `t3 thread send`
-// at once and T3 queued it behind the run as a turn of its own: four messages to a busy Muse thread
-// were four queued turns, and `inbox` mid-turn found none of them, as they had left it.
-//
-// No cap like runUnseen's unseenHold: a hook would never come to tell the session of its messages
-// either way, and a message handed to T3 during a run that never ends would wait in T3's queue as
-// long as it waits in the inbox, where `inbox` and the page still have it.
+// No cap like runUnseen's unseenHold: no hook would come to tell the session of its messages either
+// way, and in the inbox `inbox` and the page still have them.
 func hooklessBusy(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 	if !inT3 {
 		return false
@@ -606,16 +565,14 @@ func hooklessBusy(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 }
 
 // runGoing says st shows a run going that a turn of the thread's session may be: runs T3 left
-// queued behind later ones (Left) aren't, or every turn's end would start a run the hook hasn't
-// seen, holding messages unseenHold each time. Everything that asks T3's database whether a
-// session is at work asks this, not st.Busy: a run left queued for days would otherwise keep a
-// reconnected session, or an interrupted turn, at work until its next hook (#655).
+// queued behind later ones (Left) aren't. Everything that asks T3's database whether a session is
+// at work asks this, not st.Busy: a run left queued for days would otherwise keep a reconnected
+// session, or an interrupted turn, at work until its next hook (#655).
 func runGoing(st t3db.State) bool { return st.Busy && !st.Left }
 
 // closeGrace is how long after a turn's end a read of T3's database may still find the run Stop
-// ended open: T3 closed 99% of 1,212 Claude runs within 0.4 s of the turn's end (2026-11-11 to
-// 11-15). Without it, the handoff that follows Stop, read just before it, would wait for the next
-// read.
+// ended open: T3 closed 99% of Claude runs within 0.4 s (2026-11). Without it, the handoff that
+// follows Stop would wait for the next read.
 const closeGrace = time.Second
 
 // handedHold is how long a message handed to a session's T3 thread keeps the session at work
@@ -623,10 +580,9 @@ const closeGrace = time.Second
 // good.
 const handedHold = time.Minute
 
-// unseenHold is how long a run no hook has shown going counts as a turn (runUnseen). Past it the
-// session's messages go to T3 as before. Claude's turn once began 27 minutes after T3 took the
-// prompt (Tyler's laptop, 2026-11-13). pushMaxAge is used, as a message that waited longer than
-// that stays a notice anyway.
+// unseenHold is how long a run no hook has shown going counts as a turn (runUnseen). A Claude turn
+// can begin 27 minutes after T3 took the prompt, but a message that waited longer than pushMaxAge
+// stays a notice anyway.
 const unseenHold = pushMaxAge
 
 // unseenStart is when session s's current turn began before its hook saw it: when the daemon handed
@@ -646,13 +602,11 @@ func (s *session) unseenStart() time.Time {
 // its T3 thread says of a run the hook hasn't seen start. Caller holds mu.
 //
 // A read that began after the turn ended (and closeGrace) and finds a run going dates the run
-// (unseenAt) if it isn't yet: from when T3 took the prompt, its LastRun while the run goes, else
-// from the read. A message that came after that came during the turn.
+// (unseenAt) if it isn't yet: from its LastRun, when T3 took the prompt, else from the read.
 //
 // A read that began after the run was seen or a message handed over, and finds no run, ends it, as
-// Stop would: the run was cancelled, failed, or was the one Stop ended. Otherwise its date would
-// stand until the next Stop, which may be hours on: the cap (unseenHold) would have lapsed for a
-// run that starts then, and the turn would be dated from long before.
+// Stop would. Otherwise its date would stand until the next Stop, and a run that starts then would
+// be dated from long before, its unseenHold already lapsed.
 func (d *Daemon) noteUnseenLocked() {
 	for _, s := range d.sessions {
 		r := s.route
@@ -678,16 +632,12 @@ func (d *Daemon) noteUnseenLocked() {
 }
 
 // noteHooklessLocked keeps, for each session in T3 whose hook hasn't run, when the run its thread
-// has going began (runSeenAt), and, once a read finds that run over, holds the messages that came
-// during it, to go in as a turn however long the run took, as endTurnLocked does at the end of a
-// hooked session's turn (#699). Without that, a message would age past pushMaxAge in a long turn
-// and stay in the inbox, where nothing tells the session of it; handed to T3, as before #699, it
-// went in at the turn's end whatever its age. The run is dated from when T3 took its prompt
-// (LastRun, while it goes), else from the read that first found it.
+// has going began (runSeenAt: LastRun, else the read that first found it), and, once a read finds
+// that run over, holds the messages that came during it, as endTurnLocked does for a hooked session
+// (#699): they go in as a turn however long the run took, past pushMaxAge too.
 //
-// A receipt (#276) isn't held: the sender of the message it is about asked to be told, not woken,
-// and an idle session's receipt waits in the inbox too. The caller kicks the handoffs. Caller holds
-// mu.
+// A receipt (#276) isn't held: the sender of the message it is about asked to be told, not woken.
+// The caller kicks the handoffs. Caller holds mu.
 func (d *Daemon) noteHooklessLocked(wake pageSettings) {
 	held := false
 	for _, s := range d.sessions {
@@ -733,12 +683,11 @@ func (d *Daemon) turnStartLocked(id string) time.Time {
 	return time.Time{}
 }
 
-// awaitedLocked says a session of T3 that isn't registered is one the last daemon's stop, or its
-// being killed, ended (st.Downed), whose server may be about to reconnect (#736, #762): for reconnectHold after this daemon
-// started, while its thread hasn't been read or T3 shows a run of it going. Its kept inbox is left alone
-// then, as a message handed over would be queued behind the run as a turn of its own (#607), or go
-// into a thread not yet known for a delegate's. Once registered it is held as any reconnected
-// session is (hookBusyLocked). Caller holds mu.
+// awaitedLocked says a session of T3 that isn't registered is one the last daemon went down with
+// (st.Downed), whose server may be about to reconnect (#736, #762): for reconnectHold after this
+// daemon started, while its thread hasn't been read or T3 shows a run of it going. A message handed
+// over then would be queued behind the run (#607), or go into a thread not yet known for a
+// delegate's. Caller holds mu.
 func (d *Daemon) awaitedLocked(id string) bool {
 	if !d.st.Downed[id] || d.routeOfLocked(id).T3Thread == "" || time.Since(d.started) >= reconnectHold {
 		return false
@@ -770,26 +719,22 @@ func (d *Daemon) endTurnLocked(s *session, wake pageSettings) {
 	d.kickPush()
 }
 
-// continueTurnLocked takes what keeps session s's turn going, at its end (#202, Tyler,
-// 2026-11-08): the messages that would otherwise be handed over as the next turn, those the hook
-// told it of and it hasn't read and those that came during the turn untold, for the Stop hook to
-// give it. The turn goes on with them, so the session is at work again: a message that comes now
-// is held for the turn's next end, not queued behind it in T3. Called after endTurnLocked, so
+// continueTurnLocked takes what keeps session s's turn going, at its end (#202, Tyler, 2026-11-08):
+// the messages the hook told it of and it hasn't read, and those that came during the turn untold,
+// for the Stop hook to give it. The session is then at work again. Called after endTurnLocked, so
 // held messages count. The caller takes them out of the inbox and saves. Caller holds mu.
 //
 // None are taken once Claude Code would refuse the continuation (stopBlockCap): it would end the
-// turn with them gone. They are then handed over as a turn, as after a turn that ends without Stop.
-// None that do not disturb holds (#198) are taken either (heldLocked): a session on it takes only
-// its own person's (#777).
+// turn with them gone. They are then handed over as a turn. Nor are any that do not disturb holds
+// (heldLocked): a session on it takes only its own person's (#777).
 //
 // The reply carries them whole, so they are taken, oldest first, only while they fit room (see
 // wholeRoom); the rest stay in the inbox for the turn's next end. After the first that doesn't fit,
-// only a message the reply already carries is taken: one for everyone, given to another session
-// the hook speaks for, would otherwise stay here and be given again (Sol's review of #376). A
-// session left with messages the reply had no room for goes on with the turn all the same, as it
-// does: it is the same agent, and the reply has the others' (the reply carries something, since
-// any one message fits an empty room). Otherwise its messages would be handed to T3 while the
-// agent is at work, and its count of continuations would fall behind Claude Code's.
+// only a message the reply already carries is taken: one for everyone, given to another session the
+// hook speaks for, would otherwise stay here and be given again (#376). A session left with messages
+// the reply had no room for goes on with the turn all the same: it is the same agent, and the reply
+// has the others', since any one message fits an empty room. Otherwise its messages would be handed
+// to T3 while the agent is at work, and its count of continuations would fall behind Claude Code's.
 func (d *Daemon) continueTurnLocked(s *session, wake pageSettings, room *wholeRoom) []*inMsg {
 	if s.continuations >= stopBlockCap || !d.sessionWayInLocked(s.id, wake) {
 		return nil
@@ -825,11 +770,10 @@ func (d *Daemon) continueTurnLocked(s *session, wake pageSettings, room *wholeRo
 // messages.
 const stopBlockCap = 8
 
-// continuationLapsedLocked says session s's last continuation was never seen to go on, and it no
-// longer counts as at work for it: no other hook of the session came within ContinueHold. The Stop
-// hook's answer can be lost (it gave up waiting just before it came): the agent then stopped, and
-// outside T3 nothing else would end the turn, so its messages would wait for the user's next
-// prompt. In T3 the database ends such a turn. Caller holds mu.
+// continuationLapsedLocked says session s's last continuation was never seen to go on, and no
+// longer counts as at work: no other hook of the session came within ContinueHold. The Stop hook's
+// answer can be lost: the agent then stopped, and outside T3 nothing else would end the turn.
+// Caller holds mu.
 func (d *Daemon) continuationLapsedLocked(s *session) bool {
 	return !s.continuedAt.IsZero() && time.Since(s.continuedAt) >= d.opt.ContinueHold
 }
@@ -863,10 +807,9 @@ func (d *Daemon) nextLapseLocked() time.Time {
 }
 
 // endLapsedTurnsLocked ends the turn of each session whose continuation lapsed outside T3, as Stop
-// would have: what came in the meantime is held, and goes in as a turn by the session's socket.
-// In T3 the database decides, as a continued turn can run longer than ContinueHold without a tool
-// call. A session is in T3 by its route, not by whether its thread has been read: a read that keeps
-// failing mustn't make a live turn end. Caller holds mu.
+// would have. In T3 the database decides, as a continued turn can run longer than ContinueHold
+// without a tool call. A session is in T3 by its route, not by whether its thread has been read: a
+// read that keeps failing mustn't make a live turn end. Caller holds mu.
 func (d *Daemon) endLapsedTurnsLocked(wake pageSettings) {
 	for _, s := range d.sessions {
 		if !d.continuationLapsedLocked(s) {
@@ -970,19 +913,15 @@ const maxBatch = 256 << 10
 
 // batchLocked is what goes into session id as one turn, starting with first, its next message
 // (candidateLocked): first alone, unless the session is in T3, with its thread read, and no hook of
-// its own seen. Such a
-// session is told of nothing while it works, so what came meanwhile waited for the run to end
-// (hooklessBusy), and goes in now as one turn, with what else may go: four messages are one turn,
-// not four in T3's queue (#699). A hooked session gets the rest by its hook, at its turn's end.
-// Every message after first is one candidateLocked would hand over in turn: pushable, and a person's
-// question if only those may wake the session. They go while they fit maxBatch, in the order they
-// came. Caller holds mu.
+// its own seen. Such a session is told of nothing while it works (hooklessBusy), so what came
+// meanwhile goes in now as one turn, not one each in T3's queue (#699). Every message after first
+// is one candidateLocked would hand over in turn. They go while they fit maxBatch, in the order
+// they came. Caller holds mu.
 func (d *Daemon) batchLocked(id string, first *inMsg, via string, wake pageSettings) []*inMsg {
 	out := []*inMsg{first}
 	s := d.sessions[id]
 	if _, inT3 := d.threadStateLocked(id); via != viaT3 || s == nil || s.hooked || !inT3 {
-		// A thread never read held nothing (hooklessBusy), and its messages go one a turn, as
-		// before #699.
+		// A thread never read held nothing (hooklessBusy), and its messages go one a turn.
 		return out
 	}
 	personOnly := !d.mayWakeLocked(id, wake)
@@ -1001,14 +940,13 @@ func (d *Daemon) batchLocked(id string, first *inMsg, via string, wake pageSetti
 	return out
 }
 
-// handOver passes the message to the session's client, once. It is tried a second time, after PushRetry, only
-// if the first attempt never reached the way in and might the next time (worthAnotherTry): `t3 thread send` takes no key that
-// would make a repeat harmless, and the socket answers nothing, so a call that failed after it
-// started may have handed the message over, and a second one would make a second turn of it. A message
-// whose handoff failed that way is left to the hook's notice, which the agent still gets, and stays
-// so over a daemon restart (sendTurn marks it Attempted, and saves that, before the handoff). A
-// socket that answers (Route.MsgReplies, Hermes' plugin) says which, so a message it refused waits
-// in the inbox.
+// handOver passes the message to the session's client, once. It is tried a second time, after
+// PushRetry, only if the first attempt never reached the way in and might the next time
+// (worthAnotherTry): `t3 thread send` takes no key that would make a repeat harmless, and the
+// socket answers nothing, so a call that failed after it started may have handed the message over.
+// Such a message is left to the hook's notice, over a daemon restart too (sendTurn marks it
+// Attempted, and saves that, before the handoff). A socket that answers (Route.MsgReplies, Hermes'
+// plugin) says which, so a message it refused waits in the inbox.
 func (d *Daemon) handOver(ctx context.Context, j *pushJob) error {
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -1114,10 +1052,9 @@ func (d *Daemon) sendTurn(ctx context.Context, j *pushJob) error {
 }
 
 // t3RunGoing reads the T3 thread of job j's session just before the handoff, and says the session
-// is now at work by it (runUnseen, hooklessBusy): the reads every TitleEvery leave up to that long
-// after T3 takes a prompt, and a message handed over then would be queued behind the run (#607,
-// #699). The read is kept, as any other. A read that fails says nothing. No lock is held during the
-// read.
+// is now at work by it (runUnseen, hooklessBusy): the last read can be TitleEvery old, and a
+// message handed over just after T3 took a prompt would be queued behind the run (#607, #699). The
+// read is kept, as any other. A read that fails says nothing. No lock is held during the read.
 func (d *Daemon) t3RunGoing(ctx context.Context, j *pushJob, wake pageSettings) bool {
 	readAt := time.Now()
 	st, err := d.readThreadState(ctx, j.route.T3CLI, j.route.T3Home, j.route.T3Thread)
@@ -1145,12 +1082,11 @@ var (
 	openCodePrompt = clientcli.OpenCodePrompt
 )
 
-// attempt runs send, the handoff of messages msgs, after marking them Attempted and saving the mark:
-// the daemon may stop at any point of the call, and the next one has to know the messages may be
-// there. If the mark can't be saved nothing is sent, and the messages wait to be tried again
-// (errUnsaved); the hook may give them as notices meanwhile. The mark comes off again if send never
-// reached the way in (notReached), as nothing was sent. The save is to the file, which a restart of the process finds;
-// a power cut may lose it.
+// attempt runs send, the handoff of messages msgs, after marking them Attempted and saving the
+// mark: the daemon may stop at any point of the call, and the next one has to know the messages may
+// be there. If the mark can't be saved nothing is sent, and the messages wait to be tried again
+// (errUnsaved). The mark comes off again if send never reached the way in (notReached). A power cut
+// may lose the save.
 func (d *Daemon) attempt(msgs []*inMsg, send func() error) error {
 	if err := d.markAttempted(msgs, true); err != nil {
 		return err
@@ -1215,11 +1151,10 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 		}
 	}
 	if errors.Is(err, errUnsaved) {
-		// Nothing was sent, so the messages wait in the inbox, as for errNotNow, and are tried again
-		// later: a disk that is full now may have room then. Every handoff waits, as the state file
-		// is the device's, not the session's.
-		// Handoffs that were already on their way when saves began to fail end here too, and don't
-		// lengthen the wait the first of them set.
+		// Nothing was sent, so the messages wait in the inbox and are tried again. Every handoff
+		// waits, as the state file is the device's, not the session's. Handoffs already on their
+		// way when saves began to fail end here too, and don't lengthen the wait the first of them
+		// set.
 		if now := time.Now(); !now.Before(d.unsavedUntil) {
 			if d.unsavedWait == 0 {
 				d.log.Printf("session %s: %v; handing nothing over until a save works, trying again in %s", j.addr, err, d.opt.PushRetry)
@@ -1232,10 +1167,9 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 	}
 	if errors.Is(err, msgsock.ErrRefused) {
 		// The plugin's socket said the session refused the turn (Hermes', #1258): nothing went in,
-		// and the plugin has closed the socket, as Hermes can't start a turn in the session. The
-		// session ends now, as it would at the next check that its socket doesn't answer, so
-		// nothing more is tried there, and the message waits in the inbox for the session's next
-		// turn, or the socket its plugin opens next.
+		// and the plugin has closed the socket. The session ends now, as it would at the next check
+		// of its socket, and the message waits in the inbox for its next turn, or the socket its
+		// plugin opens next.
 		if s := d.sessions[j.id]; s != nil && s.hold != nil && s.route.MsgSocket == j.route.MsgSocket {
 			d.releaseHoldLocked(s, false)
 			d.log.Printf("session %s, which commands registered, is done with: its plugin refused a turn", s.id)
@@ -1244,9 +1178,8 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 		return
 	}
 	if errors.Is(err, ErrNoConsent) || errors.Is(err, errNotNow) {
-		// The user left, or the session may no longer be woken, on its way: it waits in the inbox,
-		// not handed over, and not a failure. Unless the session turned out to be a delegate, whose
-		// inbox stays empty (#188).
+		// It waits in the inbox, not handed over, and not a failure. Unless the session turned out
+		// to be a delegate, whose inbox stays empty (#188).
 		d.clearChildInboxLocked(j.id)
 		if errors.Is(err, errNotNow) {
 			// A session that took this inbox over may still be woken, and its kick came while this
@@ -1292,19 +1225,15 @@ func (d *Daemon) finishPush(j *pushJob, err error) {
 		}
 		d.noteExplainedAtLocked(d.explainKeyOfPushLocked(j), m.Event.To)
 	}
-	// A turn the hook hasn't seen start (runUnseen, hooklessBusy), unless it has: T3 can take a while
-	// to answer, and the turn can begin, and even end, before the send returns (#677). Holding the
-	// session after that held its next message for handedHold, a turn it had already had, wherever
-	// T3's database couldn't be read. Only a prompt that is this turn says so (seen): a tool
-	// call or a Stop may be of an earlier turn T3's database had ended, and a read of the database
-	// that ended a turn may have seen an older run go before T3 queued this one. A client whose hook
-	// sends no prompt keeps the hold.
+	// A turn the hook hasn't seen start (runUnseen, hooklessBusy), unless it has: the turn can
+	// begin, and even end, before the send returns (#677), and holding the session after that would
+	// hold its next message for handedHold. Only a prompt that is this turn says so (seen): a tool
+	// call, a Stop or a read of the database may be of an earlier turn or run.
 	//
-	// The prompt is told by its text, which a turn needn't have alone: an earlier turn of the same
-	// text, a person pasting the whole turn, or turns alike in their first MaxPrompt bytes, starting
-	// while the send runs with this one queued behind, are taken for it (Sol's review). The next
-	// message may then queue behind this one in T3, as before #607. Telling them apart for certain
-	// would take an ID in the turn's text, which agents read.
+	// The prompt is told by its text, so an earlier turn of the same text, or alike in its first
+	// MaxPrompt bytes, that starts while the send runs is taken for it. The next message may then
+	// queue behind this one in T3. Telling them apart for certain would take an ID in the turn's
+	// text, which agents read.
 	if s := d.sessions[j.id]; s != nil && j.via == viaT3 && !seen {
 		s.handedAt = time.Now()
 	}
@@ -1321,10 +1250,9 @@ func (j *pushJob) sameMuseRegistration(s *session) bool {
 }
 
 // maxWholeReply is how much of one reply to the hook its messages may take, whole or as notices. A
-// client reads at most 64 MB of a reply (#371), and the hook's speaks for every session of its
-// agent's process, each with an inbox of up to maxInbox messages, which the daemon takes out of the
-// inbox, or marks told, before it replies: a reply the client then refused would lose them. Half
-// the client's limit leaves room for the rest of the reply. A variable for the test.
+// client reads at most 64 MB of a reply (#371), and the daemon takes messages out of the inbox, or
+// marks them told, before it replies: a reply the client then refused would lose them. Half the
+// client's limit leaves room for the rest of the reply. A variable for the test.
 var maxWholeReply = 32 << 20
 
 // wholeRoom is what is left of one reply's maxWholeReply. A message for everyone is in each inbox
@@ -1340,7 +1268,7 @@ func newWholeRoom() *wholeRoom { return &wholeRoom{left: maxWholeReply, taken: m
 func (r *wholeRoom) has(m *inMsg) bool { return r.taken["whole "+m.Event.ID] }
 
 // take reports whether message m fits in what is left whole, and if so counts it, at its longest:
-// every character escaped six times over (`<` is `<`), and a kilobyte for the rest of its
+// every character escaped six times over (`<` is `\u003c`), and a kilobyte for the rest of its
 // view. One the reply already carries whole costs nothing more.
 func (r *wholeRoom) take(m *inMsg) bool {
 	return r.fit("whole "+m.Event.ID, 6*(len(m.Event.Body)+len(m.Event.Subject))+1<<10)
@@ -1421,9 +1349,9 @@ func (d *Daemon) wholeViewsLocked(msgs []*inMsg, given []delivery) []proto.Messa
 
 // outOfInboxLocked records that message m has gone to session id: it leaves the inbox, wherever it
 // is by now (a session that takes a name takes the inboxes kept for it), and the page's notes and
-// the log say so. verb is "handed" for a handoff to the session's client, where the agent reads it
-// when the turn carrying it starts, and "gave" for the hook's whole message, which is read: it is
-// in the agent's context (#325); how ends the line. The caller saves the state. Caller holds mu.
+// the log say so. verb is "handed" for a handoff to the session's client, where it is read when the
+// turn carrying it starts, and "gave" for the hook's whole message, which is read (#325); how ends
+// the line. The caller saves the state. Caller holds mu.
 func (d *Daemon) outOfInboxLocked(id string, m *inMsg, verb, how string) {
 	for inbox, box := range d.st.Inbox {
 		for i, o := range box {
@@ -1476,19 +1404,15 @@ func (d *Daemon) rememberRouteLocked(s *session) {
 	}
 }
 
-// retireRoutesLocked takes away the way into thread want from every other session that has it
-// and isn't running, and clears any stale stored route for want whose session ID is now held by a
-// live session of another route (such as the command line reusing a Claude-derived ID, #873)
-// without touching that session's live route or inbox. A thread's MCP server is a new session,
-// with an ID of its own, each time T3 restarts it (after 30 idle minutes) or a connection is made
-// again, and the one it replaces, in its grace or stopped, still holds the thread. A message for
-// everyone, or for the device, goes into both inboxes, and would be handed to the one thread
-// twice, or, from the new session, back to itself. What the old session had unread goes to the
-// new one, which has the thread: with its route gone it could no longer be handed over, and a
-// session in its grace is not one whose inbox the name's next holder adopts (see adoptLocked).
-// A session a shell command holds (#913) is let go the same way when one with a server of its own
-// finds the thread: the thread is that one's now, and its own tools stand over the commands.
-// Caller holds mu.
+// retireRoutesLocked takes away the way into thread want from every other session that has it and
+// isn't running, and clears any stale stored route for want whose session ID is now held by a live
+// session of another route (such as the command line reusing a Claude-derived ID, #873) without
+// touching that session's live route or inbox. A thread's MCP server is a new session each time T3
+// restarts it, and the one it replaces, in its grace or stopped, still holds the thread: a message
+// for everyone would be handed to the one thread twice. What the old session had unread goes to the
+// new one, as with its route gone it could no longer be handed over. A session a shell command
+// holds (#913) is let go the same way when one with a server of its own finds the thread. Caller
+// holds mu.
 func (d *Daemon) retireRoutesLocked(s *session, want t3Route) {
 	for id, r := range d.st.T3Routes {
 		if id == s.id || r.Thread != want.Thread || r.Home != want.Home {
@@ -1553,11 +1477,9 @@ func (d *Daemon) takeInboxLocked(s *session, from string) {
 	d.kickPush()
 }
 
-// hadCopyLocked says message m, in the inbox of a session that s replaces, is not for s to take:
-// s sent it itself (a message for everyone goes to every session but its sender, and until s found
-// its thread the other session was another one), or it came while s was running and was for s too,
-// so s was given a copy of its own, which s may have read since: its copy would not be in its inbox
-// to be told from this one. Caller holds mu.
+// hadCopyLocked says message m, in the inbox of a session that s replaces, is not for s to take: s
+// sent it itself, or it came while s was running and was for s too, so s was given a copy of its
+// own, which it may have read since. Caller holds mu.
 func (d *Daemon) hadCopyLocked(s *session, m *inMsg) bool {
 	if m.Event.From == bus.Addr(d.device, s.id) {
 		return true
@@ -1565,32 +1487,15 @@ func (d *Daemon) hadCopyLocked(s *session, m *inMsg) bool {
 	return !m.Arrived.Before(s.started) && d.addressedLocked(m.Event, s.id)
 }
 
-// A thread is one recipient of a message, whichever session's copy reaches it (#70). A thread's new
-// session registers before it has found its thread (#56), and a message for everyone that comes in
-// that second is in both sessions' inboxes: the old session, in its grace, still has the thread and
-// hands its copy over at once, and the new one's copy waits until the thread is found and the route
-// moves to it. takeInboxLocked can't tell that copy from a message the thread never had, as the old
-// copy has left the inbox by then. So the daemon remembers, by event ID, what it handed to each
-// thread, and takes another copy out of the inbox of any session of that thread: the thread has the
-// message, and the session is its thread. Left in, the copy would be handed over as a second turn,
-// or told again by the hook. Taking it out is what a handoff does with the copy it hands over, so
-// nothing tries it again or shows it unread. A message only the new session was sent is another
-// event, and goes in, and so does each of two messages that are both for the thread.
+// A thread is one recipient of a message, whichever session's copy reaches it
+// (docs/design/handoff.md, "When T3 restarts a thread's MCP server"). A new session registers
+// before it has found its thread (#56), so a message for everyone can be in its inbox and in the
+// old session's. handedTo remembers what each thread was handed, so the other copy is taken out of
+// the inbox of any session of that thread (#70), and handing what is on its way into one, so the
+// other copy waits for it, and goes in only if that handoff failed (#99). Both are in memory only.
 //
-// Two sessions of a thread can also both hold its route when the copies come (#99): a new session
-// that registers before the daemon has seen the old one's connection close finds the old one still
-// running, so retireRoutesLocked leaves it its route, and it keeps it through its grace. Both copies
-// can then be taken for a handoff at once, before either has been handed over. So the daemon also
-// knows what is on its way into each thread (handing), and a session whose next message is on its
-// way in through another session's copy waits: once that copy has been handed over, its own is
-// taken out as above, and if that handoff failed, its own goes in, as it would have. That is a second
-// try after a failure that may have reached T3, which handOver doesn't make, but the failed copy may
-// be the old session's, back in an inbox no hook reads now its connection is gone. The route isn't
-// taken from the old session when its drop is seen: tried for #99 (2026-10-30), that could leave a
-// message to the old session's name or address with no way in.
-//
-// What is remembered is in memory only, as introduced is: a daemon that restarts forgets it, and a
-// repeat in that window is what there was before.
+// The route isn't taken from the old session when its drop is seen: that could leave a message to
+// the old session's name or address with no way in.
 
 // handed is a message handed to a thread as a turn: its event ID, and when.
 type handed struct {
@@ -1717,11 +1622,9 @@ func (d *Daemon) setRouteLocked(s *session, r proto.Route) {
 }
 
 // rekeyLocked moves s to another name key: its client's session ID, its Codex thread or its T3
-// thread became known.
-// A key that has never had a name takes the one s has, so the name doesn't change under whoever
-// has just learned it; a key that has one gives s that, which is the point of keying on the
-// thread: the name follows the thread across /clear, restarts and account switches. Nothing goes
-// on the bus. Caller holds mu.
+// thread became known. A key that has never had a name takes the one s has; a key that has one
+// gives s that, so the name follows the thread across /clear, restarts and account switches.
+// Nothing goes on the bus. Caller holds mu.
 func (d *Daemon) rekeyLocked(s *session, key string) {
 	from, oldKey := s.name, s.key
 	s.key = key

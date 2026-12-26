@@ -13,21 +13,18 @@ import (
 	"github.com/a-Fig/murmur/internal/gitx"
 )
 
-// Signed events (#1430). Every event this daemon writes to its log is sealed with its signing key,
-// bound to the log and to the commit it is written on (bus.EncodeSealedEvent), whatever the repo's
-// policy says. Versions from before this write no seal, and ignore one.
+// Signed events (#1430, docs/design/encryption.md). Every event this daemon writes to its log is
+// sealed with its signing key, bound to the log and to the commit it is written on
+// (bus.EncodeSealedEvent), whatever the repo's policy says, so that a device can keep
+// sending when its repo later requires signing (#1473). Versions from before this write no seal, and
+// ignore one.
 //
-// The owner's policy decides whether readers require it ("require signed messages",
-// RepoPolicy.RequireSigned). While it is on, a reader takes an event from a device's log only if
-// that device sealed it there with the key this reader pinned for it, or it has no seal and is the
-// commit the policy recorded as that log's tip when the setting went on (SignedTips), or one before
-// it on that commit's first-parent chain: the history from before stays readable. A merge is
-// refused, as Murmur never writes one. A seal that doesn't hold, or one with another key, is refused
-// whatever the policy says.
-//
-// v0.5.7 signs every event so it can keep sending when a later release requires signing (#1473).
-// A refused message from an older device gets its sender a notice with the minimum version
-// (signNoticeLocked).
+// The owner's policy decides whether readers require it (RepoPolicy.RequireSigned). While it is on,
+// a reader takes an event from a device's log only if that device sealed it there with the key this
+// reader pinned for it, or it has no seal and is the commit the policy recorded as that log's tip
+// when the setting went on (SignedTips), or one before it on that commit's first-parent chain. A
+// merge is refused, as Murmur never writes one. A seal that doesn't hold, or one with another key,
+// is refused whatever the policy says.
 
 // SignedVersion is the first release that seals every event, and the minimum version in the
 // notice sent to an older device.
@@ -92,11 +89,10 @@ func (d *Daemon) logSealLocked(dev string) *logSeal {
 	return ls
 }
 
-// place finds the recorded tip in the listing of a read, oldest first. Where it isn't listed, every
-// commit of the read is after it, or not on its chain: the read starts past it, or the log was
-// rewound or rewritten since. Either way none of them is from before, unless the read ends at the
-// tip or before it on its first-parent chain (before). The first sealed event
-// taken, listed, is where signs starts again: what comes before it was read before it.
+// place finds the recorded tip in the listing of a read, oldest first. Where it isn't listed, none
+// of the read's commits is from before, unless the read ends at the tip or before it on its
+// first-parent chain (before). The first sealed event taken, listed, is where signs starts again:
+// what comes before it was read before it.
 func (ls *logSeal) place(shas []string) error {
 	if ls.tip != "" {
 		if ls.old = slices.Index(shas, ls.tip); ls.old < 0 && ls.before {
@@ -353,9 +349,8 @@ func (d *Daemon) historySealLocked() *historySeal {
 
 // place lists, for each log tip whose device has a recorded tip or a sealed event taken, its newest
 // limit commits by first parents. It takes those from the recorded tip on as from before, and where
-// that tip isn't among them, the log up to a cursor that is before it, as a sync that hasn't read
-// past it yet leaves one; and those newer than the sealed event as after it, all of them when it
-// isn't among them. Caller holds no lock.
+// that tip isn't among them, the log up to a cursor that is before it; and those newer than the
+// sealed event as after it, all of them when it isn't among them. Caller holds no lock.
 func (h *historySeal) place(ctx context.Context, repo *bus.Repo, devOf map[string]string, limit int) error {
 	if !h.on {
 		return nil
@@ -427,12 +422,11 @@ type signsLook struct {
 // dev's key but taken none of its sealed events (Signs): a log passed over unread (a first sync, a
 // rewrite, passed true) or read before the key was pinned, as after a lost state.json, then gets the
 // same rule as one read.
-//
 // For a log passed over, the device's presence can say it: sealed with the pinned key and from this
-// version, it says the device seals everything it writes from now on, which is all a reader reads of
-// that log, so tip itself is kept as Signs. Otherwise signsLoop looks along the log, outside the
-// syncs. While signing is required, unsealed events that would otherwise be accepted wait until
-// the look is done (lookingLocked). Caller holds mu.
+// version, it says the device seals everything it writes from now on, so tip itself is kept as
+// Signs. Otherwise signsLoop looks along the log, outside the syncs. While signing is required,
+// unsealed events that would otherwise be accepted wait until the look is done (lookingLocked).
+// Caller holds mu.
 func (d *Daemon) learnSignsLocked(dev, tip string, passed bool) {
 	pin := d.st.Pins[dev]
 	if pin == nil || tip == "" || d.st.Signs[dev] != "" {
@@ -514,9 +508,9 @@ func (d *Daemon) lookAlong(ctx context.Context) {
 }
 
 // lookPage reads the next page of dev's log for a commit the device sealed with its pinned key, and
-// keeps the oldest such one of the page as Signs: for a device on this version, that is in its
-// latest page, however many commits anyone else put on the log, and for one on an older version the
-// whole log is read, once. Where the look has got is saved, so a restart goes on from there.
+// keeps the oldest such one of the page as Signs. For a device on this version that is in its
+// latest page, however many commits anyone else put on the log; for an older one the whole log is
+// read, once. Where the look has got is saved, so a restart goes on from there.
 func (d *Daemon) lookPage(ctx context.Context, dev string) error {
 	d.mu.Lock()
 	l := d.st.SignsLook[dev]

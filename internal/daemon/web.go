@@ -42,9 +42,9 @@ const defaultWakeMinutes = 5
 // inherited, if not nil, is the page's socket from the daemon this one replaced, and h that
 // daemon's handoff (#255); listenPage closes it. The page goes on there, with the old token, only
 // if it is the socket h names: the port was bound all along, so an open tab has sent its token to
-// no one else. Otherwise the page gets a new port and keeps the token open made. A port that was
+// no one else. Otherwise the page gets a new port and keeps the token open made: a port that was
 // ever free could have been taken by another user's process, which a tab open on it then sent the
-// old token, so that token must not open the page again; only `ui` hands out the new one.
+// old token.
 //
 // keep is a second hold on the page's socket, which lets it outlive the listener (see keepable).
 func (d *Daemon) listenPage(inherited *os.File, h pageHandoff, handed bool) (ln net.Listener, keep *os.File, err error) {
@@ -102,10 +102,9 @@ func (d *Daemon) inheritedPage(f *os.File, h pageHandoff, handed bool) (net.List
 }
 
 // keepable returns a listener on ln's socket to serve the page from, in place of ln, and a second
-// hold on that socket, which keeps the socket bound, and queueing connections, after the listener
-// is closed: the page's server closes its listener when it stops, and a daemon restarting onto an
-// update hands the socket to the next one (#255). Without a hold, ln is served as it is, and a
-// restart moves the page.
+// hold on that socket, which keeps it bound, and queueing connections, after the listener is
+// closed: a daemon restarting onto an update hands the socket to the next one (#255). Without a
+// hold, ln is served as it is, and a restart moves the page.
 //
 // The listener is made from the hold rather than being ln itself because on Windows, taking the
 // hold detaches ln's socket from the runtime's I/O completion port.
@@ -159,13 +158,11 @@ func (d *Daemon) servePage(ctx context.Context, ln net.Listener) {
 		page.WithAllRepos(d.allReposPath(), d.takeAllRepos)
 	}
 	d.page.Store(page)
-	// Any local user can connect, and a connection Go keeps open costs the daemon a file descriptor:
-	// one that sends a request and then sits idle would be kept for good, and enough of them would
-	// leave the daemon none for its sessions or git. A tab polls every 3 s, or 15 s when hidden, so
-	// two idle minutes close only a tab's connection that it no longer uses. Over loopback even the
-	// largest request, a send with files of up to 21 MB, arrives in a fraction of the 30 s a request
-	// may take to be read, so that cuts off only a client that has stalled. No write timeout, which
-	// would also cut off a handler still at work.
+	// Any local user can connect, and a connection kept open costs the daemon a file descriptor:
+	// enough idle ones would leave it none for its sessions or git. A tab polls every 3 s, or 15 s
+	// when hidden, so two idle minutes close only a connection it no longer uses. Over loopback
+	// even the largest request, a send with files of up to 21 MB, arrives in a fraction of 30 s. No
+	// write timeout, which would also cut off a handler still at work.
 	srv := &http.Server{
 		Handler:           page,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -322,13 +319,11 @@ type pageMsg struct {
 	id  string
 }
 
-// msgKey says which message e is, for the page's list: its ID, who sent it and when. The ID
-// alone used to (#603). An honest ID is 32 random bits, but a device can
-// write any ID it likes, and a second message with an ID the list held was dropped without a
-// word: a device could hide its own later message from every page, and after a restart, when
-// the list is read back in the order of the senders' clocks, put a message of its own in the
-// place of someone else's by copying the ID onto one with an earlier time. The same event read
-// twice, live and from history, has the same sender and time, and is still kept once.
+// msgKey says which message e is, for the page's list: its ID, who sent it and when. Not the ID
+// alone (#603): a device can write any ID it likes, and so could hide its own later message from
+// every page, or put a message of its own in the place of someone else's by copying the ID onto one
+// with an earlier time. The same event read twice, live and from history, has the same sender and
+// time, and is still kept once.
 func msgKey(e bus.Event) string {
 	return e.ID + "\x00" + e.From + "\x00" + strconv.FormatInt(e.At.UnixNano(), 36)
 }
@@ -338,14 +333,12 @@ func msgKey(e bus.Event) string {
 // still holds.
 const idKeep = 4000
 
-// pageIDLocked is the ID the page is to know e by, and notes it. The page keeps its messages by
-// ID, and passes over one it has, so an ID means one message for as long as a page may hold it:
-// the first message this daemon kept with an ID owns it plain, through a merge that sorts the
-// list again and for idKeep dropped messages after it has gone from the list itself. Any other
-// message with that ID gets it with a mark of which message it is, the same mark each time, so
-// the page shows both. The mark is 64 bits of a hash of what the sender chose, long enough that
-// none can be made to match another's. A daemon that restarts starts again: its page loads
-// again too, unless an update handed it over. Caller holds mu.
+// pageIDLocked is the ID the page is to know e by, and notes it. The page passes over an ID it has,
+// so an ID means one message for as long as a page may hold it: the first message this daemon kept
+// with an ID owns it plain, for idKeep dropped messages after it has gone from the list itself. Any
+// other message with that ID gets it with a mark of which message it is, the same mark each time,
+// so the page shows both. The mark is 64 bits of a hash of what the sender chose, long enough that
+// none can be made to match another's. Caller holds mu.
 func (d *Daemon) pageIDLocked(e bus.Event) string {
 	if d.idOwner == nil {
 		d.idOwner = map[string]string{}
@@ -369,8 +362,7 @@ func (d *Daemon) pageIDOfLocked(e bus.Event) string {
 }
 
 // recordMessageLocked keeps a message for the page. Every message this daemon reads goes in,
-// whoever it is for: every record is encrypted for the whole team, which could read them all
-// before encryption too. One directly to or from this device's person goes in person-messages.jsonl,
+// whoever it is for. One directly to or from this device's person goes in person-messages.jsonl,
 // and another sender's message in a group chat they have posted in goes in group-messages.jsonl
 // (#1266). Caller holds mu.
 func (d *Daemon) recordMessageLocked(e bus.Event) {
@@ -581,8 +573,7 @@ func (d *Daemon) settingsPath() string { return filepath.Join(d.dir, "settings.j
 // loadSettings reads settings.json, or takes the defaults if there is none, it can't be read, or it
 // holds something the page wouldn't have saved. The file is left alone then: the next save replaces
 // it. But files are kept from the agents then, both ways, until the person turns Agents too on: the
-// file may have said so, and by default a main switch turned on would be the agents' as well
-// (Opus's review of 6c98d6f0).
+// file may have said so, and by default a main switch turned on would be the agents' as well.
 func (d *Daemon) loadSettings() { d.useSettings(os.ReadFile(d.settingsPath())) }
 
 // useSettings is loadSettings, given what reading the file gave.
@@ -720,9 +711,9 @@ func (d *Daemon) setSettingsLocked(set web.Settings, allID string, allSeq int64)
 	}
 	away := d.settings.Away
 	d.settings = next
-	// With mu held from the switch going on until what it kept is sent for. Else a message that came
-	// between could be queued as if its files had been fetched, or an inbox read could take one out
-	// before its files were sent for (Opus review).
+	// With mu held from the switch going on until what it kept is sent for. Else a message that
+	// came between could be queued as if its files had been fetched, or an inbox read could take
+	// one out before its files were sent for.
 	d.mu.Lock()
 	wasSubagents := d.subagentsAllowed()
 	d.deviceSubagents.Store(next.AllowSubagents)

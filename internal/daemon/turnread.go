@@ -11,12 +11,11 @@ import (
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
-// A message handed over as a turn is read when that turn starts (#611). Murmur hands it to the
-// client (T3, Claude Code's socket, a client's command line) and can't see the turn start, so it is
-// marked handed over. Where the hook runs, the turn's start fires UserPromptSubmit, whose prompt is
-// the turn: once a prompt is the turn of a message handed to the session, the message is read. A
-// prompt the user typed while the client held Murmur's turn in its queue isn't, so it doesn't
-// count. Only messages that asked for receipts are remembered, as nothing else has a mark to move.
+// A message handed over as a turn is read when that turn starts (#611). Murmur can't see the client
+// start the turn, so the message is marked handed over. Where the hook runs, the turn's start fires
+// UserPromptSubmit, whose prompt is the turn: once a prompt is the turn of a message handed to the
+// session, the message is read. Only messages that asked for receipts are remembered, as nothing
+// else has a mark to move.
 
 // awaitingFor is how long a message handed over as a turn waits for a prompt that holds it before
 // it is forgotten, and stays handed over: a turn T3 queued behind a long one can wait hours.
@@ -27,11 +26,9 @@ const maxAwaiting = 20
 
 // awaitingRead is a message on its way into a session as a turn, or handed over as one, and not yet
 // seen in a prompt: what markLocked needs of it, and the turn's text, which a prompt is matched by.
-// The text, not the subject: a subject can start another's ("Deploy", "Deploy now") or repeat it,
-// so a cancelled turn's message took the mark of the next turn whose subject began with it (#651).
-// The text holds the sender, the subject and the body, so two messages share it only when nothing
-// tells their turns apart, or, for turns past 4 KB, nothing in their first 4 KB (whichTurn). An
-// entry saved before #651 has no text, matches no prompt, and goes after awaitingFor.
+// The text, not the subject, which another turn's can start with or repeat (#651): it holds the
+// sender, the subject and the body, so two messages share it only when nothing tells their turns
+// apart, or, for turns past 4 KB, nothing in their first 4 KB (whichTurn).
 //
 // Batch is the event ID of the first message of a turn that carries several (batchLocked, #699),
 // "" for a turn of one. Its first entry holds the turn's text and the others none, so one prompt
@@ -53,8 +50,7 @@ type awaitingRead struct {
 // turn, if it asked for receipts, and says whether it did. batch is the turn's, if it carries
 // several messages (see awaitingRead.Batch), and then turn may be "", for all but its first entry.
 // It is done as the handoff begins, as the turn can start before the client's command returns.
-// Entries past awaitingFor go, for every session, so a session that has gone leaves none behind for
-// long. The caller saves the state. Caller holds mu.
+// Entries past awaitingFor go, for every session. The caller saves the state. Caller holds mu.
 func (d *Daemon) awaitReadLocked(id string, e bus.Event, turn, batch string) bool {
 	turn = turnStart(turn)
 	if !e.Receipts || e.Type != bus.Message || turn == "" && batch == "" {
@@ -86,7 +82,7 @@ func newestAwaiting(list []awaitingRead) []awaitingRead {
 		return list
 	}
 	// An entry that holds a batch's text gives it to the first of its batch that stays: the rest
-	// would otherwise match no prompt (Sol's review of #701).
+	// would otherwise match no prompt (#701).
 	for _, gone := range list[:over] {
 		if gone.Batch == "" || gone.Turn == "" {
 			continue
@@ -101,10 +97,9 @@ func newestAwaiting(list []awaitingRead) []awaitingRead {
 // takeAwaitingLocked moves what session from waits on to session to, which replaces it, and says
 // whether there was any (#744). A message handed to a T3 thread through a session in its grace, or
 // a stopped one's route, starts its turn under the thread's new session, whose hook's prompt is
-// looked up under that session's ID: left behind, the entry matched nothing, the message stayed
-// handed over, and a sender that asked to be told when it was read heard only at the timeout. The
-// inbox moves the same way (takeInboxLocked, adoptLocked). The caller saves the state. Caller
-// holds mu.
+// looked up under that session's ID: left behind, the entry would match nothing, and the message
+// stay handed over. The inbox moves the same way (takeInboxLocked, adoptLocked). The caller saves
+// the state. Caller holds mu.
 func (d *Daemon) takeAwaitingLocked(to, from string) bool {
 	old := d.st.AwaitingRead[from]
 	if len(old) == 0 || to == from {
@@ -280,10 +275,10 @@ func turnStart(turn string) string {
 
 // isTurn says prompt holds the turn whose text, as turnStart kept it, is turn: whole, from where
 // the turn's header line ("Message from quiet-otter via Murmur:") starts; or, for a prompt the hook
-// cut, only its start, past the header. A turn turnStart cut is only ever held as its start, as two
-// long turns can share their first 4 KB. The header may come after other lines, should a client put
-// anything before the turn. A prompt the user typed while the client held Murmur's turn in its
-// queue doesn't hold the header, so it isn't the turn.
+// cut, only its start, past the header. A turn turnStart cut is only ever held as its start. The
+// header may come after other lines, should a client put anything before the turn. A prompt the
+// user typed while the client held Murmur's turn in its queue doesn't hold the header, so it isn't
+// the turn.
 func isTurn(prompt, turn string, cut bool) (whole, start bool) {
 	header, _, _ := strings.Cut(turn, "\n")
 	if header == "" || len(header) == len(turn) {

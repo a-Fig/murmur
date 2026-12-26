@@ -20,15 +20,11 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// A person's account (#242). A human chooses a name on the page, and from then on is a participant:
-// their address is device/human, presence lists them, agents find them in who and send to their
-// name, and the messages to and from them are kept on this device past a restart.
-// docs/design/people.md has the reasons.
-//
-// The account is one per clone, like the CLI's mailbox it sits beside. It is unlike it in three ways:
-// it has a name, what is sent to it reaches the page and only the page, and it gets what was sent
-// while the daemon was down, because a person's daemon exits soon after their page closes, and the
-// agent they asked may answer hours later.
+// A person's account (#242, docs/design/people.md). A human chooses a name on the page, and from
+// then on is a participant, at device/human. The account is one per clone, like the CLI's mailbox
+// it sits beside, but has a name, reaches the page and only the page, and gets what was sent while
+// the daemon was down: a person's daemon exits soon after their page closes, and the agent they
+// asked may answer hours later.
 
 // maxPersonLog is how many of a person's direct messages this device keeps. maxGroupLog is the
 // separate budget for other senders' messages in groups the person has posted in, so a busy group
@@ -101,9 +97,8 @@ func (d *Daemon) recountMsgsLocked() {
 }
 
 // addPersonGroupLocked ensures group is in state.Groups if there is room (up to maxPersonGroups),
-// without bumping an already-known group ahead of newer ones. Used for historical discovery
-// (loadPersonLog, readHistory) where a post itself may have aged out of the direct budget (#1266).
-// Caller holds mu.
+// without bumping an already-known group ahead of newer ones. It is for groups found in the logs,
+// where a post itself may have aged out of the direct budget (#1266). Caller holds mu.
 func (d *Daemon) addPersonGroupLocked(group string) bool {
 	if !bus.IsGroup(group) || slices.Contains(d.st.Groups, group) || len(d.st.Groups) >= maxPersonGroups {
 		return false
@@ -147,13 +142,12 @@ func (d *Daemon) notePersonGroupLocked(e bus.Event) (promoted bool, changed bool
 	return promoted, true
 }
 
-// resolvePersonLocked finds who is called name: whoever claimed it in the names registry (#268), then
-// this device's person, then the first person this daemon saw with that name (People), which reaches
-// a person whose daemon has gone: their device reads the message when it comes back. Then a person in
-// another device's presence, for a state from before People held everyone presence shows. The last
-// three are for names from before people were in the registry, and for a daemon that hasn't read it
-// yet. The first sighting goes before presence because any device can say its person has any name,
-// and the first to be seen with one keeps it, as with sessions' names. Caller holds mu.
+// resolvePersonLocked finds who is called name: whoever claimed it in the names registry (#268),
+// then this device's person, then the first person this daemon saw with that name (People), which
+// reaches a person whose daemon has gone. Then a person in another device's presence, for a state
+// from before People held everyone presence shows. The last three are for names from before people
+// were in the registry, and for a daemon that hasn't read it yet. The first sighting goes before
+// presence because any device can say its person has any name. Caller holds mu.
 func (d *Daemon) resolvePersonLocked(name string) (string, bool) {
 	if addr := d.st.PersonClaims[name]; addr != "" {
 		return addr, true
@@ -177,8 +171,7 @@ func (d *Daemon) resolvePersonLocked(name string) (string, bool) {
 // listedPersonNameLocked is the name who and the page list a peer's person under: the one its
 // presence gives, if that name reaches them, and "" otherwise, when they are listed by address. Any
 // device can say its person has any name, so one whose presence says ada while ada is someone
-// else's would be listed as a second ada (#350); sending to ada reaches whoever holds the name, the
-// way a message's name counts only if its sender holds it (personSenderLocked). Caller holds mu.
+// else's would be listed as a second ada (#350). Caller holds mu.
 func (d *Daemon) listedPersonNameLocked(addr, name string) string {
 	if name == "" {
 		return ""
@@ -190,10 +183,9 @@ func (d *Daemon) listedPersonNameLocked(addr, name string) string {
 }
 
 // personNameOfLocked is the name of the person at addr, "" if addr isn't a person's or their name
-// isn't known. A person who changed their name has the earlier one in People too, so presence, which
-// has only the current one, goes first. Another device's person has a name only if it reaches them
-// (listedPersonNameLocked), so a lookup, a turn or the page never labels them, or a message to
-// them, with a name that is someone else's (#350). Caller holds mu.
+// isn't known. A person who changed their name has the earlier one in People too, so presence,
+// which has only the current one, goes first. Another device's person has a name only if it reaches
+// them (listedPersonNameLocked). Caller holds mu.
 func (d *Daemon) personNameOfLocked(addr string) string {
 	if !bus.IsPerson(addr) {
 		return ""
@@ -221,14 +213,13 @@ func (d *Daemon) personNameOfLocked(addr string) string {
 }
 
 // personSenderLocked is the name a person's message e is shown from: the one it carries, which may
-// be an earlier name of theirs, or else the one their device gives them. A message can carry any
-// name, so the one it carries counts only if its sender holds it: by a claim in the registry, in
-// its live presence, or in People, as a name they have had. People has only what a presence or a
-// claim gave it, never a message's name (notePersonLocked), so this holds for a sender whose
-// presence has gone, as one that renamed before #272 and has no claim. Either name then
-// counts only if it doesn't reach someone else; otherwise the message is from its address. onMany
-// says a live presence of another device says the name too, so whoever reads the message should be
-// told which device sent it; it lasts only as long as that presence does. Caller holds mu.
+// be an earlier name of theirs, or else the one their device gives them. The one it carries counts
+// only if its sender holds it: by a claim in the registry, in its live presence, or in People, as a
+// name they have had. People has only what a presence or a claim gave it, never a message's name
+// (notePersonLocked), so this holds for a sender whose presence has gone. Either name then counts
+// only if it doesn't reach someone else (listedPersonNameLocked); otherwise the message is from its
+// address. onMany says a live presence of another device says the name too, so whoever reads the
+// message should be told which device sent it. Caller holds mu.
 func (d *Daemon) personSenderLocked(e bus.Event) (name string, onMany bool) {
 	carried := e.Person
 	if carried != "" && d.st.PersonClaims[carried] != e.From && d.livePersonLocked(e.From) != carried &&
@@ -396,9 +387,9 @@ func (d *Daemon) loadPersonLog() {
 
 // loadGroupLog puts other senders' messages in the person's group chats kept on disk among the
 // page's, apart from person-messages.jsonl so group traffic can't push out direct messages (#1266).
-// The newest maxGroupLog are taken from the replies in groups the person is still in, each once: the
-// log also holds replies kept from groups that have since aged out of st.Groups, and counted among
-// the newest lines, those pushed a tracked group's older replies out at every restart (#1458).
+// The newest maxGroupLog are taken from the replies in groups the person is still in, each once:
+// replies kept from groups that have since aged out of st.Groups mustn't push a tracked group's out
+// (#1458).
 func (d *Daemon) loadGroupLog() {
 	logged := map[string]bool{}
 	var mine []bus.Event
@@ -646,9 +637,9 @@ func (d *Daemon) accountLocked() web.Account {
 
 // nameTakenByLocked is the device whose person holds this device's person's name in the names
 // registry, "" if this device does or nobody does. A name is set here only once its claim lands, so
-// this is a clone that kept its state and lost its keys: it came back under a new device ID, and the
-// claim, which never moves, still names the old one, where messages to the name go. The page asks
-// for another name. Caller holds mu.
+// this is a clone that lost its keys and came back under a new device ID: the claim, which never
+// moves, still names the old one, where messages to the name go. The page asks for another name.
+// Caller holds mu.
 func (d *Daemon) nameTakenByLocked() string {
 	addr := d.st.PersonClaims[d.st.Person]
 	if d.st.Person == "" || addr == "" || addr == d.personAddr() {
@@ -664,8 +655,7 @@ func (d *Daemon) nameTakenByLocked() string {
 // it, up to nameTries times; the error says whether someone else has the name.
 func (d *Daemon) claimPersonName(ctx context.Context, name string) error {
 	// The page is served before Run's first sync. A sync of its own started first would hold syncMu
-	// for up to a minute, and Run's, which a stop can cut short, would wait for it, so the daemon
-	// couldn't stop in that time (Sol's review of #377).
+	// for up to a minute, and the daemon couldn't stop in that time (#377).
 	d.awaitFirstSync(ctx)
 	d.mu.Lock()
 	read := d.namesChecked
@@ -823,9 +813,8 @@ func (s pageSource) File(ctx context.Context, id string, index int) (string, []b
 const maxLeft = 100
 
 // LeaveGroup takes this device's person out of a group chat (#1267). A person is in one because
-// they wrote in it: nothing on the bus says so, and a person gets no group message as unread, so
-// leaving is only this: the page stops counting their posts there, which drops the chat from their
-// own and them from its members, until they write in it again.
+// they wrote in it, and nothing on the bus says so: the page stops counting their posts there,
+// which drops the chat from their own and them from its members, until they write in it again.
 func (s pageSource) LeaveGroup(ctx context.Context, group string) (web.Account, error) {
 	if !bus.IsGroup(group) {
 		return web.Account{}, fmt.Errorf("%q isn't a group", group)

@@ -12,11 +12,10 @@ import (
 	"github.com/a-Fig/murmur/internal/view"
 )
 
-// Telling a sender how far its message got (#276, docs/design/receipts.md). An agent's send can ask,
-// with tell_me, to be told once its message is delivered or read. The message then asks for
-// receipts, as a person's from the page does, and is kept in Sent with whom it was for. When every
-// recipient whose device writes marks has got that far, or TellWait after the send, the sender gets
-// one notice from Murmur in its inbox, saying where the message is with each recipient.
+// Telling a sender how far its message got (#276, docs/design/receipts.md). An agent's send can
+// ask, with tell_me, to be told once its message is delivered or read. When every recipient has got
+// that far (#1408), or TellWait after the send, the sender gets one notice from Murmur in its inbox,
+// saying where the message is with each recipient.
 
 // ValidTell says s is a state a sender may ask to be told of: delivered or read.
 func ValidTell(s string) bool { return s == bus.MarkDelivered || s == bus.MarkRead }
@@ -28,12 +27,11 @@ func (d *Daemon) isTellNotice(e bus.Event) bool {
 	return e.Type == bus.Message && e.From == bus.Addr(d.device, bus.ReceiptFrom)
 }
 
-// tellLocked tells the sender of rec, if it asked to be told (#276) and hasn't been: once every
-// recipient whose device writes marks has got as far as it asked, or, with late, wherever they have
-// got to. The notice goes in the sender's inbox, from Murmur, and never starts a turn of its own
+// tellLocked tells the sender of rec, if it asked to be told and hasn't been: once every recipient
+// has got as far as it asked, or, with late, wherever they have got to.
+// The notice goes in the sender's inbox, from Murmur, and never starts a turn of its own
 // (pushable): the sender asked to know, not to be woken. Message msg is then let go of, as nothing
-// reads its record again, and it would take a place among the person's 200. The caller saves the
-// state. Caller holds mu.
+// reads its record again. The caller saves the state. Caller holds mu.
 func (d *Daemon) tellLocked(msg string, rec *sentRecord, late bool) {
 	if rec.Tell == "" || rec.Told {
 		return

@@ -14,16 +14,10 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// Receipts (#26, docs/design/receipts.md). A message that asks for them (Event.Receipts, which a
-// person's messages from the page do) gets marks back from each device it reaches: queued, handed
-// over, delivered, read, per recipient session. The recipient's daemon gathers its marks for
-// ReceiptGather and writes them as one encrypted receipt on its own log; the sender's daemon reads
-// them like any event and keeps the furthest state per recipient. A mark for a message sent from
-// this device never goes on the bus: it is applied here.
-//
-// An agent's message asks for receipts only when its sender asks to be told how far it got (#276,
-// send's tell_me). The sender is told once, by a notice from Murmur in its inbox: when every
-// recipient has got that far, or when TellWait has passed and some haven't.
+// Receipts (#26, docs/design/receipts.md). A message that asks for them (Event.Receipts) gets marks
+// back from each device it reaches: queued, handed over, delivered, read, per recipient session. A
+// mark for a message sent from this device never goes on the bus: it is applied here. An agent's
+// message asks for them only when its sender asks to be told how far it got (#276, tell.go).
 
 // maxSent is how many of the person's messages keep their recipients and marks (Sent), the newest.
 // maxTells is how many messages agents wait to be told of are kept beside them (trimSentLocked).
@@ -129,11 +123,9 @@ func (d *Daemon) kickMarks() {
 }
 
 // receiptLoop writes the marks this device's sessions make, ReceiptGather after the first of a
-// batch, as one receipt: a message queued and handed over within that time costs one mark. A receipt
-// follows the one before by ReceiptGap at least, so the delivered and read marks of a group's
-// members, which come as each session gets to them, share a few receipts rather than taking one
-// each. A batch that couldn't be written stays in the state, and is tried again after markRetry,
-// doubling to markRetryMax, or by the next daemon.
+// batch, as one receipt, ReceiptGap at least after the one before, so that a group's marks share a
+// few receipts. A batch that couldn't be written stays in the state, and is tried again after
+// markRetry, doubling to markRetryMax, or by the next daemon.
 func (d *Daemon) receiptLoop(ctx context.Context) {
 	d.mu.Lock()
 	waiting := len(d.st.Marks) > 0
@@ -288,14 +280,11 @@ func (d *Daemon) recordSentLocked(e bus.Event) {
 	d.saveLocked()
 }
 
-// trimSentLocked lets go of the oldest sent records past maxSent, and of those an agent still
-// waits to be told of past maxTells. The two are counted apart (#748): sharing the 200, a busy
-// half hour of the person's messages and other agents' pushed out a record whose sender was still
-// waiting, and it never heard, not even at the timeout. One that is waited on goes when its sender
-// is told, TellWait after it was sent at the latest (tellLoop), so maxTells is only a backstop,
-// and one it lets go of is told then, early, where its message is: none goes unheard.
-// just is the record being added, which the caller may yet mark as waited on: it is kept. Caller
-// holds mu.
+// trimSentLocked lets go of the oldest sent records past maxSent, and of those an agent still waits
+// to be told of past maxTells. The two are counted apart, so that a busy half hour of messages
+// doesn't push out a record whose sender is still waiting (#748). A record maxTells lets go of is
+// told then, early. just is the record being added, which the caller may yet mark as waited on: it
+// is kept. Caller holds mu.
 func (d *Daemon) trimSentLocked(just string) {
 	var kept, waiting []string
 	for id, rec := range d.st.Sent {
@@ -325,9 +314,9 @@ func (d *Daemon) trimSentLocked(just string) {
 
 // recipientsOfLocked is whom message e is for, as this device knows the mesh now, by address, and
 // whether it went to one session or person. A device decides for itself which of its sessions get a
-// message (addressedLocked), so for a group, a device or everyone this is the sessions this device
-// sees there: those in presence, less offline ones and those that muted the sender. People get only
-// what is sent to them, never a broadcast. Caller holds mu.
+// message (addressedLocked), so for a group, a device or everyone this is those in presence, less
+// offline ones and those that muted the sender. People get only what is sent to them, never a
+// broadcast. Caller holds mu.
 func (d *Daemon) recipientsOfLocked(e bus.Event) (to []string, direct bool) {
 	if strings.Contains(e.To, "/") {
 		return []string{e.To}, true

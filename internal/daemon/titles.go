@@ -15,13 +15,11 @@ import (
 
 // A conversation's title as the default status line (#66, docs/design/presence.md, "Who is on, and
 // what they are doing"). Where an agent has set no status, the session's line in `who` is the title
-// of the conversation it is in, read from the client's own state: T3's database, Codex's name for
-// the thread, Claude Code's transcript. The title goes out in presence as `doing`, as a status
-// does; the format has no field for it, and an older daemon shows it as it shows a status.
+// of the conversation it is in, read from the client's own state. It goes out in presence as
+// `doing`, as a status does: the format has no field for it.
 
 // titleLoop reads the titles every TitleEvery. Each pass reads each session's source once, so no
-// database is read more often than that; a title takes at most that long to show after its source
-// is known, or after the conversation renames.
+// database is read more often than that.
 func (d *Daemon) titleLoop(ctx context.Context) {
 	t := time.NewTicker(d.opt.TitleEvery)
 	defer t.Stop()
@@ -167,7 +165,7 @@ func readTitle(ctx context.Context, j titleJob) (raw string, known bool, err err
 		// The session's own home, as its MCP server has it: CODEX_HOME, which join forwards to the
 		// server when the session has one, else Codex's default (#88). The daemon's own CODEX_HOME
 		// is the home of whichever session started it, so it is taken only for a route that names
-		// no home, which comes from a server older than #88's, as such a server expects.
+		// no home, which comes from an older server.
 		raw, err = title.Codex(ctx, codexDir(r), r.Native)
 		return raw, true, err
 	case j.transcript != "":

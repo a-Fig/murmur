@@ -8,24 +8,20 @@ import (
 	"github.com/a-Fig/murmur/internal/msgsock"
 )
 
-// Sessions the shell commands register (#913). A harness Murmur has no tools for can still run
-// `mur who` and `mur send` in its T3 thread's shell, which has the thread's ID in T3CODE_THREAD_ID.
-// The command's hello (proto.Hello.Command) can't stay open, as an MCP server's does, so the session
-// is held instead: it stays live, with its name and its route into the thread, for as long as the
-// thread is in use. That is until the thread has been idle for commandIdle (no run in T3's database,
-// no command), or T3 shows it settled, archived or deleted. Then it stops as any session does, a
-// minute's grace included, and its route stays kept (T3Routes), so a message for it still wakes the
-// thread, as it does a thread whose MCP server T3 stopped. The next command registers it again, at
-// the same address and name: the ID is made from the thread.
+// Sessions the shell commands register (#913; docs/design/clients.md, "Any agent in T3 Code"). The
+// command's hello (proto.Hello.Command) can't stay open, as an MCP server's does, so the session is
+// held instead, live and with its route into the thread, until the thread has been idle for
+// commandIdle (no run in T3's database, no command), or T3 shows it settled, archived or deleted.
+// Then it stops as any session does, and the next command registers it again at the same address
+// and name: the ID is made from the thread.
 //
-// `mur tool` and `mur hook`, which Murmur's Hermes plugin runs for each tool call and hook (#975,
-// #1184), register its session the same way, keyed by the session's own ID (proto.Route.Native) with
-// no thread. Its hold lasts for as long as the socket the plugin opened for it answers (socketHeld)
-// and it hasn't been idle for socketIdle, or where it names none, until the session has been idle for
-// commandIdle. With no T3 thread to read, idle is since its last call or hook.
+// `mur tool` and `mur hook`, which Murmur's Hermes plugin runs (#975, #1184), register its session
+// the same way, keyed by the session's own ID (proto.Route.Native) with no thread. Its hold lasts
+// while the socket the plugin opened for it answers (socketHeld), up to socketIdle since its last
+// call or hook; where it names no socket, up to commandIdle.
 //
-// Not held across a daemon restart: a restarted daemon has the session stopped, as it has any
-// session whose server didn't come back, and the next command registers it again.
+// Not held across a daemon restart: a restarted daemon has the session stopped, and the next
+// command registers it again.
 
 // commandIdle is how long a command's session is held with its thread idle: about as long as T3
 // keeps an idle thread's provider running, and so its MCP server and session (docs/design/handoff.md,
@@ -127,11 +123,10 @@ func (d *Daemon) holdOverLocked(s *session, now time.Time, idle time.Duration) b
 }
 
 // socketHeld says held session s is one `mur tool` or `mur hook` keyed by its own ID with a socket
-// its plugin opened for it (Hermes, #1184), and gives the socket. Such a session is held for as long
-// as the socket answers, however long it is idle: Hermes can start a turn in a session for as long
-// as a client has it open, and the plugin closes the socket when the session closes or Hermes
-// refuses it a turn. The gateway's going takes the socket with it. socketIdle caps it. Caller holds
-// mu.
+// its plugin opened for it (Hermes, #1184), and gives the socket. Such a session is held while the
+// socket answers, for up to socketIdle: Hermes can start a turn in it for as long as a client has
+// it open, and the plugin closes the socket when the session closes or Hermes refuses it a turn.
+// Caller holds mu.
 func socketHeld(s *session) (string, bool) {
 	r := s.route
 	if !s.byCommand || r.T3Thread != "" || r.Native == "" || r.MsgSocket == "" || r.MsgToken == "" {

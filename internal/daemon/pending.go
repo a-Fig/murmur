@@ -14,48 +14,39 @@ import (
 )
 
 // A send whose push ended unsure (unsureError: it timed out or lost its connection with the push
-// under way) isn't handed back to its sender as not sent (#781). Tyler, 2026-11-16: "just keep
-// retrying automatically, and dont hand the message back as unsent until we've tried alot and are
-// giving up."
+// under way) isn't handed back to its sender as not sent (#781; docs/design/daemon.md has Tyler's
+// words). Its commit is left pending: later writes to this device's log build on it, and
+// pendingLoop pushes the log's tip again, the same commits, until the remote has them, so the
+// message is never on the log twice. st.Unwritten isn't the way: each try of it makes a new commit,
+// and a first push that landed late would put the message on the log twice.
 //
-// Its commit is left pending: later writes to this device's log build on it, so one of theirs that
-// lands carries it along, and pendingLoop pushes the log's tip again, the same commits, until the
-// remote has them. A push that landed late is then one the remote already has, and the message is
-// never on the log twice. st.Unwritten, which writes a session's starts and stops later, isn't the
-// way: each try of it makes a new commit, and a first push that landed late would put the message
-// on the log twice.
-//
-// A pending send is given up after Options.PendingGiveUp, pendingGiveUp by default, and its sender
-// is told in its inbox that it wasn't sent, with why in a few plain words; until then it answered
-// as a send that landed, with nothing added (Tyler, 2026-11-16). It goes as the daemon stops, too:
-// nothing is kept across a restart. The remote is asked first then as well, briefly
-// (pendingStopLook), so that a send it has isn't called not sent (#857); one it couldn't be asked
-// about is on the remote or not as its last push left it.
+// A pending send is given up after Options.PendingGiveUp, pendingGiveUp by default, or as the
+// daemon stops, and its sender is told in its inbox that it wasn't sent, with why; until then it is
+// answered as a send that landed, with nothing added (Tyler, 2026-11-16). The remote is asked first
+// either way (at a stop, only within pendingStopBy), so that a send it has isn't called not sent
+// (#857).
 
 // pendingGiveUp is how long after its first push ended unsure a pending send is given up, at the
-// first retry to end past it. Tyler set it
-// (2026-11-16): 30 minutes was too long for a sender to believe a message went that hadn't. With
-// the backoff that is about six pushes again.
+// first retry to end past it. Tyler set it (2026-11-16): 30 minutes was too long for a sender to
+// believe a message went that hadn't.
 const pendingGiveUp = 3 * time.Minute
 
 // pendingLook bounds asking the remote which pending sends it has, as they are given up or dropped.
-// retryPending keeps it back from the push before it, so that writeMu is held no longer than
-// before the asking had time of its own: a push's time and pushLook, 75 s (but for a clone that
-// left or a device gone invisible, whose waiting sends are refused anyway). A send waiting on
-// writeMu has 90 s (serve.go), and its own push, cut short by a longer wait, would more often end
-// unsure, which the person's send from the page is told at once as not sent.
+// retryPending keeps it back from the push before it, so that writeMu is held no longer than a
+// push's time and pushLook, 75 s (longer only where retryPending finds the clone left or the device
+// invisible). A send waiting on writeMu has 90 s (serve.go), and its own push, cut short by a
+// longer wait, would more often end unsure, which the person's send from the page is told at once
+// as not sent.
 const pendingLook = 20 * time.Second
 
 // pendingStopLook is how long the same asking may take as the daemon stops, and pendingStopBy how
-// long after the stop began it may still start; later than that, the sends are given up unasked,
-// as they were before #857. The stop waits up to DrainTimeout, 20 s, for its background work, this
-// with it, and then releases the clone's lock. An asking begun by 5 s is over by 15 s: its 5 s, and
-// 5 s more that a git cut off at its time may take to end (gitx's WaitDelay), and the milliseconds
-// of a fetch's last local steps, which run past its time. So the notices it leaves are saved before
-// the lock goes, and the next daemon, which an update starts at once, doesn't have its state
-// written over. The 5 s is short because sends are pending mostly when the network is down, and a
-// stop then shouldn't wait long for an answer that won't come: such a stop takes up to 10 s more
-// than it did, within the 35 s any stop may take.
+// long after the stop began it may still start; later than that, the sends are given up unasked.
+// The stop waits up to DrainTimeout, 20 s, for its background work, this with it, and then releases
+// the clone's lock. An asking begun by 5 s is over by 15 s: its 5 s, and 5 s more that a git cut
+// off at its time may take to end (gitx's WaitDelay). So the notices it leaves are saved before the
+// lock goes, and the next daemon, which an update starts at once, doesn't have its state written
+// over. The 5 s is short because sends are pending mostly when the network is down, and a stop then
+// shouldn't wait long for an answer that won't come.
 const (
 	pendingStopLook = 5 * time.Second
 	pendingStopBy   = 5 * time.Second
@@ -150,13 +141,10 @@ func (d *Daemon) pendingLoop() {
 // gives them up once they have been tried for PendingGiveUp, or can't be pushed at all. Caller
 // holds writeMu.
 func (d *Daemon) retryPending() {
-	// One push's time in all, as a send waiting on writeMu meanwhile has 90 s (serve.go). Every
-	// retry reserves pendingLook of PendingPush (when PendingPush > pendingLook) for asking the
-	// remote, whether reconciling a rejected push or checking at give-up. A retry that may end past
-	// the give-up time is the last, and only it gives the sends up for their age. A last retry that
-	// ends before the give-up time, as one whose push hung from 110 s to 165 s does, leaves them to
-	// the next: a retry with a whole minute's push would have ended past the time and given them up
-	// there, so the give-up can come one retry later than it did, about two minutes at the most.
+	// One push's time in all, with pendingLook of it kept for asking the remote (see pendingLook).
+	// A retry that may end past the give-up time is the last, and only it gives the sends up for
+	// their age. A last retry that ends before the give-up time leaves them to the next, so the
+	// give-up can come one retry late, about two minutes at the most.
 	start, limit := time.Now(), d.opt.PendingPush
 	last := time.Since(d.pendFrom)+limit+pushLook >= d.opt.PendingGiveUp
 	if left := limit - pendingLook; left > 0 {
@@ -199,13 +187,10 @@ func (d *Daemon) retryPending() {
 		// as appendEventIf does; or a log that went on without the pending sends. Give this look
 		// its own time (pendingLook, reserved above), not what is left of the push's: if the push
 		// was rejected just before its limit, an expired ctx during IsAncestor would miss landed
-		// sends (#1073). Share that reserved budget with give-up below so a failed lookup never
-		// adds a second pendingLook past a queued send's 90 s wait on writeMu; if a lease push runs
-		// and ends unsure, give-up gets whatever remains of PendingPush + pushLook to check whether
-		// that lease push landed. A look that fails, or leaves sends unchecked, leaves give-up what it
-		// didn't use of pendingLook: with none, a look that failed in a second on a dropped
-		// connection had the sends given up unasked, and called not sent when the remote had them
-		// (#1092).
+		// sends (#1073). Give-up below shares that time, so the two never add up past a queued
+		// send's 90 s wait on writeMu: if a lease push runs and ends unsure, it gets whatever
+		// remains of PendingPush + pushLook, and if this look fails or leaves sends unchecked, what
+		// is left of pendingLook, so that the sends aren't given up unasked (#1092).
 		lookStart, leased := time.Now(), false
 		lctx, lcancel := context.WithTimeout(d.bgCtx, pendingLook)
 		defer lcancel()
@@ -236,8 +221,8 @@ func (d *Daemon) retryPending() {
 			lookBudget = max(0, pendingLook-time.Since(lookStart))
 		}
 	}
-	// A clone that left, or a device gone invisible, pushes nothing more, and its sends are given up
-	// now, however long the wait for the push's turn was: a clone that left stops within a second,
+	// A clone that left, or a device gone invisible, pushes nothing more, and its sends are given
+	// up now, however long the wait for the push's turn was: a clone that left stops within a second,
 	// and a stop asks the remote only in its first seconds. A send waiting on writeMu meanwhile is
 	// refused for the same reason before git starts, so the longer hold costs it nothing.
 	gone := errors.Is(err, ErrNoConsent) || errors.Is(err, ErrInvisible)
@@ -305,9 +290,8 @@ func (d *Daemon) settlePendingOn(ctx context.Context, tip string, err error, giv
 // be asked, on the tip the first was built on. Caller holds writeMu.
 //
 // The asking has its own time, pendingLook, or pendingStopLook as the daemon stops, and not what is
-// left of the push's before it: a push that timed out has none left, and the remote was then never
-// asked, so a send that an earlier push had landed was called not sent, and went twice if its
-// sender sent it again (#951).
+// left of the push's before it: a push that timed out has none left, and a send that an earlier
+// push had landed would be called not sent (#951).
 func (d *Daemon) giveUpPending(err error, look bool) {
 	if look {
 		d.giveUpPendingWith(err, pendingLook)
@@ -328,8 +312,8 @@ func (d *Daemon) giveUpPendingWith(err error, look time.Duration) {
 		}
 		lctx, cancel := context.WithTimeout(from, limit)
 		defer cancel()
-		// A tip that isn't a commit, junk pushed over the log, is no tip to build on (Sol's review
-		// of #818): that is as if the remote couldn't be asked.
+		// A tip that isn't a commit, junk pushed over the log, is no tip to build on: that is as if
+		// the remote couldn't be asked.
 		//
 		// A tip this clone has already, such as a pending send's own commit, isn't fetched: over the
 		// slow link that timed the push out, the fetch could outlast pendingLook.
@@ -422,15 +406,13 @@ func (d *Daemon) pendingBlocked(p pendingSend) error {
 	return nil
 }
 
-// dropSwitchedOff takes out of this device's log the first pending send blocked by a policy
-// change, and every one after it, which are built on it, and gives them up: nothing pushed after
-// may carry it to the remote, its files' keys with it (Sol's review of rc.2). The log's next write
-// builds on what came before it. Those the remote has already, as a push that ended unsure may
-// have landed, are settled as landed first, so none is called not sent that went (Sol's re-review).
-// The remote is asked in time of its own (pendingLook), bounded by both the daemon's context and
-// the caller's ctx so a send doesn't hold writeMu past its own deadline (#1073). If ctx ends before
-// the check completes, the sends are left for retryPending rather than dropped unchecked. Caller
-// holds writeMu.
+// dropSwitchedOff takes out of this device's log the first pending send blocked by a policy change,
+// and every one after it, which are built on it, and gives them up: nothing pushed after may carry
+// it to the remote, its files' keys with it. The log's next write builds on what came before it.
+// Those the remote has already are settled as landed first. The remote is asked in time of its own
+// (pendingLook), bounded by both the daemon's context and the caller's ctx so a send doesn't hold
+// writeMu past its own deadline (#1073). If ctx ends before the check completes, the sends are left
+// for retryPending rather than dropped unchecked. Caller holds writeMu.
 func (d *Daemon) dropSwitchedOff(ctx context.Context) {
 	off := func(p pendingSend) bool { return d.pendingBlocked(p) != nil }
 	if !slices.ContainsFunc(d.pendSends, off) {

@@ -10,12 +10,9 @@ import (
 )
 
 // A message dropped on arrival because its recipient muted its sender is listed, by ID, in the
-// recipient's presence, and the sender's daemon tells the sender (#466). Its own daemon refuses a
-// send to a session that muted it, but only once it has read the mute in presence: a direct
-// message sent before that, and past the receiver's MuteGrace, or a message to everyone or to a
-// device sent before it, is dropped with its sender believing it arrived. A sender is told once
-// per message and muter, in its inbox, from Murmur, as a tell_me notice is: no turn starts, and
-// nobody is woken. A sender on a daemon from before this isn't told.
+// recipient's presence, and the sender's daemon tells the sender (#466, docs/design/mutes.md): its
+// own daemon refuses a send only once it has read the mute in presence. A sender is told once per
+// message and muter, in its inbox, from Murmur, as a tell_me notice is, so no turn starts.
 
 // muteDropKeep is how long a dropped message stays listed, and a sent one remembered to be told
 // of: a presence is read within seconds, so a day covers a device that was off for a while.
@@ -30,12 +27,11 @@ type muteDrop struct {
 }
 
 // outgoing is a message one of this device's sessions sent, kept for muteDropKeep in case another
-// device lists it as dropped for a mute. Told is the names of the muters the sender has been told
-// of, or was when it sent.
+// device lists it as dropped for a mute. Told is the names of the muters the sender knows of.
 type outgoing struct {
 	From string `json:"from"`
 	// To is who it was sent to, as its sender named them; Addr, as it was sent: only a device it
-	// could reach is believed when it lists it (Opus's review of #824).
+	// could reach is believed when it lists it (#824).
 	To      string    `json:"to"`
 	Addr    string    `json:"addr"`
 	Subject string    `json:"subject"`

@@ -17,14 +17,12 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 )
 
-// The team key (bus/team.go, #156). Every event and presence a device writes is encrypted for the
-// current epoch's team key, whose public half anyone can read on the team ref, so a device can write
-// before it holds any private half. A daemon that holds the team keys grants them, every one there
-// has been, to each device whose sealed presence names the current epoch and lists fewer keys than
-// there are: nobody runs anything. A new epoch is made by the first device to find the team ref
-// empty (absent, or at init's genesis commit), and by a rotation (`mur rotate`), wrapped for its
-// writer alone; every other device gets it by a grant, which takes a presence that names the epoch,
-// and so was written and pushed after it, by a device that could still push.
+// The team key (bus/team.go, #156; docs/design/encryption.md). Every event and presence a device
+// writes is encrypted for the current epoch's team key, whose public half anyone can read on the
+// team ref, so a device can write before it holds any private half. A new epoch is made by the
+// first device to find the team ref empty (absent, or at init's genesis commit), and by a rotation
+// (`mur rotate`), wrapped for its writer alone; every other device gets every key there has been by
+// a grant (grantsDueLocked).
 
 // teamEpoch is an epoch as this device has read it from the team ref, in the ref's order.
 type teamEpoch struct {
@@ -505,20 +503,17 @@ func (d *Daemon) teamLoop(ctx context.Context) {
 
 // grantsDueLocked is the devices this one grants the team keys to now: each with a pinned box key
 // whose sealed presence names the current epoch and lists fewer team keys than this device could
-// give it (#156, 2026-11-10). Only a device that holds the current key grants.
+// give it (#156). Only a device that holds the current key grants.
 //
-// A presence that names an epoch was signed after the epoch was made, as an epoch's ID is the hash of
-// a random key, and it sits on the device's own ref, so it was pushed after too, by someone who could
-// push then. How old it is, and whether this daemon saw it arrive, doesn't matter: a device that
-// joins while nobody is around is granted by the first key holder to sync, and reads the grant when
-// it next runs. A collaborator removed before a rotation can't push a presence naming the new epoch.
+// A presence that names an epoch proves push access since the epoch was made: an epoch's ID is the
+// hash of a random key, so the presence was signed after it, and it sits on the device's own ref,
+// so it was pushed after too. How old it is, and whether this daemon saw it arrive, doesn't matter.
 //
-// It goes by the keys the device says it holds, not by the grants the team ref shows: a device whose
-// grant didn't open, or carried a key under another's ID, is granted again. A device that is away
-// would be granted again on every pass, as its presence stays as it is, so a device a grant was read
-// for is granted again only on a presence signed later than the one this daemon held when it read
-// that grant (GrantMark): the device has run since, and still lacks a key. Both times are that
-// device's own, so no two clocks are compared. Caller holds mu.
+// It goes by the keys the device says it holds, not by the grants the team ref shows: a device
+// whose grant didn't open, or carried a key under another's ID, is granted again. A device a grant
+// was read for is granted again only on a presence signed later than the one this daemon held when
+// it read that grant (GrantMark), or one that is away would be granted again on every pass. Both
+// times are that device's own, so no two clocks are compared. Caller holds mu.
 func (d *Daemon) grantsDueLocked() []string {
 	ep := d.epochLocked()
 	if ep == nil || d.teamKeys[ep.ID] == nil {
@@ -534,8 +529,8 @@ func (d *Daemon) grantsDueLocked() []string {
 			continue
 		}
 		lacks := false
-		// Every key held, as a grant carries them all: one for an epoch a rewritten team ref no longer
-		// shows is still history's key (Sol's review, 2026-11-10).
+		// Every key held, as a grant carries them all: one for an epoch a rewritten team ref no
+		// longer shows is still history's key.
 		for id := range d.teamKeys {
 			if !slices.Contains(p.pres.Holds, id) {
 				lacks = true
@@ -555,19 +550,19 @@ type teamAsk struct {
 	collaborators []string
 	transferTo    string
 	policy        *repoPolicyChange
-	// basis is the roster a roster written without a rotation was decided against: nobody on it had
-	// left. If the roster is another by the time of the push, the push isn't made (errRosterMoved).
-	// firstRoster says the current epoch had no roster at all when that was decided.
+	// basis is the roster a roster written without a rotation was decided against. If the roster is
+	// another by the time of the push, the push isn't made (errRosterMoved). firstRoster says the
+	// current epoch had no roster at all when that was decided.
 	basis       []string
 	firstRoster bool
-	// auto is the automatic check this write is for, if it is one: what authorized it, and the
-	// epoch and roster it decided on. teamWork refuses the write if either moved (errAutoStale).
+	// auto is the automatic check this write is for, if it is one. teamWork refuses the write if
+	// the epoch or roster it decided on moved (errAutoStale).
 	auto *autoCheck
 }
 
-// errRosterMoved says the current epoch's roster is no longer the one a request compared against:
-// another device wrote one, or rotated. Writing over it could take off someone who has since left
-// with no new key made, and their leaving would never be seen (Sol's review, 2026-11-10).
+// errRosterMoved says the current epoch's roster is no longer the one a request compared against.
+// Writing over it could take off someone who has since left with no new key made, and their leaving
+// would never be seen.
 var errRosterMoved = errors.New("the roster changed meanwhile")
 
 // errKeysMissing says this device can't rotate: the devices it would grant to get the keys it
@@ -576,10 +571,10 @@ var errKeysMissing = errors.New("this device hasn't been granted every team key 
 
 // teamWork pushes what the team ref needs from this device, all in one leased push: a new epoch, if
 // there is none or ask wants one, a roster if ask carries one, and a grant for each device that
-// needs one. A push refused because the ref moved is left to the next sync, which reads what moved
-// it, and decides again. It says whether its push landed, and the epoch it made, if it made one: a
-// caller can't tell by looking at the epochs before and after, as a sync may apply an earlier push's
-// while this waits its turn.
+// needs one. A push refused because the ref moved is left to the next sync, which decides again. It
+// says whether its push landed, and the epoch it made, if it made one: a caller can't tell by
+// looking at the epochs before and after, as a sync may apply an earlier push's while this waits
+// its turn.
 func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, pushed bool, err error) {
 	d.teamMu.Lock()
 	defer d.teamMu.Unlock()
@@ -784,10 +779,10 @@ func (d *Daemon) teamWork(ctx context.Context, ask *teamAsk) (epoch string, push
 	return epoch, true, nil
 }
 
-// teamGenesisTip is the team ref's tip when it is the empty state `mur init` writes (Repo.IsTeamGenesis:
-// a root commit on the empty tree, with the genesis message), read by this device with no epoch
-// found, and "" otherwise. teamWork makes the first epoch on top of it, as on a team ref that isn't
-// there (#830). It reads one commit, and only while there is no epoch. Caller holds teamMu.
+// teamGenesisTip is the team ref's tip when it is the empty state `mur init` writes
+// (Repo.IsTeamGenesis), read by this device with no epoch found, and "" otherwise. teamWork makes
+// the first epoch on top of it, as on a team ref that isn't there (#830). It reads one commit, and
+// only while there is no epoch. Caller holds teamMu.
 func (d *Daemon) teamGenesisTip(ctx context.Context) string {
 	d.mu.Lock()
 	tip, listed := d.st.TeamTip, d.known[brand.TeamRef]
@@ -862,16 +857,16 @@ func (d *Daemon) writeRoster(ctx context.Context, ask *teamAsk) error {
 }
 
 // rotateRequest is OpRotate: a new team key if anyone on the current epoch's roster is no longer in
-// collab, the people who can push now, or if force. With no roster this device can read there is
-// nothing to compare against, so it rotates, and the new epoch gets a roster for next time. When
-// nobody has left and someone has joined, the roster is written again with them on it, so that their
-// leaving is seen later. Someone who joined and left between two runs was never on a roster, and
-// only --force covers that. It returns what it did, for the person who asked.
+// collab, the people who can push now, or if force. With no roster this device can read it rotates,
+// and the new epoch gets a roster for next time. When nobody has left and someone has joined, the
+// roster is written again with them on it, so that their leaving is seen later. Someone who joined
+// and left between two runs was never on a roster, and only --force covers that. It returns what it
+// did, for the person who asked.
 //
-// auto, if set, is the owner's automatic check (auto_rotate.go). An epoch with no roster at all then
-// gets one recorded instead of a new key: nobody is known to have left, and a rotation would pause
-// reading for the whole team (#1285). Every write it makes carries the epoch and roster it was
-// decided on, and fails with errAutoStale if they, or what authorized the check, have moved.
+// auto, if set, is the owner's automatic check (auto_rotate.go). An epoch with no roster at all
+// then gets one recorded instead of a new key: nobody is known to have left, and a rotation would
+// pause reading for the whole team (#1285). Every write it makes fails with errAutoStale if the
+// epoch or roster it was decided on, or what authorized the check, have moved.
 func (d *Daemon) rotateRequest(ctx context.Context, collab []string, force bool, auto *autoCheck) (string, error) {
 	d.rotationMu.Lock()
 	defer d.rotationMu.Unlock()

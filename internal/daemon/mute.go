@@ -14,13 +14,9 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// Mutes (#27, docs/design/mutes.md). A session mutes another by its name, and from then on
-// gets nothing the other sends: not a message to it, to its device, or to everyone. Its own device
-// decides, by not queueing the message, and publishes the mutes in presence, so they are on the
-// bus for anyone on the team to see, a human on the page among them. The muted session isn't
-// told when it happens. It learns of it when it next sends to the session that muted it: its own
-// daemon, which has read that presence, refuses the send and says why. That is the tool's answer,
-// from Murmur and no agent, so it starts no turn anywhere.
+// Mutes (#27, docs/design/mutes.md). A session mutes another by its name, and from then on gets
+// nothing the other sends. Its own device decides, by not queueing the message, and publishes the
+// mutes in presence, by which the muted session's daemon refuses its next send there and says why.
 //
 // Mutes are kept as tags are, by the muting session's name, which stays the same while its
 // conversation does, and name the muted session by its name, which the registry never gives out
@@ -140,13 +136,11 @@ func (d *Daemon) heldNamesLocked(addr string) []string {
 	return names
 }
 
-// mutedAtLocked says session id of this device has muted whoever is at addr, and when. A sender
-// in presence goes by the name it has now. One that isn't goes by every name its address has
-// held: which of them it had when it sent can't be known, and a map's order must not decide
-// (#483), so a mute of any of them holds. The cost is a conversation nobody muted, at an address
-// whose earlier conversation was: what it sends is dropped if it has left presence by the time
-// this device reads it, and its sender is told it was muted (#466, docs/design/mutes.md). Caller
-// holds mu.
+// mutedAtLocked says session id of this device has muted whoever is at addr, and when. A sender in
+// presence goes by the name it has now. One that isn't goes by every name its address has held:
+// which of them it had when it sent can't be known, so a mute of any of them holds (#483). The
+// cost, a conversation nobody muted dropped at an address whose earlier one was, is in
+// docs/design/mutes.md. Caller holds mu.
 func (d *Daemon) mutedAtLocked(id, addr string) (at time.Time, muted bool) {
 	return d.mutedAtKeyLocked(d.tagKeyLocked(id), addr)
 }
@@ -180,14 +174,13 @@ func (d *Daemon) mutedAtKeyLocked(key, addr string) (at time.Time, muted bool) {
 // mutedHereLocked says session id of this device has muted whoever sent e, so e isn't queued for
 // it.
 //
-// A message sent to the session itself still reaches it for MuteGrace after the mute (#466,
-// Tyler, 2026-11-11). The sender's daemon refuses such a message once it has read of the mute in
-// presence, which takes seconds; one sent before that would otherwise be dropped here with its
-// sender sure it had arrived. The grace is longer than a presence takes to be pushed and read,
-// and goes by this device's clock alone: when the mute was made, and now. After it, the mute
-// holds against every sender, whatever its daemon knows or its version. A message to everyone or
-// to the device is dropped from the first moment: its sender is never refused, so there is
-// nothing for a grace to keep true. Caller holds mu.
+// A message sent to the session itself still reaches it for MuteGrace after the mute (#466, Tyler,
+// 2026-11-11): the sender's daemon refuses such a message once it has read of the mute in presence,
+// and one sent before that would otherwise be dropped with its sender sure it had arrived. The
+// grace is longer than a presence takes to be pushed and read, and goes by this device's clock
+// alone. After it, the mute holds against every sender, whatever its daemon knows or its version. A
+// message to everyone or to the device is dropped from the first moment: its sender is never
+// refused, so there is nothing for a grace to keep true. Caller holds mu.
 func (d *Daemon) mutedHereLocked(id string, e bus.Event) bool {
 	return d.mutedHereKeyLocked(d.tagKeyLocked(id), e)
 }
@@ -221,11 +214,10 @@ func (d *Daemon) leftNameLocked(addr string) string {
 // holds mu.
 //
 // here says the receiving device is this one, whose mutedAtLocked holds the name its device took
-// last (SessionNames) against the address, and, for a session here whose new name is pending
-// after its clone lost its keys, the name it had before (leftNameLocked, #827). Another device
-// holds only the names the registry gave it, so a name the registry has given another address
-// since, as a resume does, is left out for one there: a refusal by it would be wrong (Opus's
-// reviews of #840). No other device's mute of the old name follows the session either.
+// last (SessionNames) against the address, and, for a session here whose new name is pending after
+// its clone lost its keys, the name it had before (leftNameLocked, #827). Another device holds only
+// the names the registry gave it, so a name the registry has given another address since, as a
+// resume does, is left out for one there: a refusal by it would be wrong (#840).
 func (d *Daemon) muteNamesLocked(addr string, here bool) []string {
 	if bus.IsPerson(addr) {
 		return nil
@@ -436,8 +428,7 @@ func (d *Daemon) mute(id string, req proto.Request) proto.Response {
 			d.kickPresence()
 			d.log.Printf("session %s muted %s", from, name)
 		}
-		// The words are Tyler's (2026-11-11): the first version also said who is told and who can
-		// undo it, which was more than the caller needs.
+		// The words are Tyler's (2026-11-11).
 		note = "You have muted " + name + ". Nothing it sends will reach you, until you unmute it."
 	}
 	return proto.Response{OK: true, Self: from, Note: note, Muted: sortedKeys(d.st.Mutes[key])}
