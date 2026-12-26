@@ -655,7 +655,7 @@ func (d *Daemon) nameTakenByLocked() string {
 // it, up to nameTries times; the error says whether someone else has the name.
 func (d *Daemon) claimPersonName(ctx context.Context, name string) error {
 	// The page is served before Run's first sync. A sync of its own started first would hold syncMu
-	// for up to a minute, and the daemon couldn't stop in that time.
+	// for up to a minute, and the daemon couldn't stop in that time (#377).
 	d.awaitFirstSync(ctx)
 	d.mu.Lock()
 	read := d.namesChecked

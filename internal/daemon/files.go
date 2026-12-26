@@ -215,7 +215,7 @@ func unixPath(path string) bool {
 // inside. docs/design/files.md, "What is checked", says why, and why ~/.claude is out.
 //
 // Each folder is opened as an os.Root, and every later look and read goes through that handle, so
-// the folder checked is the one read from, though its path be swapped for a link after. `git
+// the folder checked is the one read from, though its path be swapped for a link after (#768). `git
 // worktree list` isn't run: it looks at each worktree, and would sign in to a share one names. The
 // git directory is known by what it is, not how it is spelled, so neither a case nor an alias gets
 // around it.
@@ -513,7 +513,7 @@ func (s *sendRoots) worktreeAt(dir string, info os.FileInfo) (sendRoot, bool) {
 // file that points into its worktrees folder: what git makes for the main worktree and a linked
 // one. A .git file is anyone's to write, so it alone doesn't make a folder a worktree: a linked
 // one's registration in the git directory must name it back, and a main worktree kept apart from
-// its git directory must hold one of this device's sessions.
+// its git directory must hold one of this device's sessions (#805).
 func (s *sendRoots) ownWorktree(root sendRoot, worktrees os.FileInfo) bool {
 	info, err := root.r.Lstat(".git")
 	switch {
@@ -559,7 +559,8 @@ func (s *sendRoots) ownWorktree(root sendRoot, worktrees os.FileInfo) bool {
 	if err != nil {
 		return false
 	}
-	// Both the file and its folder: a hard link to a worktree's .git, elsewhere, is the same file.
+	// Both the file and its folder: a hard link to a worktree's .git, elsewhere, is the same file
+	// (#805).
 	named, err := s.stat(back)
 	if err != nil || !os.SameFile(named, info) {
 		return false
@@ -1266,7 +1267,7 @@ type fileSwitch struct {
 }
 
 // receiving is ctx, ended as soon as sw goes off, so a fetch under way, or waiting to retry, stops
-// then rather than minutes later.
+// then rather than minutes later (#769).
 func (sw *fileSwitch) receiving(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	sw.mu.Lock()
@@ -1784,8 +1785,8 @@ func (d *Daemon) holdFilesHeld() {
 
 // pinFilesDir keeps holdFilesHeld off directory dir, which a send or a fetch is writing files to,
 // until the unpin it returns is called. A fetch that lost the first of its files to another's
-// eviction while it saved the rest would say it had them all. A directory being deleted is waited
-// for: the writer then makes it afresh.
+// eviction while it saved the rest would say it had them all (#760). A directory being deleted is
+// waited for: the writer then makes it afresh.
 func (d *Daemon) pinFilesDir(dir string) (unpin func()) {
 	if dir == "" {
 		return func() {}

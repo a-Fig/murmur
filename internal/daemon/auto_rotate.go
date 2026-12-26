@@ -82,7 +82,7 @@ func (d *Daemon) checkOnce(ctx context.Context, list func(context.Context, strin
 	}
 	// The lookup is a sample of who can push for this key. A key made while it runs, by hand with
 	// mur rotate say, starts the check again: its roster was taken later, and comparing an older
-	// sample with it would rotate a second time.
+	// sample with it would rotate a second time (#1289).
 	check.epoch, _ = d.epochRefLocked()
 	lookup, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -128,7 +128,8 @@ func (d *Daemon) checkOnce(ctx context.Context, list func(context.Context, strin
 // autoCheck is what one automatic check was authorized by: the owner it ran as, and autoRev, which
 // moves whenever the owner, the encryption mode or AutoRotate changes. epoch is the key the lookup
 // was started for; once the check has decided, roster is that epoch's roster record
-// (epochRefLocked) it decided on, so a decision taken for one epoch isn't applied to the next.
+// (epochRefLocked) it decided on, so a decision taken for one epoch isn't applied to the next
+// (#1289).
 type autoCheck struct {
 	owner, key    string
 	rev           uint64
@@ -206,7 +207,7 @@ func (d *Daemon) autoVerifiedLocked() {
 // without every key runs now, if this device holds them all and a check may still run: a new owner,
 // just handed the mesh, can be a grant behind the key it was made for, and waits for that grant,
 // not the hour's retry. Only keys end that wait: ended by any replay on the team ref, it would look
-// up the collaborators again on every grant to another device. Caller holds mu.
+// up the collaborators again on every grant to another device (#1289). Caller holds mu.
 func (d *Daemon) autoKeysLocked() {
 	if !d.autoWaitKeys || d.missingTeamKeyLocked() {
 		return

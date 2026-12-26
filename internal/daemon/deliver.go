@@ -724,14 +724,14 @@ func (d *Daemon) endTurnLocked(s *session, wake pageSettings) {
 //
 // None are taken once Claude Code would refuse the continuation (stopBlockCap): it would end the
 // turn with them gone. They are then handed over as a turn. Nor are any that do not disturb holds
-// (heldLocked).
+// (heldLocked): a session on it takes only its own person's (#777).
 //
 // The reply carries them whole, so they are taken, oldest first, only while they fit room (see
 // wholeRoom); the rest stay in the inbox for the turn's next end. After the first that doesn't fit,
 // only a message the reply already carries is taken: one for everyone, given to another session the
-// hook speaks for, would otherwise stay here and be given again. A session left with messages the
-// reply had no room for goes on with the turn all the same: it is the same agent, and the reply has
-// the others'. Otherwise its messages would be handed to T3 while the agent is at work, and its
+// hook speaks for, would otherwise stay here and be given again (#376). A session left with messages
+// the reply had no room for goes on with the turn all the same: it is the same agent, and the reply
+// has the others'. Otherwise its messages would be handed to T3 while the agent is at work, and its
 // count of continuations would fall behind Claude Code's.
 func (d *Daemon) continueTurnLocked(s *session, wake pageSettings, room *wholeRoom) []*inMsg {
 	if s.continuations >= stopBlockCap || !d.sessionWayInLocked(s.id, wake) {

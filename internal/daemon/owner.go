@@ -62,7 +62,7 @@ func OwnsMesh(gitDir string) bool {
 
 // readStateRetry reads a running daemon's state.json. On Windows the daemon saves it by renaming a
 // new file over it, which fails while another process has it open, and a read during that rename
-// fails too; a few short tries ride out the gap.
+// fails too; a few short tries ride out the gap (#1290).
 func readStateRetry(path string) ([]byte, error) {
 	var b []byte
 	err := atomicfile.Retry(0, false, func() (err error) {
@@ -227,7 +227,7 @@ func (d *Daemon) ownerTransferLocked(to string, at time.Time) (bus.TeamRecord, e
 			// What the recipient can do is what its latest presence says. A newer one listed but
 			// not read yet may say less, after a downgrade. presenceListed is the newest a sync has
 			// seen, which a background sync can note after this transfer's own sync and before this
-			// device reads it.
+			// device reads it (#1289).
 			name := d.deviceCalledLocked(to)
 			if d.refusedSHA[to] == newest || rp.sha == newest {
 				// The sync is done with it and won't read it again, so trying again changes nothing.

@@ -82,7 +82,7 @@ func newestAwaiting(list []awaitingRead) []awaitingRead {
 		return list
 	}
 	// An entry that holds a batch's text gives it to the first of its batch that stays: the rest
-	// would otherwise match no prompt.
+	// would otherwise match no prompt (#701).
 	for _, gone := range list[:over] {
 		if gone.Batch == "" || gone.Turn == "" {
 			continue

@@ -31,7 +31,7 @@ type muteDrop struct {
 type outgoing struct {
 	From string `json:"from"`
 	// To is who it was sent to, as its sender named them; Addr, as it was sent: only a device it
-	// could reach is believed when it lists it.
+	// could reach is believed when it lists it (#824).
 	To      string    `json:"to"`
 	Addr    string    `json:"addr"`
 	Subject string    `json:"subject"`

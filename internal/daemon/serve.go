@@ -208,7 +208,7 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	}
 	// The branch and the worktree are read while the registration waits for the first sync (see
 	// awaitFirstSync), not after it: one after the other, the wait's 10 s and git's could run past
-	// the 15 s a client gives a hello.
+	// the 15 s a client gives a hello (#377).
 	var branch, worktree string
 	read := make(chan struct{})
 	go func() {
@@ -537,7 +537,7 @@ func (d *Daemon) hello(ctx context.Context, conn net.Conn, r *bufio.Reader, h *p
 	// A session that took this one's name while it was in its grace, as a conversation resumed at
 	// another ID does, passed its inbox by: it was still among the sessions then. It takes it now,
 	// and is handed it: its registration's look for messages to hand over is long done, and nothing
-	// after this kicks one.
+	// after this kicks one (#51).
 	kept := d.keptForLocked(h.ID)
 	adopted := false
 	if holder := d.sessions[d.st.NameHolders[kept]]; kept != "" && holder != nil && holder.id != h.ID &&

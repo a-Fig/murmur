@@ -1872,10 +1872,11 @@ func (d *Daemon) fetchOne(ctx context.Context, ref string) error {
 }
 
 // tidyLoop removes the refs that fetches leave (bus.Repo.Tidy), every TidyEvery, apart from the
-// syncs: a delete can wait for packed-refs, which no sync should (#978). Every one there is looked
-// for on the first try and an hour apart, as well as the refs of fetches this daemon made; a try
-// that fails is made again after twice the wait, up to an hour. It starts before the first sync, so
-// that a daemon stopped during it still removes what that sync's fetches left.
+// syncs: a delete can wait for packed-refs, which no sync should (#978). A bus with nothing to
+// fetch has them removed too, such as those a daemon stopped mid-fetch left (#982). Every one there
+// is looked for on the first try and an hour apart, as well as the refs of fetches this daemon
+// made; a try that fails is made again after twice the wait, up to an hour. It starts before the
+// first sync, so that a daemon stopped during it still removes what that sync's fetches left.
 func (d *Daemon) tidyLoop(ctx context.Context) {
 	wait, swept, logged := d.opt.TidyEvery, time.Time{}, false
 	for {
@@ -2449,7 +2450,7 @@ func (d *Daemon) pruneInboxes() {
 	defer d.mu.Unlock()
 	// Saved once, at the end, if anything changed: each step only changes the state, under mu
 	// throughout, and a flushed save for each would hold mu for seconds when many sessions' stops
-	// run out at once.
+	// run out at once (#1403).
 	changed := false
 	defer func() {
 		if changed {

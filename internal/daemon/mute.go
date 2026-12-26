@@ -217,7 +217,7 @@ func (d *Daemon) leftNameLocked(addr string) string {
 // last (SessionNames) against the address, and, for a session here whose new name is pending after
 // its clone lost its keys, the name it had before (leftNameLocked, #827). Another device holds only
 // the names the registry gave it, so a name the registry has given another address since, as a
-// resume does, is left out for one there: a refusal by it would be wrong.
+// resume does, is left out for one there: a refusal by it would be wrong (#840).
 func (d *Daemon) muteNamesLocked(addr string, here bool) []string {
 	if bus.IsPerson(addr) {
 		return nil

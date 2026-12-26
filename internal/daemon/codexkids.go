@@ -12,7 +12,7 @@ import (
 )
 
 // Sessions another session started, where T3's database doesn't say so (#452). They are children as
-// a T3 delegate is (threads.go): offMeshLocked and parentOfLocked ask kids first.
+// a T3 delegate is (#188, threads.go): offMeshLocked and parentOfLocked ask kids first.
 // docs/design/delegates.md has the rules and what each client reports.
 //
 // A hook marks one by the client's own ID (proto's Child and ParentNative), kept by that ID so that

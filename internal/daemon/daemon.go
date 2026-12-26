@@ -712,7 +712,7 @@ type Daemon struct {
 	agentRecv, pageRecv fileSwitch
 	repoFiles           *fileSwitch // signed repo policy, independent of the device switches
 	// agentsSendOff and agentsReceiveOff are the settings that keep each from the agents, as saved,
-	// for the page's state: they stand while the main switch is off too.
+	// for the page's state: they stand while the main switch is off too (#769).
 	agentsSendOff, agentsReceiveOff atomic.Bool
 	// deviceSubagents is this device's "Let subagents on this device use Murmur" switch,
 	// repoSubagentsOff the mesh owner's verified "Subagents can use Murmur" policy, and

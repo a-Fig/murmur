@@ -15,8 +15,9 @@ import (
 
 // Signed events (#1430, docs/design/encryption.md). Every event this daemon writes to its log is
 // sealed with its signing key, bound to the log and to the commit it is written on
-// (bus.EncodeSealedEvent), whatever the repo's policy says. Versions from before this write no
-// seal, and ignore one.
+// (bus.EncodeSealedEvent), whatever the repo's policy says, so that a device can keep
+// sending when its repo later requires signing (#1473). Versions from before this write no seal, and
+// ignore one.
 //
 // The owner's policy decides whether readers require it (RepoPolicy.RequireSigned). While it is on,
 // a reader takes an event from a device's log only if that device sealed it there with the key this
