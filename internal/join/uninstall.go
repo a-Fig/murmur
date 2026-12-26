@@ -1481,12 +1481,16 @@ func (e Env) unregisterOpenCodeAt(_ context.Context, hs []agentHome) (did, notes
 	return did, notes, err
 }
 
-// unregisterMuseAt takes Murmur's server out of Muse's settings.json.
+// unregisterMuseAt takes Murmur's server out of Muse's settings.json. A remote server with its name
+// is the user's own, and stays.
 func (e Env) unregisterMuseAt(_ context.Context, hs []agentHome) (did, notes []string, err error) {
 	path := filepath.Join(hs[0].Dir, "settings.json")
 	text, err := readConfig(path)
 	if err != nil || text == "" {
 		return nil, nil, err
+	}
+	if _, remote := serverIn(text, isRemoteServer); remote {
+		return nil, []string{leftRemoteNote(hs[0].Label, path)}, nil
 	}
 	out, changed, err := jsonSteps(text, deleteStep("mcpServers", brand.MCPServer), emptyStep("mcpServers"))
 	if err != nil {

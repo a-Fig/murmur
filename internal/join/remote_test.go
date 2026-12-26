@@ -137,3 +137,88 @@ func TestUninstallLeavesARemoteEntryAlone(t *testing.T) {
 		})
 	}
 }
+
+// Muse's and Antigravity's uninstall leave a user's own remote server named murmur, as Cursor's and
+// Kiro's do. Antigravity has two more names for the address (isAntigravityRemote).
+func TestUninstallLeavesAMuseOrAntigravityRemoteEntryAlone(t *testing.T) {
+	remote := func(field string) string {
+		return `{"mcpServers": {"murmur": {"` + field + `": "https://example.com/mcp", "headers": {"A": "b"}}}}`
+	}
+	for name, body := range remoteEntries {
+		if name != "jsonc" { // Muse's settings.json is plain JSON: with a comment in it, uninstall stops there
+			t.Run("muse/"+name, func(t *testing.T) { checkMuseUninstallLeaves(t, body) })
+		}
+		t.Run("antigravity/"+name, func(t *testing.T) { checkAntigravityUninstallLeaves(t, body) })
+	}
+	for _, field := range []string{"serverUrl", "httpUrl"} {
+		t.Run("antigravity/"+field, func(t *testing.T) { checkAntigravityUninstallLeaves(t, remote(field)) })
+	}
+}
+
+func checkMuseUninstallLeaves(t *testing.T, body string) {
+	t.Helper()
+	sb := newSandbox(t, false)
+	withAgents(sb)
+	h := sb.defaultHome(agents[agentIndex("muse")])
+	path := filepath.Join(sb.MuseDir, "settings.json")
+	write(t, path, body)
+	did, notes, err := sb.unregisterMuse(context.Background(), []agentHome{h})
+	checkLeft(t, path, body, did, notes, err)
+	if rem := museRemoval(sb.Env, h); strings.Contains(rem, "mcpServers") {
+		t.Errorf("removal advice names the remote entry: %q", rem)
+	}
+}
+
+func checkAntigravityUninstallLeaves(t *testing.T, body string) {
+	t.Helper()
+	sb := newSandbox(t, false)
+	withAgents(sb)
+	h := antigravityHome(t, sb)
+	path := filepath.Join(sb.GeminiHome, "config", "mcp_config.json")
+	write(t, path, body)
+	did, notes, err := sb.unregisterAntigravityAt(context.Background(), []agentHome{h})
+	checkLeft(t, path, body, did, notes, err)
+	if rem := antigravityRemoval(sb.Env, h); strings.Contains(rem, "mcpServers") {
+		t.Errorf("removal advice names the remote entry: %q", rem)
+	}
+}
+
+func checkLeft(t *testing.T, path, body string, did, notes []string, err error) {
+	t.Helper()
+	if err != nil || len(did) != 0 || read(t, path) != body || !strings.Contains(strings.Join(notes, "\n"), path) {
+		t.Errorf("did=%q notes=%q err=%v, want the entry left and a note that names the file\n%s", did, notes, err, read(t, path))
+	}
+}
+
+// Every release wrote its Muse and Antigravity entries with a command and args, and Muse's with env
+// and mode too (read from each tag, v0.2.1 to v0.5.12-nightly.20261225). None of them is taken for a
+// remote server, whatever binary it names.
+func TestUninstallTakesOutTheMuseAndAntigravityEntriesPastReleasesWrote(t *testing.T) {
+	const antigravityEntry = `{"command": "/old/place/mur", "args": ["mcp", "--agent", "antigravity"]}`
+	const museEntry = `{"command": "/old/place/mur", "args": ["mcp", "--agent", "muse"], "env": {"T3CODE_HOME": "${T3CODE_HOME:-}"}, "mode": "optional"}`
+	docs := `, "docs": {"url": "https://example.com/mcp"}}}`
+	sb := newSandbox(t, false)
+	withAgents(sb)
+	muse, anti := sb.defaultHome(agents[agentIndex("muse")]), antigravityHome(t, sb)
+	musePath := filepath.Join(sb.MuseDir, "settings.json")
+	antiPath := filepath.Join(sb.GeminiHome, "config", "mcp_config.json")
+	write(t, musePath, `{"mcpServers": {"murmur": `+museEntry+docs)
+	write(t, antiPath, `{"mcpServers": {"murmur": `+antigravityEntry+docs)
+	if rem := museRemoval(sb.Env, muse); !strings.Contains(rem, "mcpServers") {
+		t.Errorf("muse removal advice leaves out Murmur's entry: %q", rem)
+	}
+	if rem := antigravityRemoval(sb.Env, anti); !strings.Contains(rem, "mcpServers") {
+		t.Errorf("antigravity removal advice leaves out Murmur's entry: %q", rem)
+	}
+	if _, notes, err := sb.unregisterMuse(context.Background(), []agentHome{muse}); err != nil || len(notes) != 0 {
+		t.Errorf("muse: notes=%q err=%v", notes, err)
+	}
+	if _, notes, err := sb.unregisterAntigravityAt(context.Background(), []agentHome{anti}); err != nil || len(notes) != 0 {
+		t.Errorf("antigravity: notes=%q err=%v", notes, err)
+	}
+	for _, path := range []string{musePath, antiPath} {
+		if got := read(t, path); serverEntry(t, path) != nil || !strings.Contains(got, `"docs"`) {
+			t.Errorf("%s: want Murmur's entry gone and the user's docs server kept\n%s", path, got)
+		}
+	}
+}
