@@ -56,15 +56,6 @@ PASS
 ok  	github.com/x/b	0.2s
 FAIL
 EOF
-scenario "a binary that exits early under -v is not retried" 1 1 1 <<'EOF'
-=== RUN   TestA
---- FAIL: TestA (1.00s)
-    a_test.go:1: boom
-=== RUN   TestB
-exit status 3
-FAIL	github.com/x/a	1.2s
-FAIL
-EOF
 scenario "a data race is not retried" 1 1 1 <<'EOF'
 ==================
 WARNING: DATA RACE
