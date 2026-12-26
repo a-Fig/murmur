@@ -46,9 +46,8 @@ type Options struct {
 	// "" is the system's, os.TempDir, and on macOS and Linux /tmp as well.
 	TempDir string
 	Poll    time.Duration // how often to check the remote; 3 s
-	// QuietPoll is how often to check it while no session is live and no page is open: 30 s. A
-	// daemon that is only waiting to wake a T3 thread (see Idle) needn't look as often as one with
-	// an agent working; it is never faster than Poll.
+	// QuietPoll is how often to check it while no session is live and no page is open: 30 s. It is
+	// never faster than Poll.
 	QuietPoll  time.Duration
 	Heartbeat  time.Duration // how often to re-push presence when nothing changed, give or take a fifth; 2 min
 	StaleAfter time.Duration // presence unchanged this long means the device is gone; 6 min
@@ -71,13 +70,12 @@ type Options struct {
 	// (overRemoteTip): a send waits on it, and every other write behind writeMu. 20 s.
 	OwnFetchLimit time.Duration
 	// ReadFirstLimit is how long a sync may take over the names registry and every presence, which
-	// it reads before the logs: 15 s, and never more than half of what is left of the sync.
-	// A registry read that stalls (the check of one missing from the listing asks the remote again)
-	// then can't use up the time the logs it fetched need.
+	// it reads before the logs: 15 s, and never more than half of what is left of the sync, so that
+	// a read that stalls can't use up the time the logs need.
 	ReadFirstLimit time.Duration
 	// FirstSyncLimit is how long the daemon's first sync may take before the background loops start
-	// and a later sync tries again: 10 s. The daemon answers before it, but a registration and the
-	// requests that want what it reads (who, send, lookup) wait for it, as long as this at most (#372).
+	// and a later sync tries again: 10 s. Requests that need that sync wait for it
+	// (awaitFirstSync).
 	FirstSyncLimit time.Duration
 	// PollCap is the slowest the poll gets while a session is live and nothing is happening: 15 s.
 	// FastFor is how long after a conversation moves (this device sends a message, or queues one
@@ -111,20 +109,16 @@ type Options struct {
 	// NameRetry is how long the first retry after a failed name assignment waits: 15 s. It
 	// doubles with each failure in a row.
 	NameRetry time.Duration
-	// NamePool is how many names a daemon keeps registered ahead for sessions it has yet to start,
-	// so that a new session has its name at once, without the remote: 10, enough for a burst of new
-	// sessions (T3 reopening several threads at once) while the remote is slow or down. Whenever it
-	// holds fewer, the daemon sets more aside. Negative: none, and every session waits for its name
-	// to land in the registry.
+	// NamePool is how many names a daemon keeps registered ahead, so that a new session has its
+	// name at once, without the remote: 10, enough for a burst of new sessions. Negative: none, and
+	// every session waits for its name to land in the registry.
 	NamePool int
-	// PushRetry is how long a handoff of a message as a turn that never got started (no `t3`
-	// to run, no socket to connect to) waits before its one retry: 2 s. Any other failure may have
-	// handed the message over, so it is not repeated, and a second failure of this kind too leaves
-	// the message to the hook's notice.
+	// PushRetry is how long a handoff of a message as a turn that never got started (no `t3` to
+	// run, no socket to connect to) waits before its one retry: 2 s. Any other failure may have
+	// handed the message over, so it is not repeated.
 	PushRetry time.Duration
 	// ReceiptGather is how long the marks this device's sessions make on messages that asked for
-	// receipts gather before they go on the bus as one receipt (#26): 3 s. A message queued and handed
-	// over within it costs one mark, not two.
+	// receipts gather before they go on the bus as one receipt (#26): 3 s.
 	ReceiptGather time.Duration
 	// ReceiptGap is the least time between two receipts from this device: 15 s.
 	ReceiptGap time.Duration
@@ -144,8 +138,8 @@ type Options struct {
 	// PageOpen is how recently a page someone can see must have called its API to count as open,
 	// which keeps the daemon running like a session does: 2 min. A hidden tab's calls don't count.
 	PageOpen time.Duration
-	// PageMessages is how many messages the page can look back on: 500. A daemon that starts reads
-	// that many back from the logs it has (history.go).
+	// PageMessages is how many messages the page can look back on, after a restart too
+	// (history.go): 500.
 	PageMessages int
 	// SnapshotTimeout bounds the git a snapshot of a tool call's worktree runs (#21): 4 s. Tests on a
 	// loaded machine raise it.
@@ -153,17 +147,14 @@ type Options struct {
 	// TitleEvery is how often the titles of the sessions' conversations are read from their
 	// clients' state, and the least time between two reads of one: 5 s (#66).
 	TitleEvery time.Duration
-	// ThreadState reads a T3 thread's state from T3's database, for whether it is settled and how
-	// long it has been idle (see threads.go). Nil uses batched t3db.StatesOf / t3db.StateOf; tests
-	// put a stand-in here. It is read every TitleEvery.
+	// ThreadState reads a T3 thread's state from T3's database every TitleEvery (threads.go). Nil
+	// uses batched t3db.StatesOf / t3db.StateOf.
 	ThreadState func(ctx context.Context, cli, home, thread string) (t3db.State, error)
-	// ThreadOf finds a T3 thread from a provider session's native ID in T3's database, used as a
-	// fallback when a hook learns the native ID for a T3 session whose MCP server had neither
-	// T3CODE_THREAD_ID nor Native (see threads.go, #886). Nil uses t3db.ThreadOf; tests put a
-	// stand-in here.
+	// ThreadOf finds a T3 thread from a provider session's native ID in T3's database, for a
+	// session whose MCP server had neither T3CODE_THREAD_ID nor Native (threads.go, #886). Nil uses
+	// t3db.ThreadOf.
 	ThreadOf func(ctx context.Context, cli, home, native string) (string, error)
-	// CodexLineage reads who started a Codex thread from Codex's state (title.CodexLineage), for
-	// the sessions another session started (codexkids.go). Tests put a stand-in here.
+	// CodexLineage reads who started a Codex thread (codexkids.go). Nil uses title.CodexLineage.
 	CodexLineage func(ctx context.Context, dir, thread string) (title.Lineage, error)
 	// Consent says whether the user has joined Murmur in this clone (nil: always). A daemon exists
 	// only for a user who did: it won't start without it, refuses requests once it is gone, and
@@ -178,8 +169,7 @@ type Options struct {
 	Report func(context.Context)
 	// Update installs releases, then requests a safe restart.
 	Update func(context.Context, func())
-	// ListCollaborators lists GitHub collaborators for automatic rotation. Tests can supply
-	// a stand-in for the authenticated GitHub CLI.
+	// ListCollaborators lists GitHub collaborators for automatic rotation.
 	ListCollaborators func(context.Context, string) ([]string, error)
 	// MeshSigning is for tests that need a mesh with the setting explicitly "off" or left unset
 	// by an "older" owner. The default turns signing on in new meshes only; an existing policy with
@@ -346,17 +336,13 @@ var ErrNoConsent = errors.New("this clone hasn't joined " + brand.Product)
 
 // push publishes to the bus, if the user still has this clone joined. The checks at start and on
 // each request leave a window for a leave to land in, and the loops that publish on their own (the
-// device's presence, the names registry) would put the device on the remote in it: the watcher
-// stops the daemon only a second later, and a daemon that was still starting has no daemon.json
-// for Stop to find. goodbye is not a publication in that sense and doesn't come through here: it
-// takes the device off the remote.
+// device's presence, the names registry) would put the device on the remote in it. goodbye doesn't
+// come through here: it takes the device off the remote.
 //
-// A device pushes one ref at a time. Its presence, its log and the names registry used to be pushed
-// each from its own goroutine, and a session starting or stopping set off two or three pushes in
-// the same second; GitHub then refused one of them now and then with "[remote rejected] (failed)",
-// which is not a lease refusal and cost a retry (see "Pushes" in docs/design/transport.md).
-// Pushes from other devices still meet this device's on GitHub; bus.Push sends a push refused that
-// way again, within this device's turn.
+// A device pushes one ref at a time: of two or three pushes in the same second, GitHub now and then
+// refuses one with "[remote rejected] (failed)", which is not a lease refusal and costs a retry
+// (see "Pushes" in docs/design/transport.md). Pushes from other devices still meet this device's on
+// GitHub; bus.Push sends a push refused that way again, within this device's turn.
 func (d *Daemon) push(ctx context.Context, sha, ref string, mode bus.PushMode, expect string) error {
 	return d.pushFrom(ctx, d.repo, sha, ref, mode, expect, nil)
 }
@@ -512,13 +498,11 @@ type Daemon struct {
 	// namesChecked says the registry has been looked at since this daemon started, even if its
 	// tip is the one state.json recorded.
 	namesChecked bool
-	// assigning says the assigner has a push of session names (wants) in flight. While it is true,
+	// assigning says the assigner has a push of session names (wants) in flight. Meanwhile
 	// pendingShares records unnamed (t3, claude) key pairs seen by shareNameLocked and
-	// pendingRekeys records unnamed keys moved by rekeyLocked, so a name landing from that push
-	// reaches the session's new key and its conversation's other key instead of causing a second
-	// name (#874). stoppedKeys is, by ID, the key each session whose grace ran out meanwhile was
-	// on, so a name landing for a stopped session is its last only if it was asked for the key the
-	// session stopped on (noteStoppedNameLocked). Under mu.
+	// pendingRekeys unnamed keys moved by rekeyLocked, so that a name landing from that push
+	// reaches those keys too instead of causing a second name (#874). stoppedKeys is, by ID, the
+	// key each session whose grace ran out meanwhile was on (noteStoppedNameLocked). Under mu.
 	assigning     bool
 	pendingShares []pendingShare
 	pendingRekeys []pendingRekey
@@ -555,20 +539,19 @@ type Daemon struct {
 	// ownMsgs is how many of msgs are to or from this device's person (direct, capped by
 	// maxPersonLog), and groupMsgs is how many are other senders' messages in groups they have
 	// posted in (capped apart by maxGroupLog), neither counted against PageMessages (#1266).
-	// personLogLines and groupLogLines track the line counts of person-messages.jsonl and
-	// group-messages.jsonl so both can be cut back at runtime; groupLogged tracks which retained
-	// group message keys have actually reached group-messages.jsonl.
+	// personLogLines and groupLogLines are the lengths of person-messages.jsonl and
+	// group-messages.jsonl, and groupLogged the group message keys that have reached the second.
 	ownMsgs        int
 	groupMsgs      int
 	personLogLines int
 	groupLogLines  int
 	groupLogged    map[string]bool
 	savedGroups    []string // last membership saved to person-groups.json
-	// historyKick wakes historyLoop, which reads the page's earlier messages back from the logs
-	// (history.go). historyWant is closed, by historyAsked, when a page or a lookup first asks for
-	// them, and historyRead once they have been read for the first time, done or not; both are nil
-	// for a daemon Run didn't start. historyOwed is the logs whose backlog was given up on before
-	// it was fetched, which are read back once it is; under mu.
+	// historyKick wakes historyLoop (history.go). historyWant is closed, by historyAsked, when a
+	// page or a lookup first asks for the page's earlier messages, and historyRead once they have
+	// been read for the first time, done or not; both are nil for a daemon Run didn't start.
+	// historyOwed is the logs whose backlog was given up on before it was fetched, which are read
+	// back once it is; under mu.
 	historyKick  chan struct{}
 	historyWant  chan struct{}
 	historyRead  chan struct{}
@@ -606,17 +589,15 @@ type Daemon struct {
 	updateReady, restartAsked bool
 	pushing                   map[string]bool
 	pushWarned                map[string]bool
-	// unsavedWait is how long handoffs wait after one that wasn't tried because its mark couldn't
-	// be saved (errUnsaved): PushRetry after the first, doubling with each failed retry up to
-	// unsavedWaitMax (#952). No handoff starts before unsavedUntil. Both are zero again once a mark
-	// is saved, and the first failure after that is logged.
+	// unsavedWait is how long handoffs wait after one whose mark couldn't be saved (errUnsaved):
+	// PushRetry, doubling with each failed retry up to unsavedWaitMax (#952). No handoff starts
+	// before unsavedUntil. Both are zero again once a mark is saved.
 	unsavedWait  time.Duration
 	unsavedUntil time.Time
 	// introduced is, for each conversation, the senders it has had a message from as a turn, so
-	// later turns from them can say less (#216). It is keyed by the session's key, not its ID: a
-	// Claude Code session that /clears keeps its ID but starts a conversation that has seen nothing,
-	// and one that /resumes goes back to a conversation that has. It is kept in memory only: a daemon
-	// that restarts introduces each sender once more, which errs the safe way.
+	// later turns from them can say less (#216). It is keyed by the session's key, not its ID,
+	// which a Claude Code session keeps through /clear and /resume. In memory only: a daemon that
+	// restarts introduces each sender once more, which errs the safe way.
 	introduced map[string]map[string]bool
 	// pushedAt is when a message last went into each session as a turn: the session is at work from
 	// then, as far as the wake setting goes, before anything else says so (see idleSinceLocked).
@@ -647,9 +628,7 @@ type Daemon struct {
 	refused    map[string]time.Time
 	refusedSHA map[string]string // the presence last refused for each device, not read again; under mu
 	// presenceListed is, for each device, the presence SHA the remote last listed and this daemon's
-	// last good sync when it first did (colorDate's clamp): a presence read a sync or more after it
-	// was listed, its fetch having failed or been cut short, is dated from before the gap, not from
-	// the sync that read it (#1169). Under mu.
+	// last good sync when it first did (colorDate's clamp, #1169). Under mu.
 	presenceListed map[string]listedPresence
 
 	// The team key (team.go). teamKeys is the team private keys this device holds, by TeamID;
@@ -733,22 +712,20 @@ type Daemon struct {
 	agentRecv, pageRecv fileSwitch
 	repoFiles           *fileSwitch // signed repo policy, independent of the device switches
 	// agentsSendOff and agentsReceiveOff are the settings that keep each from the agents, as saved,
-	// for the page's state: they stand while the main switch is off too (Sol's review of #769).
+	// for the page's state: they stand while the main switch is off too.
 	agentsSendOff, agentsReceiveOff atomic.Bool
-	// deviceSubagents is this device's "Let subagents on this device use Murmur" switch (off by
-	// default), repoSubagentsOff is the mesh owner's verified "Subagents can use Murmur" policy (on
-	// by default, #1499), and subagentPolicyKnown says the clone has verified the repo's policy (via
-	// a sync or verified cached TeamTip). Subagents may use Murmur only when deviceSubagents &&
-	// subagentPolicyKnown && !repoSubagentsOff. subagentsEpoch increments whenever subagents turn
-	// off so a queued subagent send cannot survive an off/on cycle.
+	// deviceSubagents is this device's "Let subagents on this device use Murmur" switch,
+	// repoSubagentsOff the mesh owner's verified "Subagents can use Murmur" policy, and
+	// subagentPolicyKnown says the clone has verified that policy (#1499). Subagents may use Murmur
+	// only when deviceSubagents && subagentPolicyKnown && !repoSubagentsOff. subagentsEpoch goes up
+	// whenever subagents turn off, so a queued subagent send can't survive an off/on cycle.
 	deviceSubagents, repoSubagentsOff, subagentPolicyKnown atomic.Bool
 	subagentsEpoch                                         atomic.Uint64
 	// presenceGone says this device's presence has been deleted since it went invisible.
 	presenceGone atomic.Bool
 	// lookNow says a sync begun from here on is wanted at once, whatever the poll's rate: the
 	// device came back from invisible (setMode), and its colour waits for that sync. A sync that
-	// begins clears it (pollOnce), and so does pollLoop's next wake (wakeEndsWait), which it ends
-	// unless the poll is failing.
+	// begins clears it (pollOnce), and so does pollLoop's next wake (wakeEndsWait).
 	lookNow atomic.Bool
 
 	kick       chan struct{}
@@ -843,27 +820,28 @@ type session struct {
 	// titleWarned says reading the title has been logged as failing, so that is logged once.
 	titleWarned bool
 	// hooked says Murmur's hook has run for the session: it can be told of a message after any
-	// tool call, so a message isn't handed to T3 while it is at work (#202). busyAt is when the
-	// hook last saw it at work, a prompt or a tool call, zero once a turn ended (Stop) or before
-	// the hook first ran; a subagent's tool call doesn't set it, as a background subagent works on
-	// after its parent's turn ended. turnStart is when the hook first saw the current turn. stopSeen says the hook has reported the end of a turn: a session whose
-	// clone was joined before #202 has no Stop hook until join runs again, and outside T3 nothing
-	// else would ever end its turn. stopContinues says its last Stop could keep the turn going
-	// with messages (proto.Request.Continues), which is a way in, inside T3 or out. toldUnread is
-	// the unread count the hook last showed it. continuedAt is when a Stop last kept its turn going,
-	// zero once another hook of the session showed the turn went on (see continueTurnLocked), and
-	// continuations how many times in a row it did, which Claude Code caps (stopBlockCap).
+	// tool call, so a message isn't handed to T3 while it is at work (#202). stopSeen says the
+	// hook has reported the end of a turn: with a join from before #202 there is no Stop hook, and
+	// outside T3 nothing else would ever end its turn. stopContinues says its last Stop could keep
+	// the turn going with messages (proto.Request.Continues), a way in inside T3 or out.
+	hooked, stopSeen, stopContinues bool
+	// busyAt is when the hook last saw it at work, a prompt or a tool call, zero once a turn ended
+	// or before the hook first ran. A subagent's tool call doesn't set it, as a background subagent
+	// works on after its parent's turn ended. turnStart is when the hook first saw the current turn,
+	// and continuedAt when a Stop last kept it going, zero once another hook showed it went on
+	// (continueTurnLocked).
+	busyAt, turnStart, continuedAt time.Time
 	// endedAt is when its turn last ended (Stop, or T3's database), handedAt when a message last
 	// went to its T3 thread as a turn, and unseenAt when a read after endedAt first found a run of
-	// the thread going: a turn the hook hasn't seen start yet (see runUnseen, #607). runSeenAt is,
-	// for a session in T3 with no hook, when the run its thread has going began, zero when none is
-	// (see noteHooklessLocked, #699).
-	hooked, stopSeen, stopContinues bool
-	busyAt, turnStart, continuedAt  time.Time
-	endedAt, handedAt, unseenAt     time.Time
-	runSeenAt                       time.Time
-	toldUnread, continuations       int
-	museTurn                        string // the turn ID from the latest Muse prompt or model call
+	// the thread going: a turn the hook hasn't seen start yet (runUnseen, #607).
+	endedAt, handedAt, unseenAt time.Time
+	// runSeenAt is, for a session in T3 with no hook, when the run its thread has going began, zero
+	// when none is (noteHooklessLocked, #699).
+	runSeenAt time.Time
+	// toldUnread is the unread count the hook last showed it, and continuations how many times in a
+	// row a Stop kept its turn going, which Claude Code caps (stopBlockCap).
+	toldUnread, continuations int
+	museTurn                  string // the turn ID from the latest Muse prompt or model call
 	// sending is the start of the turn a `t3 thread send` is handing the session, as a prompt shows
 	// it (turnStart), while the send runs, and sendingSeen says a prompt that is that turn came
 	// meanwhile: finishPush then sets no handedAt (#677).
@@ -984,9 +962,8 @@ type inMsg struct {
 	Event   bus.Event `json:"event"`
 	Arrived time.Time `json:"arrived"`
 	Noticed bool      `json:"noticed"`
-	// NoticedAt is when the hook's notice told the session of the message. The turn that gives it
-	// whole later says so, so the agent doesn't take it for a second message (#355). Zero for one
-	// noticed by a daemon from before this.
+	// NoticedAt is when the hook's notice told the session of the message, for the turn that gives
+	// it whole later to say so (#355). Zero for one noticed by a daemon from before this.
 	NoticedAt time.Time `json:"noticedAt,omitzero"`
 	// Pushing says the message is being handed over to its session as a turn, so the hook's notice
 	// and inbox leave it alone: it either arrives as the turn, and is gone from the inbox, or the
@@ -996,13 +973,12 @@ type inMsg struct {
 	PushFailed bool `json:"-"`
 	// Attempted says the message was handed to T3 or the socket, and it may be in the session's
 	// conversation, though the daemon doesn't know (see deliver.go). It is saved before the handoff
-	// and taken off only when the attempt provably went nowhere, so a restart in the middle of a
-	// handoff, or after one that failed, finds it, and the message is left to the hook's notice
-	// instead of being handed over a second time.
+	// and taken off only when the attempt provably went nowhere, so that after a restart the
+	// message is left to the hook's notice instead of being handed over a second time.
 	Attempted bool `json:"attempted,omitempty"`
 	// Held says the hook told the session of the message while it was at work, where it would
-	// otherwise have gone in as a turn (#202). It goes in as one when the turn ends, if it is still
-	// unread, however long the turn took: the agent knows it is there, and it mustn't wait for good.
+	// otherwise have gone in as a turn (#202). It goes in as one when the turn ends, however long
+	// that took, if it is still unread.
 	Held bool `json:"held,omitempty"`
 	// Released is when do-not-disturb came off the session, for a message queued through it:
 	// how old it is, for whether it may still go in as a turn, counts from then (see pushable).
@@ -1030,18 +1006,15 @@ type state struct {
 	// Stopped holds the sessions that stopped, and when. Their inboxes are kept for StoppedInbox,
 	// in case the session comes back; they are the only inboxes kept for sessions not running.
 	Stopped map[string]time.Time `json:"stopped,omitempty"`
-	// Downed is the stopped sessions that were still connected when the daemon stopped (#736),
-	// or was killed (#762). What is kept for them doesn't run out while the next daemon is young
-	// (stopSpentLocked).
-	// their servers may reconnect to the next daemon, which waits a little for them before it
-	// hands their threads anything (awaitedLocked). A session leaves it when it registers or its
-	// stop runs out, and the next daemon takes it out once it has stopped waiting.
+	// Downed is the stopped sessions that were still connected when the daemon stopped (#736), or
+	// was killed (#762). What is kept for them doesn't run out while the next daemon is young
+	// (stopSpentLocked), and it waits a little for their servers to reconnect before it hands their
+	// threads anything (awaitedLocked). A session leaves it when it registers, when its stop runs
+	// out, or once that daemon has stopped waiting.
 	Downed map[string]bool `json:"downed,omitempty"`
-	// Registered is the sessions registered with the running daemon, those in their grace
-	// included. A session leaves it as its stop is recorded, so a daemon that stops has none
-	// left once every session's stop is written. One that is killed (a crash, a forced shutdown,
-	// the power), or whose stop ran out of time, leaves some, and the next daemon records their
-	// stop from it (stopKilledLocked, #762).
+	// Registered is the sessions registered with the running daemon, those in their grace included.
+	// A session leaves it as its stop is recorded. A daemon that is killed, or whose stop ran out
+	// of time, leaves some, and the next one records their stop from it (stopKilledLocked, #762).
 	Registered map[string]bool `json:"registered,omitempty"`
 	// LastSync tells the next daemon how long this one was down.
 	LastSync time.Time `json:"lastSync"`
@@ -1091,18 +1064,15 @@ type state struct {
 	PeerNames map[string]peerName `json:"peerNames,omitempty"`
 	// PeerHolders is, by "<device>/<name>", the session ID on that peer device last shown holding
 	// name when it differs from the registry's address (Used[name]), and when it was last seen
-	// (#875). Kept for sessionNameKeep (and capped by maxPeerHolders) so a receiver restart does
-	// not forget that a still-unnamed session gave its name up even after the taker has left
-	// presence.
+	// (#875), so a restart doesn't forget it. Kept sessionNameKeep, and capped by maxPeerHolders.
 	PeerHolders map[string]peerHolder `json:"peerHolders,omitempty"`
 	// NameKeys is the name each of this device's session keys was given, for good.
 	NameKeys map[string]string `json:"nameKeys,omitempty"`
 	// NamesLeft is, by session key, the name the key had on the device this clone was before it
-	// lost its keys, where that name has tags, mutes or an explained list kept, a session here
-	// muted it, or the page has a wake or busy choice for it: the name the key gets next takes
-	// them (adoptLeftLocked, #827), and a session
-	// whose new name is pending goes by the old one's meanwhile (keptByLocked). dropOldNames
-	// writes it.
+	// lost its keys, where that name has tags, mutes, an explained list or a choice on the page, or
+	// a session here muted it: the name the key gets next takes them (adoptLeftLocked, #827), and a
+	// session whose new name is pending goes by the old one's meanwhile (keptByLocked).
+	// dropOldNames writes it.
 	NamesLeft map[string]string `json:"namesLeft,omitempty"`
 	// SettingsMoves is the names, old then new, whose own wake and busy choices on the page are
 	// still to be moved from the first to the second in settings.json (moveSettings, #836).
@@ -1111,17 +1081,15 @@ type state struct {
 	// move sends the old name's choice back with its next save, and no choice for the new one
 	// (SetSettings).
 	SettingsMoved map[string]string `json:"settingsMoved,omitempty"`
-	// NameHolders is the session on this device that took each name last, and SessionNames the
-	// name each session took last: running or stopped, and never taken back. The registry records
-	// the session a name was first given to, which can have a different ID from the one that
-	// holds the name now; these two are how a message for the first is found its holder
-	// (see forwardLocked).
+	// NameHolders is the session on this device that took each name last, and SessionNames the name
+	// each session took last: running or stopped, and never taken back. The registry has the
+	// session a name was first given to, which can have a different ID from the one that holds it
+	// now; these two find the holder (see forwardLocked).
 	NameHolders  map[string]string `json:"nameHolders,omitempty"`
 	SessionNames map[string]string `json:"sessionNames,omitempty"`
-	// NamesSeen is when each session in SessionNames last took its name, to the hour: one long
-	// gone, that nothing else points at, is forgotten sessionNameKeep after it
-	// (pruneSessionNamesLocked). T3 makes a new session for a thread each time its MCP server
-	// restarts, so without that SessionNames only grew (#747).
+	// NamesSeen is when each session in SessionNames last took its name, to the hour, so that
+	// pruneSessionNamesLocked can forget one long gone: T3 makes a new session for a thread each
+	// time its MCP server restarts (#747).
 	NamesSeen map[string]time.Time `json:"namesSeen,omitempty"`
 	// ThreadLeft is, by session ID, the name key of the Codex thread the session gave up to
 	// another process that went on with it (yieldThreadLocked, #568). Kept so that the session,
@@ -1129,21 +1097,18 @@ type state struct {
 	// thread's name back.
 	ThreadLeft map[string]string `json:"threadLeft,omitempty"`
 	// PiFiles is, by Pi session file, the session ID a server on that file registers at, where it
-	// isn't the ID the server makes from the file (piIDLocked, #1145). A session that moves to a
-	// file keeps its own ID there, and the file it left gets an ID of its own, so that a Pi on that
-	// file is never taken for the session that left it. Forgotten sessionNameKeep after its last
-	// use (pruneSessionNamesLocked).
+	// isn't the ID the server makes from the file (piIDLocked, #1145). Forgotten sessionNameKeep
+	// after its last use (pruneSessionNamesLocked).
 	PiFiles map[string]piFile `json:"piFiles,omitempty"`
 	// NamedFromCLI is each T3 thread's name key that took its name from the command line's Claude
 	// session (shareNameLocked, #643). The registry has such a name at the command-line session's
-	// address, which a thread's session doesn't take for its own (threadIDLocked): the command line
-	// goes on using that ID. Kept for good, as NameKeys is.
+	// address, which a thread's session doesn't take for its own (threadIDLocked). Kept for good,
+	// as NameKeys is.
 	NamedFromCLI map[string]bool `json:"namedFromCLI,omitempty"`
 	// NamedInT3 is each name given first to a Claude Code session in T3 that didn't know its thread
-	// yet, whose key was its Claude session's (noteNamedInT3Locked, #643). Such a session has an ID
-	// made from its Claude session, as the command line's is, so the registry's address for a name
-	// can't say which of the two the name was given to: this does (shareNameLocked, Sol's reviews).
-	// It only grows, as Used does.
+	// yet (noteNamedInT3Locked, #643). Its ID is made from its Claude session, as the command
+	// line's is, so the registry's address can't say which of the two the name was given to: this
+	// does (shareNameLocked). It only grows, as Used does.
 	NamedInT3 map[string]bool `json:"namedInT3,omitempty"`
 	// Later is, by session ID, the name keys the session shares with another MCP server of its
 	// client process that had them first (uniqueKeyLocked, #38). Kept as long as ThreadLeft is,
@@ -1171,9 +1136,8 @@ type state struct {
 	Commits map[string][]commitRec `json:"commits,omitempty"`
 
 	// T3Routes is the T3 thread each session on this device is, with T3's command line, for the
-	// sessions that are in T3: a thread outlives its MCP server, which T3 stops when the thread has
-	// been idle for 30 minutes, and a message is still handed to the thread, which wakes it.
-	// Local only, like NameKeys. It is kept as long as the session's inbox is.
+	// sessions that are in T3: a thread outlives its MCP server, and a message handed to it wakes
+	// it. Local only, like NameKeys. It is kept as long as the session's inbox is.
 	T3Routes map[string]t3Route `json:"t3Routes,omitempty"`
 
 	// Tags is what is kept about the tags of this device's sessions, by the session's name ("id:"
@@ -1359,10 +1323,9 @@ func Run(ctx context.Context, opt Options) error {
 		d.servePage(ctx, pageLn) // first, so a page key asked for at once finds the page
 	}
 	go d.serve(ctx, ln)
-	// The daemon answers, and daemon.json says where, before its first sync rather than after it
-	// (#372). That sync takes seconds, and on a slow link or a loaded machine it ran past the 15 s a
-	// client that starts a daemon waits for it to answer: `mur ui` then said the daemon didn't come
-	// up when it had. What wants the sync waits for it instead (see awaitFirstSync).
+	// The daemon answers, and daemon.json says where, before its first sync (#372): the sync can
+	// outlast the 15 s a client that starts a daemon waits. What wants it waits (see
+	// awaitFirstSync).
 	if err := writeJSON(infoPath, info); err != nil {
 		return err
 	}
@@ -1410,11 +1373,9 @@ func Run(ctx context.Context, opt Options) error {
 		d.log.Printf("first sync failed; retrying in the background: %v", err)
 	}
 	scancel()
-	// The sync can take seconds, long enough for a leave to have come and gone. The consent loop
-	// would stop the daemon soon, but nothing should start for a user who has left. Decided before
-	// what waits for the sync goes on: since the daemon answers before it (#372), a client can have
-	// found it and the user left meanwhile, and a request that waited for the sync must find the
-	// daemon as this leaves it, stopping or not, not see it stop a moment later.
+	// A leave may have come during the sync. Decided before what waits for the sync goes on: a
+	// request that waited must find the daemon as this leaves it, stopping or not, not see it stop
+	// a moment later (#372).
 	noConsent := !d.stopping() && !d.consented()
 	if noConsent {
 		d.stop()

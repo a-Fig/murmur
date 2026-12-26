@@ -14,16 +14,10 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// The page's messages from before this daemon started (#138). The daemon exits when idle, and
-// the one `mur ui` starts next had read nothing, so the page opened on conversations with their
-// beginnings gone. A daemon away for more than catchUpLimit also passes over what was sent
-// meanwhile, as history nobody is waiting for, which left a hole in the middle of one.
-//
-// Both are still in the logs this clone has fetched, so they are read back from there: the newest
-// commits across every device's log, up to where this daemon has read each, opened with the keys
-// it holds. Nothing more is kept on disk for it, and no request goes to the remote. Keeping the
-// page's messages in a file was the other way, and it would not have filled the hole: what a
-// daemon passes over, it never reads.
+// The page's messages from before this daemon started, and those it passed over after being away
+// for more than catchUpLimit (#138). They are in the logs this clone has fetched, so they are read
+// back from there: the newest commits across every device's log, up to where this daemon has read
+// each, opened with the keys it holds. No request goes to the remote.
 //
 // It is read in the background, so neither the daemon's start nor its first sync waits for it, and
 // not before a page or a lookup asks: then, and after that whenever a sync has passed over a log's
@@ -114,10 +108,9 @@ func (d *Daemon) wantHistory() {
 	}
 }
 
-// awaitHistory has the logs read back, if they haven't been, and waits for that first read, done
-// or not: the page's first call, or a lookup, then has the earlier messages. The read is of what
-// is on this disk, and takes about a second. Nothing is kept waiting past historyWait for one that
-// takes longer, and once one call has waited that long no other waits at all: the page gets the
+// awaitHistory has the logs read back, if they haven't been, and waits for that first read, done or
+// not: the page's first call, or a lookup, then has the earlier messages. Nothing waits past
+// historyWait, and once one call has waited that long no other waits at all: the page gets the
 // messages at the call after the read is done.
 func (d *Daemon) awaitHistory(ctx context.Context) {
 	if d.historyRead == nil {

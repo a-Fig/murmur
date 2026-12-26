@@ -73,12 +73,11 @@ var readStateFile = os.ReadFile
 // keepDamagedState keeps a copy of the state file at path if it is there and doesn't decode
 // (keepBadState), and says where, and why it doesn't: "" where it is missing, empty or decodes. A
 // start calls it before anything can write the file or the device ID, since loadIdentity, giving a
-// device whose keys are gone a new ID, rewrites the file through dropOldNames, which reads it as
-// any JSON object: one field of the wrong type doesn't stop it. A copy that can't be kept is an
-// error, and the start stops before either is written: the new ID beside the old names is what
-// #617 was. So is a file that is there and can't be read (stateReadError), which a daemon's start
-// stops on too: unread here, it could be rewritten before it was copied. `mur init`'s team record
-// goes on past one, as it did before.
+// device whose keys are gone a new ID, rewrites the file through dropOldNames, which one field of
+// the wrong type doesn't stop. A copy that can't be kept is an error, and the start stops before
+// either is written: a new ID beside the old names is #617. So is a file that is there and can't be
+// read (stateReadError), as it could be rewritten before it was copied; `mur init`'s team record
+// goes on past one.
 func keepDamagedState(path string, now time.Time) (kept string, why, err error) {
 	b, err := readStateFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -113,17 +112,14 @@ func isBadStateName(base, name string) bool {
 	return regexp.MustCompile(`^` + regexp.QuoteMeta(base) + `\.bad-\d{8}T\d{6}\.\d{9}Z(-\d+)?$`).MatchString(name)
 }
 
-// keepBadState keeps b, the bytes of the state file at path that didn't parse, as
-// <path>.bad-<time> beside it, and returns where (#1380). A start leaves state.json in place and
-// saves over it later, so the copy is written from b, flushed, rather than the file renamed: on
-// Windows another program holding state.json open would stop a rename, and the daemon with it. A
-// copy with the same bytes as b is there already (a daemon that stopped before its first save) is
-// the one returned, and its time set to now, so that the newest copies are the ones last seen.
-// Each copy is a new file, never one written over, and the oldest beyond maxBadStates go, never
-// the one just kept. Oldest is by modification time, which comes from the same clock as the names:
-// a clock set back can make a later copy look older, and it goes first. They hold what state.json
-// held, message text included, so they are private as it is. The state is not loaded from them:
-// what is in one stays for a person to read.
+// keepBadState keeps b, the bytes of the state file at path that didn't parse, as <path>.bad-<time>
+// beside it, and returns where (#1380). The copy is written from b, flushed, rather than the file
+// renamed: on Windows another program holding state.json open would stop a rename, and the daemon
+// with it. If a copy with the same bytes is there already, that is the one returned, its time set
+// to now, so that the newest copies are the ones last seen. Each copy is a new file, never one
+// written over, and the oldest beyond maxBadStates by modification time go, never the one just
+// kept. They hold message text, so they are private as state.json is. The state is not loaded from
+// them: what is in one stays for a person to read.
 func keepBadState(path string, b []byte, now time.Time) (string, error) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 	type copyAt struct {

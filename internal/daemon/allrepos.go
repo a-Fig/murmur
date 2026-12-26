@@ -94,10 +94,9 @@ func (d *Daemon) allReposLoop(ctx context.Context) {
 
 // allUnknown is AllSeq when settings.json couldn't be used (loadSettings), so which write it last
 // took isn't known. Taken as none, every write would be taken again at the start and saved over the
-// file: files the person had turned off in this repo came back on, and their other choices were
-// lost (Opus's review of 8dd57383). The next read of the record notes the write it is at instead,
-// in memory alone, and takes only later ones. A save before that read keeps allUnknown in the file,
-// so a restart does the same.
+// file, losing the person's choices in this repo. The next read of the record notes the write it is
+// at instead, in memory alone, and takes only later ones. A save before that read keeps allUnknown
+// in the file, so a restart does the same.
 const allUnknown = -1
 
 // takeAllRepos copies into this clone's settings what the record set since the write they last
