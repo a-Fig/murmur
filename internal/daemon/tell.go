@@ -27,13 +27,13 @@ func (d *Daemon) isTellNotice(e bus.Event) bool {
 	return e.Type == bus.Message && e.From == bus.Addr(d.device, bus.ReceiptFrom)
 }
 
-// tellLocked tells the sender of rec, if it asked to be told and hasn't been: once every recipient
-// has got as far as it asked, or, with late, wherever they have got to.
+// tellLocked tells the sender of rec, if it asked to be told: once every recipient has got as far
+// as it asked, or, with late, wherever they have got to.
 // The notice goes in the sender's inbox, from Murmur, and never starts a turn of its own
 // (pushable): the sender asked to know, not to be woken. Message msg is then let go of, as nothing
 // reads its record again. The caller saves the state. Caller holds mu.
 func (d *Daemon) tellLocked(msg string, rec *sentRecord, late bool) {
-	if rec.Tell == "" || rec.Told {
+	if rec.Tell == "" {
 		return
 	}
 	short := 0
@@ -45,7 +45,6 @@ func (d *Daemon) tellLocked(msg string, rec *sentRecord, late bool) {
 	if short > 0 && !late {
 		return
 	}
-	rec.Told = true
 	delete(d.st.Sent, msg)
 	// The sender may have been replaced since it sent (a T3 thread's new session, #659): the notice
 	// goes to the session that holds its name now, as a message for it would.
@@ -154,7 +153,7 @@ func (d *Daemon) tellLoop(ctx context.Context) {
 		d.mu.Lock()
 		told := false
 		for id, rec := range d.st.Sent { // tellLocked deletes as it goes, which a range allows
-			if rec.Tell != "" && !rec.Told && time.Since(rec.At) >= d.opt.TellWait {
+			if rec.Tell != "" && time.Since(rec.At) >= d.opt.TellWait {
 				d.tellLocked(id, rec, true)
 				told = true
 			}

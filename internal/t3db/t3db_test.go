@@ -223,40 +223,6 @@ func TestThreadOfOpensOddPaths(t *testing.T) {
 	}
 }
 
-const threadsSchema = `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, title TEXT, payload_json TEXT)`
-
-func titleFixture(t *testing.T, stmts ...string) string {
-	t.Helper()
-	home := t.TempDir()
-	db := open(t, t3.StateDB(home))
-	defer db.Close()
-	for _, s := range append([]string{threadsSchema}, stmts...) {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return home
-}
-
-func TestTitleOfReadsTheThreadsTitle(t *testing.T) {
-	home := titleFixture(t,
-		`INSERT INTO orchestration_v2_projection_threads VALUES ('thread-a', 'Offer Help to Murmur Session', '{"title":"Offer Help to Murmur Session"}')`,
-		`INSERT INTO orchestration_v2_projection_threads VALUES ('thread-untitled', NULL, '{}')`)
-	ctx := context.Background()
-	if got, err := TitleOf(ctx, "", home, "thread-a"); err != nil || got != "Offer Help to Murmur Session" {
-		t.Errorf("got %q, %v", got, err)
-	}
-	if got, err := TitleOf(ctx, "", home, "thread-untitled"); err != nil || got != "" {
-		t.Errorf("a thread with no title: %q, %v", got, err)
-	}
-	if got, err := TitleOf(ctx, "", home, "thread-none"); !errors.Is(err, ErrNotFound) || got != "" {
-		t.Errorf("a thread with no row: %q, %v", got, err)
-	}
-	if _, err := TitleOf(ctx, "", home, ""); err == nil {
-		t.Errorf("no thread gave no error")
-	}
-}
-
 // The tables StateOf reads, with the columns it reads (T3 0.1.x, 2026-11-07).
 const stateSchema = `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, title TEXT,
 	archived_at TEXT, deleted_at TEXT, payload_json TEXT);

@@ -16,8 +16,6 @@ import (
 
 type linuxNative struct{}
 
-func beforeWindow() (after func()) { return func() {} }
-
 // systemTellsFront: Linux desktops share no way to say which window is in front, so the page
 // isn't told, and goes by its own document.hidden (#638).
 const systemTellsFront = false

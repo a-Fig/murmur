@@ -219,11 +219,10 @@ func Asked(dir string, self Session) (Move, bool) {
 // the session keeps its name when the conversation is resumed in a new process. It names one
 // server: a later server of the same process is another session, maybe another conversation.
 type Named struct {
-	ClientPID     int       `json:"clientPid"`
-	ClientStarted string    `json:"clientStarted,omitempty"` // as the server published it
-	ServerPID     int       `json:"serverPid"`
-	Native        string    `json:"native"`
-	At            time.Time `json:"at"`
+	ClientPID     int    `json:"clientPid"`
+	ClientStarted string `json:"clientStarted,omitempty"` // as the server published it
+	ServerPID     int    `json:"serverPid"`
+	Native        string `json:"native"`
 }
 
 func namedPath(dir string, clientPID int) string {
@@ -232,14 +231,14 @@ func namedPath(dir string, clientPID int) string {
 
 // Name leaves, for the server whose record is s, the ID of the conversation its client runs. It
 // writes nothing where the file says so already.
-func Name(dir string, s Session, native string, now time.Time) error {
+func Name(dir string, s Session, native string) error {
 	var old Named
 	if readJSON(namedPath(dir, s.ClientPID), &old) == nil && old.ClientStarted == s.ClientStarted && old.ServerPID == s.ServerPID &&
 		old.Native == native {
 		return nil
 	}
 	return writeJSON(namedPath(dir, s.ClientPID), Named{ClientPID: s.ClientPID, ClientStarted: s.ClientStarted, ServerPID: s.ServerPID,
-		Native: native, At: now})
+		Native: native})
 }
 
 // NamedFor is the conversation a hook named for the server whose record is self, "" if none did.

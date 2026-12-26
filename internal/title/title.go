@@ -10,7 +10,7 @@
 //
 // Where a title lives, and what is not it:
 //
-//   - T3: orchestration_v2_projection_threads.title in T3's state database (t3db.TitleOf).
+//   - T3: orchestration_v2_projection_threads.title in T3's state database (t3db.TitlesOf).
 //   - Codex outside T3: the thread's explicit name, threads.name in ~/.codex/state_N.sqlite or
 //     thread_name in ~/.codex/session_index.jsonl. Codex's own threads.title and threads.preview
 //     hold the opening message, not a name, and are never read.

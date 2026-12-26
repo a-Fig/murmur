@@ -209,7 +209,7 @@ func TestNamed(t *testing.T) {
 	if got := NamedFor(dir, self); got != "" {
 		t.Errorf("before any name: %q", got)
 	}
-	if err := Name(dir, self, "chat-1", time.Now()); err != nil {
+	if err := Name(dir, self, "chat-1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := NamedFor(dir, self); got != "chat-1" {
@@ -226,7 +226,7 @@ func TestNamed(t *testing.T) {
 		t.Errorf("the process's next server: %q", got)
 	}
 	fi, _ := os.Stat(namedPath(dir, self.ClientPID))
-	if err := Name(dir, self, "chat-1", time.Now().Add(time.Hour)); err != nil {
+	if err := Name(dir, self, "chat-1"); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := os.Stat(namedPath(dir, self.ClientPID)); !again.ModTime().Equal(fi.ModTime()) {
@@ -238,7 +238,7 @@ func TestNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	dead := Session{ClientPID: gone.Process.Pid}
-	if err := Name(dir, dead, "chat-2", time.Now()); err != nil {
+	if err := Name(dir, dead, "chat-2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Sessions(dir); err != nil {

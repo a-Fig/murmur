@@ -96,11 +96,9 @@ func queryThreadOf(ctx context.Context, db *sql.DB, native string) (string, erro
 	return thread.String, nil
 }
 
-// titleQuery reads a thread's title, the one T3 shows for it in its sidebar (seen on T3 0.1.x,
+// queryTitles reads each thread's title, the one T3 shows for it in its sidebar (seen on T3 0.1.x,
 // 2026-10-30; Codex's own name for the conversation is a different field, and T3 never copies the
 // title into it).
-const titleQuery = `SELECT title FROM orchestration_v2_projection_threads WHERE thread_id = ?`
-
 func queryTitles(ctx context.Context, db *sql.DB, ids []string) (titles map[string]string, perErr map[string]error, err error) {
 	titles = make(map[string]string, len(ids))
 	perErr = map[string]error{}
@@ -139,38 +137,6 @@ func queryTitles(ctx context.Context, db *sql.DB, ids []string) (titles map[stri
 		}
 	}
 	return titles, perErr, nil
-}
-
-// TitleOf reads the title of T3 thread, as ThreadOf reads its row: read-only, with a short wait on
-// a lock, any trouble an error. "" with no error means the thread has no title yet.
-func TitleOf(ctx context.Context, cli, home, thread string) (string, error) {
-	if thread == "" {
-		return "", errors.New("no thread to look up")
-	}
-	path, _, err := findDB(cli, home)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, Total)
-	defer cancel()
-	db, err := OpenReadOnly(path)
-	if err != nil {
-		return "", err
-	}
-	defer db.Close()
-	return queryTitleOf(ctx, db, thread)
-}
-
-func queryTitleOf(ctx context.Context, db *sql.DB, thread string) (string, error) {
-	var title sql.NullString
-	err := db.QueryRowContext(ctx, titleQuery, thread).Scan(&title)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return "", ErrNotFound
-	case err != nil:
-		return "", fmt.Errorf("reading T3's database: %w", err)
-	}
-	return title.String, nil
 }
 
 // State is a T3 thread as its database shows it.
@@ -488,7 +454,8 @@ func StatesOf(ctx context.Context, cli, home string, threads []string) (map[stri
 }
 
 // TitlesOf reads the title of each thread ID in threads from T3's database in one open/query/close
-// pass, holding no connection or file handle after it returns.
+// pass, holding no connection or file handle after it returns. "" with no error means the thread
+// has no title yet.
 func TitlesOf(ctx context.Context, cli, home string, threads []string) (map[string]string, map[string]error) {
 	return readBatch(ctx, cli, home, threads, queryTitles)
 }
