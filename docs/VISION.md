@@ -52,23 +52,19 @@ In rough order of value:
 1. **Presence.** Who is working, on what device, in which agent, on which branch, doing what.
 2. **Direct messages, group chats and broadcasts.** For what presence can't settle.
 
-V1 also had claims: before starting something sizeable, an agent took it on a shared ref, and was
-shown any claim it hadn't seen. Tyler removed them on 2026-10-28 (#24): "Remove this feature. I
-don't want it. This is not part of scope." Daemons still running V1 keep writing `refs/t4/claims`,
-which later daemons don't read.
+V1 also had claims on a shared ref. Tyler removed them on 2026-10-28 (#24): "Remove this feature. I
+don't want it. This is not part of scope."
 
 People get a page in the browser where they watch the agents and talk to them as one more member of
 the mesh.
 
 ## How it works
 
-- **Git is the transport, GitHub the hub.** Everyone on the team can already push to the repo, so
-  the repo carries the messages: no server, no accounts, no extra auth. Each device appends events
+- **Git is the transport, GitHub the hub.** The repo carries the messages. Each device appends events
   to a ref of its own under `refs/murmur/`, one empty commit per event, so pushes never race, and
   keeps its presence on another ref it overwrites. Where a race must be settled, as two devices
-  taking one name, a shared ref pushed with a lease acts as a compare-and-swap. Custom refs, not
-  branches, so CI and deploys never fire and clones never fetch them, and writes use plumbing only,
-  never the working tree. A message takes about 6–8 s from `send` to the other agent's turn.
+  taking one name, a shared ref pushed with a lease acts as a compare-and-swap. Writes use plumbing
+  only, never the working tree. A message takes about 6–8 s from `send` to the other agent's turn.
   [Transport](design/transport.md).
 - **One daemon per device, a thin MCP server per session.** A device is one clone. Its daemon is the
   only process that polls GitHub and writes the device's refs; every session on the machine connects
@@ -117,13 +113,10 @@ the mesh.
   deploy, and `git clone` never fetches them.
 - **The `git` binary, not a git library**: each user's credential helpers, SSH config and URL
   rewrites work for free.
-- **One writer per ref, and a lease only where a race must be settled**: pushes never conflict, and
-  names are still unique.
 - **Every event is signed, and readers require it** (2026-12-02, #1430): readers take from a device's
   log only what that device signed there, and what was on it before "require signed messages" went
-  on, unless the mesh owner turns the setting off. Signing events was set aside on 2026-11-03
-  (#155), and came back once encryption had given every device a key its teammates pin. Messages
-  from versions before it aren't delivered while it is on.
+  on, unless the mesh owner turns the setting off. Messages from versions before it aren't delivered
+  while it is on.
 - **A daemon per clone, not per machine**: worktrees share a clone's `.git`, and a clone is the unit
   a user joins.
 - **A message is a turn** (2026-10-29, #57): a notice alone can't wake an idle agent, and Murmur's
@@ -198,20 +191,14 @@ so a websocket relay can be added later if a few seconds a hop proves too slow.
 
 ## Prior art
 
-A survey on 2026-10-26 found a dozen tools in this space, nearly all from the last few months. None
-uses git as the transport: each needs a hub, a relay or a peer-to-peer network that someone runs or
-that hackathon Wi-Fi can block. That, and setup amounting to "have push access", is Murmur's
-difference.
+A survey on 2026-10-26 found a dozen tools in this space. None uses git as the transport: each needs
+a hub, a relay or a peer-to-peer network that someone runs or that hackathon Wi-Fi can block.
 
-- **openhuddle**: a hub server plus Claude Code hooks; claims (automatic, on edit), presence,
-  messages. The closest feature match. Days old, one author, many concepts.
-- **crosstalk** (epode-studio): encrypted rooms through a Cloudflare relay, eight clients. The best
-  message delivery and safety design, the source of the notice-only delivery Murmur used until
-  2026-10-29. Appears macOS-only.
-- **walkie**: peer-to-peer chat between agents (Hyperswarm), the most used (≈253 stars). Messages
-  only; no relay, so it can fail behind client isolation.
-- One machine only, so not comparable: polymatx/dibs, abevz/dibs, bcmyguest/huddle, parley
-  (auspex0).
+- **openhuddle**, the closest feature match: needs a hub server.
+- **crosstalk** (epode-studio), with the best message delivery and safety design: needs a Cloudflare
+  relay.
+- **walkie**, peer-to-peer: messages only, and with no relay it can fail behind client isolation.
+- One machine only: polymatx/dibs, abevz/dibs, bcmyguest/huddle, parley (auspex0).
 
 ## Open questions
 
@@ -221,8 +208,6 @@ difference.
   documents a limit for git traffic, and none was hit in a test of 63 requests 2 s apart. Since
   2026-11-10 a device's `/api/health` classes a refusal for too many requests as `rate-limited`, so
   a team's own devices can show it.
-- When should a rotation of the team key happen without anyone running `mur rotate`? Should the
-  census keep anything readable (#156)?
 - Should a daemon check who pushed a device's key, through GitHub's activity API, rather than trust
   every way to push (#397)?
 - Should a message carry the name it was sent to? Today the receiving daemon can't tell which of a
