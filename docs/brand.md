@@ -121,41 +121,33 @@ Blue text on Murmur Night is light blue (`#9CCBF3`), since the v3 blue (`#1767B0
 page. Murmur Day's bubbles are `#1767B0`, where the design draws blue/500, on which cream is 3.4:1.
 
 A session's face is a ghost (#579) and a person's is their initial, both on their device's colour;
-a person has no ring (Tyler, 2026-11-15; the first version had it the other way round).
+a person has no ring (Tyler, 2026-11-15).
 
 One session in four gets a classic ghost (#579): one of 16 ghosts (`ghost-*.svg` in
-`internal/web/static/assets/ghosts/`) and one of 15 accessories (`acc-*.svg`) or none, 256 faces in
-all. They are named for ways of talking quietly (murmur, hush, whisper, psst), and their bodies are
-the brand's light tints. `scripts/ghosts.py` draws them and `docs/ghosts.html`, a sheet of every
-one. The kit was to replace them, and Tyler kept them beside it at a fixed one in four (2026-12-02),
-so they aren't lost among the kit's thousands of mixes. A session that had a classic and still gets
-one keeps the same one (`classicGhost` in `faces.js`).
+`internal/web/static/assets/ghosts/`) and one of 15 accessories (`acc-*.svg`) or none. They are named
+for ways of talking quietly (murmur, hush, whisper, psst), and their bodies are the brand's light
+tints. Tyler kept them beside the kit at a fixed one in four (2026-12-02), so they aren't lost among
+the kit's thousands of mixes.
 
-Since 2026-12-01 (#1447) the other three in four are mixed from the kit in the Figma file "murmur"
-(page "Ghost kit · mix & match"): 16 shapes, each facing either way, 9 body colours, 12 expressions
-and 64 accessories for the head, eyes, neck, hand and belly. One ghost in ten has no accessory, four
-in ten have two, and the rest have one. The style is the logo's: smooth, flat shapes with tilted oval
-eyes and no outlines. A black ghost has a white face. Shapes, colours and expressions alone make
-3,456 ghosts, before any accessory.
+The other three in four are mixed from the kit in the Figma file "murmur" (page "Ghost kit · mix &
+match", #1447): shapes, body colours, expressions, and accessories for the head, eyes, neck, hand and
+belly. The style is the logo's: smooth, flat shapes with tilted oval eyes and no outlines. A black
+ghost has a white face.
 
 - **The name picks the mix** (`ghostMix` in `ghosts.js`), so a session wears the same ghost
-  everywhere. The new kit gave every session a new ghost, and so would changing the kit's lists.
+  everywhere, and changing the kit's lists gives every session a new one.
 - **A ghost never holds anything of its own colour** (the designer's rule, 2026-11-30). It goes for
   every part of the object, and near matches count. The page also applies it to what a ghost wears.
   The least difference allowed is 0.17 in OKLab (`itemSuits`), and the tests check it on ghosts as
   drawn.
-- **The colours are the ones that show on every device colour** and on offline grey. The kit's red,
-  berry, violet, blue and teal bodies, and its green, teal, blue and violet as an accessory's main
-  colour, are left out, because each fades into at least one. Figma draws the ghosts on circles in
-  the brand's colours. The page keeps the device's colour, which says whose machine a session is on
-  (#560).
+- **The colours are the ones that show on every device colour** and on offline grey, so some of the
+  kit's are left out. Figma draws the ghosts on circles in the brand's colours. The page keeps the
+  device's colour, which says whose machine a session is on (#560).
 - **They are drawn in the browser** (`ghostart.js`), because an accessory is fitted to the body it is
-  on: art for each pair would be several megabytes. A ghost takes
-  about 4 ms to draw in Node, and took 9 ms in a browser on a busy machine (2026-12-01). Each name's
-  is drawn once while the page is open, so a list with 150 new names paused that page for 1.3 s.
+  on: art for each pair would be several megabytes.
 - **Each ghost is drawn as large as fits the round tile** (2026-12-02, Tyler: some were too small).
-  The bottom 8% of a body's hem may run off the tile and is cut there, so a wide or tall ghost
-  isn't shrunk to fit its corners (`HEM` in `ghostart.js`). Everything else stays inside.
+  The bottom of a body's hem may run off the tile and is cut there, so a wide or tall ghost isn't
+  shrunk to fit its corners (`HEM` in `ghostart.js`). Everything else stays inside.
 - **A session's name and its ghost are separate** (Tyler, 2026-12-02): the name is only hashed to
   pick the mix. The names' words are the ones in `internal/names`, not the kit's ghosts' names.
 - **The site** (`site/ghosts/`) has its own copies of seven of the classic pieces.

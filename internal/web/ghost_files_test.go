@@ -8,7 +8,7 @@ import (
 )
 
 // The page names each classic ghost and accessory from two lists in faces.js (#579); every name
-// has to have a file that scripts/ghosts.py drew, or a session's face loses a layer.
+// has to have a file, or a session's face loses a layer.
 func TestGhostFilesExist(t *testing.T) {
 	src := []byte(pageSource(t))
 	lists := map[string]string{"GHOSTS": "ghost-", "GHOST_ACCESSORIES": "acc-"}
