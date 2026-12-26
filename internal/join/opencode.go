@@ -104,12 +104,8 @@ const openCodeVersionWait = 10 * time.Second
 
 var openCodeVersionRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(\d+)\.\d+\.\d+`) })
 
-// openCodeShapeFor is the shape the OpenCode of h loads (openCodeMajorFor): version 2's from 2 on,
-// version 1's otherwise, a version join can't learn included.
-func (e Env) openCodeShapeFor(ctx context.Context, h agentHome) openCodeShape {
-	return openCodeShapeOf(e.openCodeMajorFor(ctx, h))
-}
-
+// openCodeShapeOf is the shape an OpenCode of version major loads (openCodeMajorFor): version 2's
+// from 2 on, version 1's otherwise, a version join can't learn included.
 func openCodeShapeOf(major int) openCodeShape {
 	if major >= 2 {
 		return openCodeV2

@@ -41,7 +41,7 @@ func TestRegisterCodexWritesThroughADanglingSymlink(t *testing.T) {
 	sb := newSandbox(t, false)
 	link := filepath.Join(sb.CodexHome, "config.toml")
 	linkOrSkip(t, filepath.Join("..", "dotfiles", "codex.toml"), link)
-	if _, _, err := sb.registerCodex(); err != nil {
+	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
 	mustBeLink(t, link)
@@ -90,7 +90,7 @@ func TestRegisterCodexFollowsDotDotThroughALink(t *testing.T) {
 	// Not filepath.Join: it cleans `alias/..` away on paper, which is the very thing under test.
 	sep := string(filepath.Separator)
 	linkOrSkip(t, "alias"+sep+".."+sep+"settings.toml", link)
-	if _, _, err := sb.registerCodex(); err != nil {
+	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
 	// It keeps its own text: join reads the file it writes, not the one next to the link (#1365).
@@ -124,7 +124,7 @@ func TestRegisterClaudeReadsWhereItWritesThroughADotDotLink(t *testing.T) {
 	linkOrSkip(t, elsewhere, filepath.Join(dir, "alias"))
 	sep := string(filepath.Separator)
 	linkOrSkip(t, "alias"+sep+".."+sep+"claude.json", sb.ClaudeJSON)
-	if _, _, err := sb.registerClaude(context.Background()); err != nil {
+	if _, _, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0])); err != nil {
 		t.Fatal(err)
 	}
 	mustBeLink(t, sb.ClaudeJSON)

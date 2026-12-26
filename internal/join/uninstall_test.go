@@ -393,13 +393,13 @@ func TestUninstallCodexChangesNothingWhenTheTrustCannotBeEdited(t *testing.T) {
 	if err := os.MkdirAll(sb.CodexHome, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := sb.registerCodex(); err != nil {
+	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(sb.CodexHome, "config.toml")
 	write(t, cfg, "[hooks]\nstate = {}\n\n"+read(t, cfg))
 	hooks := read(t, filepath.Join(sb.CodexHome, "hooks.json"))
-	if _, _, err := sb.unregisterCodexAt(context.Background(), []agentHome{sb.defaultHome(agents[agentIndex("codex")])}); err == nil {
+	if _, _, err := sb.unregisterCodex(context.Background(), [][]agentHome{{sb.defaultHome(agents[agentIndex("codex")])}}); err == nil {
 		t.Fatal("no error")
 	}
 	if read(t, filepath.Join(sb.CodexHome, "hooks.json")) != hooks {
@@ -549,7 +549,7 @@ func TestUninstallCodexHomesSharingAHooksFile(t *testing.T) {
 	if err := os.MkdirAll(sb.CodexHome, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := sb.registerCodex(); err != nil {
+	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
 	shared := filepath.Join(sb.CodexHome, "hooks.json")
