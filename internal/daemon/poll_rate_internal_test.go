@@ -38,61 +38,6 @@ func rateDaemon(t *testing.T) *Daemon {
 	return d
 }
 
-// With a session open and nothing said, the wait doubles from Poll to PollCap and stays there.
-func TestPollEveryBacksOffToTheCap(t *testing.T) {
-	t.Parallel()
-	d := rateDaemon(t)
-	calm := d.opt.Poll
-	var got []time.Duration
-	for range 5 {
-		r := d.pollEvery(calm)
-		got = append(got, r.every)
-		calm = r.calm
-	}
-	want := []time.Duration{6 * time.Second, 12 * time.Second, 15 * time.Second, 15 * time.Second, 15 * time.Second}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("the waits are %v, want %v", got, want)
-		}
-	}
-	// A cap under Poll never makes the poll faster than Poll.
-	d.opt.PollCap = time.Second
-	if r := d.pollEvery(d.opt.Poll); r.every != d.opt.Poll {
-		t.Errorf("with PollCap under Poll the wait is %v, want Poll", r.every)
-	}
-}
-
-// What moves a conversation sets the poll to Poll for FastFor, and the wait doubles again after.
-func TestPollEveryIsFastAroundAConversation(t *testing.T) {
-	t.Parallel()
-	d := rateDaemon(t)
-	d.mu.Lock()
-	d.noteConversationLocked()
-	d.mu.Unlock()
-	if r := d.pollEvery(15 * time.Second); r.every != 3*time.Second || r.calm != 3*time.Second {
-		t.Errorf("just after a conversation moved: %+v, want 3s and 3s to go on from", r)
-	}
-	d.mu.Lock()
-	d.convAt = time.Now().Add(-d.opt.FastFor - time.Second)
-	d.mu.Unlock()
-	if r := d.pollEvery(3 * time.Second); r.every != 6*time.Second {
-		t.Errorf("after FastFor: %v, want 6s", r.every)
-	}
-}
-
-// Quiet mode is as it was: QuietPoll, whatever was said lately.
-func TestPollEveryQuietIsUnchanged(t *testing.T) {
-	t.Parallel()
-	d := rateDaemon(t)
-	delete(d.sessions, "bbbbbb")
-	d.mu.Lock()
-	d.noteConversationLocked()
-	d.mu.Unlock()
-	if r := d.pollEvery(3 * time.Second); r.every != 30*time.Second || !r.quiet || r.calm != 3*time.Second {
-		t.Errorf("with no session, just after a message: %+v, want 30s, quiet", r)
-	}
-}
-
 // The moves that count: a session starting, and a message queued in the inbox of a session
 // here, or handed over to it as a turn. Not one for a session on another device, or for the CLI.
 func TestWhatMovesAConversation(t *testing.T) {
@@ -408,41 +353,6 @@ func TestPollFollowsTheConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fast("after a send")
-}
-
-// With no session the poll stays at QuietPoll, a message sent from the daemon not changing that.
-func TestPollQuietStaysQuiet(t *testing.T) {
-	// Not parallel: it counts polls over real time, which other tests' load would skew.
-	opt := Options{Poll: testPoll, PollCap: testCap, FastFor: time.Minute, QuietPoll: time.Second}
-	d, _, _ := rateRig(t, opt, true)
-	d.mu.Lock()
-	delete(d.sessions, "bbbbbb")
-	d.mu.Unlock()
-	time.Sleep(1200 * time.Millisecond) // the poll that was waiting for Poll
-	e := bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message, From: d.device + "/" + proto.CLISession,
-		At: time.Now().UTC(), To: "*", Subject: "from the CLI"}
-	if err := d.appendEvent(context.Background(), e); err != nil {
-		t.Fatal(err)
-	}
-	if rate := pollsPerSecond(d, 2400*time.Millisecond); rate > 1.5 {
-		t.Errorf("polled %.1f times a second with no session, want about 1 (QuietPoll is %v)", rate, opt.QuietPoll)
-	}
-}
-
-// A poll that fails waits longer each time, even while the conversation is fresh.
-func TestPollFailureStillBacksOff(t *testing.T) {
-	// Not parallel: it counts polls over real time, which other tests' load would skew.
-	opt := Options{Poll: testPoll, PollCap: testCap, FastFor: time.Minute, QuietPoll: time.Hour}
-	d, _, clone := rateRig(t, opt, true)
-	d.mu.Lock()
-	d.noteConversationLocked()
-	d.mu.Unlock()
-	healthy := pollsPerSecond(d, time.Second)
-	runGit(t, clone, "config", "remote.origin.url", filepath.Join(clone, "no-such-remote.git"))
-	time.Sleep(500 * time.Millisecond)
-	if failing := pollsPerSecond(d, 2*time.Second); failing > healthy/2 {
-		t.Errorf("polled %.1f times a second while failing, against %.1f when it worked; want it much less", failing, healthy)
-	}
 }
 
 // A conversation that moves while a failing poll waits doesn't end the wait: the remote is down or

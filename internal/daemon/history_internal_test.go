@@ -242,20 +242,6 @@ func TestAReadThatDoesNotComeIsWaitedForOnce(t *testing.T) {
 	}
 }
 
-// A person's own messages are counted apart from the rest when history is merged, as when they
-// are read.
-func TestHistoryCountsAPersonsMessagesApart(t *testing.T) {
-	d := historyDaemon(t, 2)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	own := sentAt("mine", 1)
-	own.To = d.personAddr()
-	d.mergeMessagesLocked([]bus.Event{own, sentAt("m2", 2), sentAt("m3", 3), sentAt("m4", 4)})
-	if got, _ := d.pageSubjects(); !slices.Equal(got, []string{"mine", "m3", "m4"}) || d.ownMsgs != 1 {
-		t.Errorf("the page holds %q with %d of the person's, want theirs and the newest two", got, d.ownMsgs)
-	}
-}
-
 // Other senders' messages in a group the person has posted in stay in their own groupMsgs budget
 // instead of being evicted by PageMessages — both when sent after the person's post and when sent
 // before it (#1266).

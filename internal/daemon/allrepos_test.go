@@ -46,15 +46,15 @@ func TestAllReposSettingsReachEveryClone(t *testing.T) {
 	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"wake":{"when":"sometimes"}}`); code != http.StatusBadRequest {
 		t.Errorf("a wake the page wouldn't save: %d %s, want 400", code, body)
 	}
-	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"wake":{"when":"never"},"sendFiles":true}`); code != http.StatusOK {
+	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"wake":{"when":"never"},"sendFiles":true,"allowSubagents":true}`); code != http.StatusOK {
 		t.Fatalf("PUT /api/settings/all: %d %s", code, body)
 	}
-	if s := settingsOf(t, pa); s.Wake.When != web.WakeNever || !s.SendFiles {
-		t.Errorf("the clone whose page set them: %+v, want wake never and sending on at once", s)
+	if s := settingsOf(t, pa); s.Wake.When != web.WakeNever || !s.SendFiles || !s.AllowSubagents || !pa.state().AllowSubagents {
+		t.Errorf("the clone whose page set them: %+v, want wake never, and sending and subagents on at once", s)
 	}
 	eventually(t, "the other clone to take the settings for all repos", func() bool {
 		s := settingsOf(t, pb)
-		return s.Wake.When == web.WakeNever && s.SendFiles
+		return s.Wake.When == web.WakeNever && s.SendFiles && s.AllowSubagents && pb.state().AllowSubagents
 	})
 
 	// A page that loaded b's settings before it took them saves a change of the busy choice alone,
@@ -62,8 +62,8 @@ func TestAllReposSettingsReachEveryClone(t *testing.T) {
 	if code, body := pb.call("PUT", "/api/settings", pb.token, `{"wake":{"when":"within"},"busy":"whole","set":["busy"]}`); code != http.StatusOK {
 		t.Fatalf("a save naming busy: %d %s", code, body)
 	}
-	if s := settingsOf(t, pb); s.Wake.When != web.WakeNever || s.Busy != web.BusyWhole {
-		t.Errorf("after a save naming busy alone: %+v, want the wake from All repos (never) kept and busy whole", s)
+	if s := settingsOf(t, pb); s.Wake.When != web.WakeNever || s.Busy != web.BusyWhole || !s.AllowSubagents {
+		t.Errorf("after a save naming busy alone: %+v, want the wake (never) and subagents (on) from All repos kept and busy whole", s)
 	}
 
 	// A Do not disturb save names neither, and keeps both.
@@ -75,15 +75,16 @@ func TestAllReposSettingsReachEveryClone(t *testing.T) {
 	}
 
 	// b's own page changes the wake and the busy choice there.
-	if code, body := pb.call("PUT", "/api/settings", pb.token, `{"wake":{"when":"always"},"busy":"whole","sendFiles":true}`); code != http.StatusOK {
+	if code, body := pb.call("PUT", "/api/settings", pb.token, `{"wake":{"when":"always"},"busy":"whole","sendFiles":true,"allowSubagents":true}`); code != http.StatusOK {
 		t.Fatalf("b's own save: %d %s", code, body)
 	}
-	// All repos changes the busy choice only: b's wake stands.
-	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"busy":"subject"}`); code != http.StatusOK {
+	// All repos changes the busy choice and turns subagents off: b's wake stands.
+	if code, body := pa.call("PUT", "/api/settings/all", pa.token, `{"busy":"subject","allowSubagents":false}`); code != http.StatusOK {
 		t.Fatalf("PUT /api/settings/all: %d %s", code, body)
 	}
-	eventually(t, "the other clone to take the new busy choice", func() bool {
-		return settingsOf(t, pb).Busy == web.BusySubject
+	eventually(t, "the other clone to take the new busy choice and subagents off", func() bool {
+		s := settingsOf(t, pb)
+		return s.Busy == web.BusySubject && !s.AllowSubagents && !pb.state().AllowSubagents
 	})
 	if s := settingsOf(t, pb); s.Wake.When != web.WakeAlways || !s.SendFiles {
 		t.Errorf("b after a change of the busy choice for all repos: %+v, want its own wake (always) kept", s)
