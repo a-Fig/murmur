@@ -3,8 +3,8 @@
 # site/www, which redirects www.murmur.afig.dev to the site (#1449).
 #
 # It needs two repo secrets: CLOUDFLARE_API_TOKEN, a token with the "Edit Cloudflare Workers"
-# permissions for the account and the afig.dev zone, and CLOUDFLARE_ACCOUNT_ID. Without them the
-# job warns and deploys nothing. D1 migrations (site/migrations) are still applied by hand, since one
+# permissions for the account and the afig.dev zone, and CLOUDFLARE_ACCOUNT_ID. Without either one the
+# job fails and deploys nothing. D1 migrations (site/migrations) are still applied by hand, since one
 # changes data that a redeploy can't undo: a push that changes site/migrations since the last
 # successful run fails here instead of deploying code ahead of its schema. Apply it (`npx wrangler d1
 # migrations apply murmur-usage --remote`), then run this workflow by hand.
@@ -34,9 +34,21 @@ jobs:
     if: github.repository == 'a-Fig/murmur' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
+      # A failure, not a warning: a green run that deployed nothing would go unnoticed, and would become
+      # the migration check's base. The step gets only whether each secret is set, not its value.
+      - name: Stop if a Cloudflare secret is missing
+        env:
+          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          missing=
+          if [ "$HAS_API_TOKEN" != true ]; then missing=CLOUDFLARE_API_TOKEN; fi
+          if [ "$HAS_ACCOUNT_ID" != true ]; then missing="${missing:+$missing and }CLOUDFLARE_ACCOUNT_ID"; fi
+          if [ -n "$missing" ]; then
+            echo "::error::The site wasn't deployed. Missing from the repo's secrets: $missing."
+            exit 1
+          fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -70,16 +82,12 @@ jobs:
             echo "::error::site/migrations changed since $base, the last deploy: ${changed//$'\n'/ }. Apply it, then run this workflow by hand."
             exit 1
           fi
-      - if: env.HAS_TOKEN != 'true'
-        run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID isn't set, so the site wasn't deployed."
       # wrangler and every package under it, from site/package-lock.json, installed in a step without
       # the Cloudflare secrets (#949). `npx wrangler@x` pins only wrangler itself, and resolves the
       # rest at deploy time, with the token in the environment.
-      - if: env.HAS_TOKEN == 'true'
-        working-directory: site
+      - working-directory: site
         run: npm ci
-      - if: env.HAS_TOKEN == 'true'
-        working-directory: site
+      - working-directory: site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -87,8 +95,7 @@ jobs:
       # The small Worker that redirects www.murmur.afig.dev to the site (#1449). Its failure only warns:
       # a red run would move the migration check's base (the last successful run) no further, and a
       # by-hand run after a migration couldn't succeed, so every later push would stop before deploying.
-      - if: env.HAS_TOKEN == 'true'
-        continue-on-error: true
+      - continue-on-error: true
         working-directory: site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
