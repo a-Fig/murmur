@@ -9,8 +9,8 @@ import (
 )
 
 // A T3 thread idle for half an hour loses its MCP server, and with it its session; its route is
-// kept so that a message can still wake it. That is of no use if the daemon that would hand over the
-// message has gone, which it did ten minutes after the last session (#87, seen live on 2026-10-30).
+// kept so that a message can still wake it. That is of no use if the daemon that would hand over
+// the message has gone, ten minutes after its last session (#87).
 
 // A daemon whose only session was a T3 thread that stopped stays up past the idle time, and
 // hands over a message that comes then, through `t3`.

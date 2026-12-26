@@ -18,9 +18,6 @@ import (
 const oneMessagesRoom = 1500
 
 // A Stop gives only what fits, and the rest at the next one.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestTheStopHookGivesOnlyWhatFitsAReply(t *testing.T) {
 	t.Cleanup(daemon.SetMaxWholeReply(oneMessagesRoom))
 	remote := newRemote(t)
@@ -47,9 +44,6 @@ func TestTheStopHookGivesOnlyWhatFitsAReply(t *testing.T) {
 // Two sessions of one agent (two MCP servers of one Claude Code) end their turn with one Stop. One
 // whose message the reply had no room for goes on with the turn too: its message isn't handed to T3
 // while the agent works, and comes with the next Stop (Sol's review of #376).
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestASessionWhoseMessageDidntFitGoesOnWithTheTurn(t *testing.T) {
 	t.Cleanup(daemon.SetMaxWholeReply(oneMessagesRoom))
 	remote := newRemote(t)
@@ -80,9 +74,6 @@ func TestASessionWhoseMessageDidntFitGoesOnWithTheTurn(t *testing.T) {
 // A message for everyone is in the inbox of each session the hook speaks for, and goes once: also
 // when, in one of them, an older message the reply had no room for comes before it (Sol's review
 // of #376).
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestAMessageForEveryoneBehindOneThatDidntFitIsGivenOnce(t *testing.T) {
 	t.Cleanup(daemon.SetMaxWholeReply(oneMessagesRoom))
 	remote := newRemote(t)
@@ -111,9 +102,6 @@ func TestAMessageForEveryoneBehindOneThatDidntFitIsGivenOnce(t *testing.T) {
 
 // A notice takes room too: one that doesn't fit isn't told of yet, and is at the hook's next call,
 // counted as unread meanwhile. A message for everyone is told of once.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestTheHookIsToldOfOnlyWhatFitsAReply(t *testing.T) {
 	t.Cleanup(daemon.SetMaxWholeReply(oneMessagesRoom))
 	remote := newRemote(t)

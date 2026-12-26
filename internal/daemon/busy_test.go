@@ -117,9 +117,6 @@ func TestABusySessionIsToldAndGetsTheTurnWhenIdle(t *testing.T) {
 // send started: the next message goes when it ends, not after the minute a handoff holds the
 // session for a turn the hook hasn't seen (#677). A T3 slow to answer, as on a loaded machine, left
 // the send returning after the turn's end, and the hold then covered a turn already over.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestATurnSeenBeforeItsHandoffReturnsHoldsNothing(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

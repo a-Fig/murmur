@@ -107,8 +107,8 @@ func TestKeptInboxCatchesUpAfterALongOutage(t *testing.T) {
 	b.start()
 
 	want := []string{"broadcast, while the daemon was down", "direct, while the daemon was down", "forged, while the daemon was down"}
-	// The inbox that ended the wait is the one judged. A second read of the file could fall while
-	// the daemon replaces it, and came back empty on Windows CI (#427).
+	// The inbox that ended the wait is the one judged: a second read of the file could fall while
+	// the daemon replaces it, and come back empty (#427).
 	var kept []string
 	eventually(t, "bob's inbox is kept", func() bool {
 		kept, _ = keptFor(t, b, "bbbbbb")

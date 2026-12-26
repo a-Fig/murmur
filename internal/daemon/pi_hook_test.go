@@ -29,9 +29,6 @@ func (d *device) piHook(op, file string) proto.Response {
 
 // While a Pi session works its message is a notice, at the end of its work the message whole keeps
 // it going, and once it is idle a message goes in through the extension's socket, as for Claude Code.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestPiSessionGetsNoticesWhileBusyAndTurnsWhenIdle(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -74,9 +71,6 @@ func TestPiSessionGetsNoticesWhileBusyAndTurnsWhenIdle(t *testing.T) {
 
 // The hook of a Pi session speaks only for the session with its file: not another agent's session,
 // which has no Claude Code ID either, nor a Claude Code session.
-//
-// One device (#1010): the sender is a session beside the recipients, as nothing here turns on
-// where a message came from. deliver_repeat_test.go says why that is enough.
 func TestPiHookSpeaksOnlyForItsSession(t *testing.T) {
 	remote := newRemote(t)
 	b := newDevice(t, remote)
@@ -116,9 +110,6 @@ func (d *device) piSession(id, file string, sock *fakeSocket) (string, net.Conn)
 // After Escape or an error the extension's Stop says the work was interrupted: the session is
 // idle at once, nothing is given back, and what it was told of goes in through the socket as a
 // turn, as for a T3 turn the user stopped. Before, it waited for the user's next prompt.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestAnInterruptedPiSessionIsIdle(t *testing.T) {
 	remote := newRemote(t)
 	sock := useFakeSocket(t)
@@ -146,9 +137,6 @@ func TestAnInterruptedPiSessionIsIdle(t *testing.T) {
 
 // A Pi session in its grace, its MCP server gone, is told nothing by its hook: as for Claude Code,
 // it is told once it is back.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestPiHookWaitsOutTheGrace(t *testing.T) {
 	remote := newRemote(t)
 	b := newDevice(t, remote)
@@ -178,9 +166,6 @@ func TestPiHookWaitsOutTheGrace(t *testing.T) {
 
 // The page's busy setting gives a Pi session its message whole while it works, as it does Claude
 // Code (#204): read, and out of the inbox.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestBusyPiSessionGetsTheWholeMessage(t *testing.T) {
 	remote := newRemote(t)
 	b := newDevice(t, remote)

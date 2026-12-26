@@ -12,13 +12,14 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// What the hook's having a session at work does to its messages (#202), checked on stopRig: the
-// hook's requests go through handle, a message is queued as a sync queues one, and the handoff
-// loop's part is taken a step at a time (look, turn). None of it reads the bus, and none of these
-// tests' sessions has a thread T3's database knows, as none of the two-device tests they replace
-// (#1010) had. busy_test.go keeps the path whole: TestABusySessionIsToldAndGetsTheTurnWhenIdle from
-// one device's send through the other's hook to t3, TestATurnSeenBeforeItsHandoffReturnsHoldsNothing
-// with a t3 slow to answer, and the tests of what T3's database ends and holds.
+// What the hook's having a session at work does to its messages (#202), checked on stopRig. The
+// fakes stand in for two real devices, which are slow (#1010): none of it reads the bus, and none
+// of these tests' sessions has a thread T3's database knows. The hook's requests go through handle,
+// a message is queued as a sync queues one, and the handoff loop's part is taken a step at a time
+// (look, turn). busy_test.go keeps the path whole: TestABusySessionIsToldAndGetsTheTurnWhenIdle
+// from one device's send through the other's hook to t3,
+// TestATurnSeenBeforeItsHandoffReturnsHoldsNothing with a t3 slow to answer, and the tests of what
+// T3's database ends and holds.
 
 // look is the handoff loop's decision for bob, once: the look pushLoop takes of bob's inbox
 // (candidateLocked), and, if that finds a message to hand over, the job its pusher takes
@@ -83,11 +84,6 @@ func subagentNotices(t *testing.T, d *Daemon) proto.Response {
 
 // A message that comes while the session is idle wakes it as before, and one that comes during a
 // turn with no tool call after it, so nothing was told, goes in when the turn ends.
-//
-// Kept from the two-device test it replaces: an idle session's message is its next turn, one that
-// comes while the hook has it at work is no turn, and the turn's end makes it one. A fake is
-// enough, as the session being at work is what the hook last said, which the daemon holds. The two
-// devices started about 270 git: 49 s on a Windows runner (main's run 45190341796).
 func TestAnIdleSessionIsWokenAndAnUntoldMessageWaitsForTheTurnEnd(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -112,15 +108,6 @@ func TestAnIdleSessionIsWokenAndAnUntoldMessageWaitsForTheTurnEnd(t *testing.T) 
 // tool call and a Stop may be of an earlier turn that T3's database had ended, and say nothing of
 // the turn the send makes, which T3 may have queued behind them. The next message waits. A prompt
 // that is the handed turn's, and its Stop, are that turn, come and gone: the next message goes.
-//
-// Kept from the two-device test it replaces: a tool call and a Stop while the handoff is on its
-// way leave the session held once the handoff returns. Added here: so does a prompt that isn't the
-// handed turn's, and the handed turn's own prompt doesn't, which with a real t3 slow to answer is
-// TestATurnSeenBeforeItsHandoffReturnsHoldsNothing's. A fake is enough, as the hold is made from
-// when the handoff returned and what the hook said meanwhile; the job is taken and finished as
-// the pusher does, with the hooks between, where the old test had a t3 that slept 3 s and then
-// watched 6 s for no second call. The two devices took 59 s on a Windows runner (main's run
-// 45190341796).
 func TestHooksThatArentTheHandedTurnKeepTheHold(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -162,10 +149,6 @@ func TestHooksThatArentTheHandedTurnKeepTheHold(t *testing.T) {
 }
 
 // A message the agent read with inbox during its turn is not given to it again when the turn ends.
-//
-// Kept from the two-device test it replaces: told of by the hook, read with inbox, and no turn at
-// the turn's end. A fake is enough, as the inbox is the daemon's own and reading it is a request
-// to this daemon. The two devices took 37 s on a Windows runner (main's run 45190341796).
 func TestAMessageReadDuringTheTurnIsNotATurnAfter(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -188,11 +171,8 @@ func TestAMessageReadDuringTheTurnIsNotATurnAfter(t *testing.T) {
 // A subagent's tool call during the session's turn tells it nothing: the notice would go to the
 // subagent (#188).
 //
-// Kept from the two-device test it replaces: a subagent's hook is told of nothing and no count,
-// the message is no turn meanwhile, and the session's own next tool call is told of it. A fake is
-// enough, as whose hook it is comes in the request. TestBusySessionGetsTheWholeMessageThroughTheHook
-// keeps a subagent's hook being given nothing with a message that crossed the bus. The two devices
-// took 38 s on a Windows runner (main's run 45190341796).
+// TestBusySessionGetsTheWholeMessageThroughTheHook has a subagent's hook given nothing of a message
+// that crossed the bus.
 func TestASubagentsCallTellsNothing(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -213,10 +193,6 @@ func TestASubagentsCallTellsNothing(t *testing.T) {
 
 // A subagent working in the background after the session's turn ended doesn't hold the session's
 // messages: its tool calls don't mark the session at work.
-//
-// Kept from the two-device test it replaces: after a turn's end, a subagent's hook, and the
-// message that comes then is a turn. A fake is enough, for the reason above. The two devices took
-// 19 s on a Windows runner (main's run 45190341796).
 func TestABackgroundSubagentDoesntHoldTheSession(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -231,10 +207,6 @@ func TestABackgroundSubagentDoesntHoldTheSession(t *testing.T) {
 // A clone joined before #202 has no Stop hook until join runs again. Until the daemon has seen a
 // turn end, a busy session whose thread T3's database doesn't show gets its message as a turn, as
 // before: held, it would never be seen to finish its turn.
-//
-// Kept from the two-device test it replaces: a prompt's hook and no Stop yet, and the message that
-// comes is a turn. A fake is enough, as whether a Stop has been seen is the daemon's own. The two
-// devices took 26 s on a Windows runner (main's run 45190341796).
 func TestBeforeTheFirstStopABusySessionGetsTheTurn(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -267,14 +239,10 @@ func saveSettings(t *testing.T, d *Daemon, set web.Settings) {
 // A message whose handoff to T3 failed may be in T3's queue all the same: with whole messages set,
 // it still gets only its subject, as after any failed handoff, not a second telling in full.
 //
-// Kept from the two-device test it replaces: with bob set to whole messages, a message whose
-// handoff failed is told of by the hook, subject only. Added here: the next message, which no
-// handoff was tried for, is given whole by the same hook, so it was the failure that kept the
-// first to its subject. A fake is enough, as what the hook gives is decided from the message's
-// marks and the settings: the handoff is taken and marked as the pusher does (attempt,
-// finishPush), with an error where t3 exited 1. TestFailedHandoffFallsBackToTheNotice keeps a real
-// t3 failing, and TestBusySessionGetsTheWholeMessageThroughTheHook the setting giving a message
-// whole. The two devices took 41 s on a Windows runner (main's run 45190341796).
+// The hook gives the next message, which no handoff was tried for, whole, so it is the failure that
+// keeps the first to its subject.
+// TestFailedHandoffFallsBackToTheNotice has a real t3 fail, and
+// TestBusySessionGetsTheWholeMessageThroughTheHook the setting give a message whole.
 func TestAFailedHandoffIsNotGivenWhole(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -301,12 +269,6 @@ func TestAFailedHandoffIsNotGivenWhole(t *testing.T) {
 // A hook from before Whole prints only the subjects in Messages (#229). With whole messages set, it
 // still gets the subject, and the message stays in the inbox, not given whole to a hook that would
 // print nothing of it. A hook that says it prints them is given the next one whole.
-//
-// Kept from the two-device test it replaces: with bob set to whole messages, a hook that doesn't
-// say it prints them gets the subject and the message stays in the inbox. Added here: the same
-// rig's next message goes whole to a hook that does say so, so the first wasn't kept back for some
-// other reason. A fake is enough, as what the hook is given is decided from its request and the
-// settings. The two devices took 37 s on a Windows runner (main's run 45190341796).
 func TestAnOlderHookGetsTheSubjectOnly(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -334,16 +296,10 @@ func TestAnOlderHookGetsTheSubjectOnly(t *testing.T) {
 // The page's wake setting "never" keeps messages as notices, for the device or for one session; a
 // message that waited is handed over when the setting is lifted.
 //
-// Kept from the two-device test it replaces: under never no turn is made; a save that lets bob
-// alone be woken kicks the handoff loop, whose look then hands over what waited; and with the
-// device at always and bob at never, the next message is no turn and the hook tells of it. A fake
-// is enough, as the setting is this device's own: it is saved as the page saves it (SetSettings),
-// to the file, and read by the look as the loop reads it. TestAPersonWakesALongIdleThreadWhereAnAgentWouldnt
-// keeps never, put through the page's HTTP handler, holding a message back from a real t3, and
-// that message going in once never is lifted there. A session's own wake setting deciding a real
-// handoff has no test end to end now: sendTurn asks the setting again before it sends, by the same
-// mayWakeLocked the look uses. The two devices took 39 s on a Windows runner (main's run
-// 45190341796).
+// TestAPersonWakesALongIdleThreadWhereAnAgentWouldnt has never, set through the page's HTTP
+// handler, hold a message back from a real t3, and the message go in once never is lifted there. A
+// session's own wake setting deciding a real handoff has no test end to end: sendTurn asks the
+// setting again before it sends, by the same mayWakeLocked the look uses.
 func TestWakeNeverKeepsTheNotice(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)

@@ -16,7 +16,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 )
 
-// What Opus's review of b80fd5ec (#1403) found.
+// What is kept of a damaged state.json, and what is left alone (#1403).
 
 // lostKeysClone is a git clone whose state folder has a device that had keys (its state pins
 // them), a keys file that is gone, and a state.json that is damaged only by a field of the wrong
@@ -44,8 +44,8 @@ func lostKeysClone(t *testing.T) (gitDir, dir string, damaged []byte) {
 	return gitDir, dir, damaged
 }
 
-// Finding 1: InitialTeamRecord, which `mur init` runs, keeps the damaged file as it was, before the
-// identity, giving the device a new ID, rewrites it. A daemon's start does the same
+// InitialTeamRecord, which `mur init` runs, keeps the damaged file as it was, before the identity,
+// giving the device a new ID, rewrites it. A daemon's start does the same
 // (TestADamagedStateIsKeptOnceAtTheStart).
 func TestADamagedStateIsKeptBeforeTheIdentityRewritesIt(t *testing.T) {
 	t.Parallel()
@@ -65,8 +65,8 @@ func TestADamagedStateIsKeptBeforeTheIdentityRewritesIt(t *testing.T) {
 	}
 }
 
-// Finding 1: a copy that can't be kept stops InitialTeamRecord before the identity writes
-// anything: state.json, the device ID and the keys are as they were.
+// A copy that can't be kept stops InitialTeamRecord before the identity writes anything:
+// state.json, the device ID and the keys are as they were.
 func TestADamagedStateThatCantBeKeptStopsBeforeTheIdentity(t *testing.T) {
 	gitDir, dir, damaged := lostKeysClone(t)
 	device := read(t, filepath.Join(dir, "device"))
@@ -84,8 +84,8 @@ func TestADamagedStateThatCantBeKeptStopsBeforeTheIdentity(t *testing.T) {
 	}
 }
 
-// Finding 3: only names keepBadState gives are counted, reused and deleted; a file of the person's
-// own that starts the same stays, even the oldest.
+// Only names keepBadState gives are counted, reused and deleted; a file of the person's own that
+// starts the same stays, even the oldest.
 func TestKeepBadStateLeavesOtherFilesAlone(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
@@ -117,8 +117,8 @@ func TestKeepBadStateLeavesOtherFilesAlone(t *testing.T) {
 	}
 }
 
-// Finding 4: a copy reused for the same bytes counts as seen now, so the limit keeps it over older
-// ones; and the copy just kept is never the one that goes.
+// A copy reused for the same bytes counts as seen now, so the limit keeps it over older ones; and
+// the copy just kept is never the one that goes.
 func TestAReusedCopyCountsAsNewest(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")

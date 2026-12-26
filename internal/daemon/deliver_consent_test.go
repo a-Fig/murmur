@@ -50,9 +50,6 @@ func TestNoTurnIsHandedOverForAUserWhoHasLeft(t *testing.T) {
 // A handoff that failed before anything started, and waits to try again, doesn't try again for a
 // user who left in between. Without the guard the second attempt would fail to start too, and be
 // logged as a failure; with it, the attempt isn't made.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestRetryOfAHandoffStopsWhenTheUserLeaves(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

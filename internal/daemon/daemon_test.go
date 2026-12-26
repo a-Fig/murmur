@@ -307,7 +307,6 @@ func (d *device) start() {
 // starts where a device is a few seconds after it joins: able to read its teammates' presence and
 // logs. Before that it sees their devices with no sessions and reads none of their messages, and a
 // test that asked at once would be asking about the wait for a grant, not about what it is for.
-// Tests were fixed for that one at a time, each after a slow CI run found it; this is the one place.
 //
 // The first device on a remote makes the key at its first sync; a later one is granted it by a
 // device that is running. That takes six or so git commands across two daemons: about four seconds

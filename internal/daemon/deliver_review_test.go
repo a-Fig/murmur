@@ -10,8 +10,8 @@ import (
 	"github.com/a-Fig/murmur/internal/proto"
 )
 
-// Tests from the review of handing messages over as turns (#57): what a restart, a hook, a thread
-// that came back as a new session, and a client session's ID in T3 did to a handoff.
+// Tests of handing messages over as turns (#57): what a restart, a hook, a thread that came back as
+// a new session, and a client session's ID in T3 do to a handoff.
 
 // A message that waited in an inbox over a restart is handed over when the daemon is back, though
 // nothing new arrives to start a handoff: both tries failed because there was no `t3` to run. (A
@@ -39,9 +39,6 @@ func TestMessagesKeptOverARestartAreHandedOverWhenTheDaemonIsBack(t *testing.T) 
 
 // The hook doesn't tell a session of the messages queued behind the one being handed over: they are
 // turns too, and told by a notice they would never be handed over.
-//
-// One device (#1010): the sender is a session beside bob, as nothing here turns on where a
-// message came from. deliver_repeat_test.go says why that is enough.
 func TestHookLeavesMessagesWaitingForAHandoffAlone(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -123,9 +120,9 @@ func TestMessageForEveryoneReachesAThreadOnce(t *testing.T) {
 }
 
 // awaitDrop waits until the daemon has seen session id's connection close, which lookup says
-// (Dropped, or not Running once the grace is over) without acting as the session. It asked by reading the session's inbox until that was
-// refused, but a read that came before the drop was seen succeeded and took the messages waiting
-// there, so a test that then waited for one to be handed over waited in vain (#1522).
+// (Dropped, or not Running once the grace is over) without acting as the session. Reading the
+// session's inbox until that is refused won't do: a read before the drop is seen takes the messages
+// waiting there (#1522).
 func (d *device) awaitDrop(id string) {
 	d.t.Helper()
 	dev, _ := bus.SplitAddr(d.do(proto.Request{Op: proto.OpPing}).Self)
@@ -230,9 +227,6 @@ func TestReplacementOfAThreadTakesWhatTheOldSessionHadUnread(t *testing.T) {
 // what came after it waits until it has been handed over, tried again or not, so the turns arrive in
 // the order the messages did. The first message waits for its retry because the first attempt could
 // not start `t3`, which is not there yet.
-//
-// One device (#1010): the sender is a session beside the recipients, as nothing here turns on
-// where a message came from. deliver_repeat_test.go says why that is enough.
 func TestReplacementHandsOverInOrderWhatWasOnItsWay(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

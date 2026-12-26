@@ -57,9 +57,9 @@ func TestAnUnreadableStateFileIsKeptAside(t *testing.T) {
 	}
 }
 
-// Opus's review of b80fd5ec, finding 1, on a running daemon: its keys are gone, so its start gives
-// it a new ID, and dropOldNames rewrites a state.json damaged only by a field of the wrong type. The
-// copy kept is the file as it was before that, and there is one.
+// A running daemon whose keys are gone: its start gives it a new ID, and dropOldNames rewrites a
+// state.json damaged only by a field of the wrong type. The copy kept is the file as it was before
+// that, and there is one.
 func TestADamagedStateIsKeptBeforeANewDeviceID(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

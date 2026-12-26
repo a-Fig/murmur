@@ -189,14 +189,11 @@ func TestMuseUnavailableDisablesTheRouteUntilRegistration(t *testing.T) {
 }
 
 // Claude Code ends a turn after eight continuations in a row, whatever the hook says: the ninth
-// Stop with no tool call between gives nothing, and its message is handed over as a turn instead. A tool call starts the count again.
+// Stop with no tool call between gives nothing, and its message is handed over as a turn instead. A
+// tool call starts the count again.
 //
-// Kept from the two-device test it replaces (#1010): the count of Stops in a row, what each gives,
-// and that the ninth's message is the next turn for T3. A fake is enough, as none of that reads the
-// bus: how the messages reached bob's inbox, and the T3 call that takes the turn, are the same for
-// any message, and TestTheStopHookKeepsTheTurnGoing and TestALapsedContinuationHandsOverWhatCameMeanwhile
-// keep them end to end. The two devices sent nine messages across the remote for it: about 530 git
-// and 17 s on a laptop, and 76 s on a Windows runner (#1088's baseline).
+// TestTheStopHookKeepsTheTurnGoing and TestALapsedContinuationHandsOverWhatCameMeanwhile have the
+// path end to end.
 func TestContinuationsStopAtClaudeCodesCap(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -235,11 +232,7 @@ func TestContinuationsStopAtClaudeCodesCap(t *testing.T) {
 // A message the session was told of before its first Stop, when there was no known way in, is
 // given at that Stop: the Stop is the way in.
 //
-// Kept from the two-device test it replaces (#1010): a session outside T3 with no socket, told of a
-// message by the hook during its first turn, is given it whole at that turn's Stop. A fake is
-// enough, as both are the hook's requests and what they read is the inbox: the message is queued
-// as a sync queues one. The test this replaces started about 220 git: 12 s on a laptop and 51 s on
-// a Windows runner (#1088's baseline).
+// TestTheStopHookKeepsTheTurnGoing has a Stop's messages end to end.
 func TestTheFirstStopGivesWhatWasToldBeforeIt(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -261,16 +254,8 @@ func TestTheFirstStopGivesWhatWasToldBeforeIt(t *testing.T) {
 // keeps the session's ID but starts a conversation that has seen nothing, so it is described again
 // there; a /resume goes back to a conversation that has met it.
 //
-// Kept from the two-device test it replaces (#1010): whether each Stop's message is marked as from
-// a sender already introduced, over a /clear and a /resume that the hook reports for the session's
-// process. A fake is enough, as the mark is made from which conversation the session is in and what
-// that conversation has been given, both the daemon's own: the hook's requests go through handle,
-// each with the process's ID as the hook sends it, and the session follows them as it does a real
-// hook's (followLocked). That a /clear and a /resume are followed with another device watching,
-// names and all, is TestSwitchFollowsTheHooksClaudeID's, and a Stop's messages from one device's
-// send to the other's hook, marked at the second Stop and not the first,
-// TestTheStopHookKeepsTheTurnGoing's. The two devices started about 340 git: 11 s on a laptop and
-// 53 s on a Windows runner (main's run 45142751635).
+// TestSwitchFollowsTheHooksClaudeID follows a /clear and a /resume with another device watching,
+// and TestTheStopHookKeepsTheTurnGoing has a Stop's messages marked end to end.
 func TestTheStopHookDescribesASenderOncePerConversation(t *testing.T) {
 	t.Parallel()
 	const pid = 4242 // the Claude Code process bob's MCP server and hooks run under
@@ -331,16 +316,8 @@ func TestTheStopHookDescribesASenderOncePerConversation(t *testing.T) {
 // A session that isn't in T3 and has no messaging socket can't be put a turn into, so its
 // messages are the hook's notices, as they were, and the daemon says so once.
 //
-// Kept from the two-device test it replaces (#1010): with no way in, the handoff loop's look at
-// the inbox finds nothing to hand over for either of two messages and logs why once, the hook
-// tells of both, and the inbox still holds both. A fake is enough, as the way in is the session's
-// route, which the daemon holds, and the look is the one pushLoop takes of every inbox when a
-// message comes (candidateLocked), which starts a handoff only for what it finds; the messages are
-// queued as a sync queues them. That nothing reaches t3 was the old test's wait on a fake t3 that
-// this session had no route to; here it is that the look finds nothing. A message crossing the bus
-// to a hook's notice is TestSwitchFollowsTheHooksClaudeID's, among many, and a handoff that fails
-// falling back to the notice TestFailedHandoffFallsBackToTheNotice's. The two devices started
-// about 280 git: 9 s on a laptop and 52 s on a Windows runner (main's run 45142751635).
+// TestSwitchFollowsTheHooksClaudeID has a message cross the bus to a hook's notice, and
+// TestFailedHandoffFallsBackToTheNotice a failed handoff fall back to one.
 func TestWithNoWayInMessagesStayNotices(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -374,12 +351,8 @@ func TestWithNoWayInMessagesStayNotices(t *testing.T) {
 }
 
 // Outside T3 with no messaging socket, the Stop hook is the one way in: what came during the turn
-// is given at its end, where before it waited in the inbox.
-//
-// Kept from the two-device test it replaces: a session with no route that has finished a turn is
-// told of a message during its next, and given it whole at that turn's Stop. A fake is enough, for
-// TestTheFirstStopGivesWhatWasToldBeforeIt's reasons; this is the same after a first Stop has been
-// seen. The two devices took 36 s on a Windows runner (main's run 45190341796).
+// is given at its end. TestTheFirstStopGivesWhatWasToldBeforeIt is the same before any Stop has
+// been seen; here one has.
 func TestTheStopHookIsAWayInWithoutASocket(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
@@ -401,13 +374,6 @@ func TestTheStopHookIsAWayInWithoutASocket(t *testing.T) {
 
 // A message the agent read with inbox during the turn isn't given again at its end, and the page's
 // never-wake setting keeps the rest in the inbox, as it keeps them from being turns.
-//
-// Kept from the two-device test it replaces: a Stop gives nothing of a message read with inbox
-// mid-turn, and under never it gives nothing and the message stays in the inbox. A fake is enough,
-// as the inbox and the setting are this device's own; the setting is saved as the page saves it
-// (SetSettings). That a Stop gives what the hook told of, with no such setting, is
-// TestTheStopHookKeepsTheTurnGoing's. The two devices took 20 s on a Windows runner (main's run
-// 45190341796).
 func TestTheStopHookGivesWhatATurnWould(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
