@@ -932,11 +932,6 @@ func (e Env) unregisterClaudeAt(ctx context.Context, hs []agentHome) (did, notes
 	return did, nil, nil
 }
 
-// unregisterCodexAt takes Murmur's server, hook and the hook's trust out of a Codex home.
-func (e Env) unregisterCodexAt(ctx context.Context, hs []agentHome) (did, notes []string, err error) {
-	return e.unregisterCodex(ctx, [][]agentHome{hs})
-}
-
 // codexHooksFile is one hooks.json, read, with Murmur's groups taken out in memory (removeCodexHooks).
 type codexHooksFile struct {
 	path, text, label string

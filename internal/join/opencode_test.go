@@ -119,13 +119,13 @@ func TestRegisterOpenCode2Command(t *testing.T) {
 		}
 		return "", exec.ErrNotFound
 	}
-	if s := sb.openCodeShapeFor(context.Background(), openCodeHome(sb)); !s.v2() {
+	if s := openCodeShapeOf(sb.openCodeMajorFor(context.Background(), openCodeHome(sb))); !s.v2() {
 		t.Error("opencode2 alone on PATH: not OpenCode 2")
 	}
 	h := openCodeHome(sb)
 	h.Bin = filepath.Join(sb.root, "t3", exeName("opencode2"))
 	sb.Run = func(context.Context, string, ...string) (string, error) { return "", errors.New("no") }
-	if s := sb.openCodeShapeFor(context.Background(), h); !s.v2() {
+	if s := openCodeShapeOf(sb.openCodeMajorFor(context.Background(), h)); !s.v2() {
 		t.Error("T3's opencode2: not OpenCode 2")
 	}
 	// T3's command is the one asked, not PATH's.
@@ -136,7 +136,7 @@ func TestRegisterOpenCode2Command(t *testing.T) {
 		}
 		return "1.19.5", nil
 	}
-	if s := sb.openCodeShapeFor(context.Background(), h); s.v2() {
+	if s := openCodeShapeOf(sb.openCodeMajorFor(context.Background(), h)); s.v2() {
 		t.Error("T3's opencode 1.19.5: OpenCode 2")
 	}
 }

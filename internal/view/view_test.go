@@ -121,7 +121,7 @@ func TestHook(t *testing.T) {
 		t.Errorf("one message given whole:\n got %.300q\nwant %.300q", got, Turn(whole))
 	}
 	got := Hook([]proto.MessageView{whole, whole}, []proto.MessageView{line}, 3)
-	if want := Turn(whole) + "\n" + Turn(whole) + "\n" + Notices([]proto.MessageView{line}, 3); got != want {
+	if want := Turn(whole) + "\n" + Turn(whole) + "\n" + notices([]proto.MessageView{line}, 3, InboxTool); got != want {
 		t.Errorf("messages given whole and a notice:\n got %.300q\nwant %.300q", got, want)
 	}
 	if got := Hook([]proto.MessageView{whole}, nil, 2); !strings.HasSuffix(got, "\n["+brand.Product+"] 2 messages unread. "+

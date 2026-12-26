@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -70,20 +69,8 @@ func TestMain(m *testing.M) {
 	os.Setenv(brand.SessionsDirEnv, filepath.Join(home, "sessions"))
 	testgit.Isolate() // HOME keeps out ~/.gitconfig, but not the system's, or a GIT_CONFIG_GLOBAL set already
 	capParallel()
-	started := time.Now()
 	code := m.Run()
 	os.RemoveAll(home)
-	if path := os.Getenv("MURMUR_GIT_STATS"); path != "" && gitStats.ran() { // not for `go test -list`
-		// How git did over the whole run, failing or not, added to the file it names (#513). go test
-		// shows a passing package's output only with -v, so CI prints the file in a step of its own.
-		if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-			// With how many tests ran at once, on how many processors, for a run to be set beside
-			// another (scripts/daemon-test-times.sh, #1008).
-			fmt.Fprintf(f, "git in a test run of %s, %s tests at once on %d processors: %s\n", time.Since(started).Round(time.Second),
-				flag.Lookup("test.parallel").Value, runtime.GOMAXPROCS(0), gitStats.summary(24*time.Hour))
-			f.Close()
-		}
-	}
 	os.Exit(code)
 }
 

@@ -27,9 +27,6 @@ func NamesGenesis(at time.Time) (string, error) {
 var teamGenesis = "No team key yet\n\nThe first device to join makes it, on top of this commit. Written by `" +
 	brand.Command + " init`.\n"
 
-// TeamGenesis is the team ref's first commit's message, for init to write.
-func TeamGenesis() string { return teamGenesis }
-
 // IsTeamGenesisMessage reports whether a commit message is the team genesis's. The message alone
 // says nothing of where the commit sits; IsTeamGenesis does.
 func IsTeamGenesisMessage(msg string) bool {

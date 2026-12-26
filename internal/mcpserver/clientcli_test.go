@@ -57,11 +57,11 @@ func TestCodexRouteNamesTheCodexThatStartedTheServer(t *testing.T) {
 	t.Setenv("T3CODE_HOME", "")
 	codex := abs(t, "codex.exe")
 	startedBy(t, 4242, codex)
-	if r := routeFromEnv("codex"); r != (proto.Route{CodexCLI: codex}) {
+	if r := routeWith("codex", t3Of("codex")); r != (proto.Route{CodexCLI: codex}) {
 		t.Errorf("route %+v, want only the Codex program", r)
 	}
 	t.Setenv("T3CODE_CLI_PATH", "/home/u/.t3/bin/t3")
-	if r := routeFromEnv("codex"); r.CodexCLI != "" {
+	if r := routeWith("codex", t3Of("codex")); r.CodexCLI != "" {
 		t.Errorf("inside T3 the route names Codex's program: %+v", r)
 	}
 }
@@ -93,7 +93,7 @@ func TestMuseRouteNamesTheMuseThatStartedTheServer(t *testing.T) {
 		t.Errorf("route = %+v, want %+v", h.Route, want)
 	}
 	t.Setenv("T3CODE_CLI_PATH", "/t3/bin/t3")
-	if r := routeFromEnv("muse"); r.MuseCLI != "" || r.T3CLI == "" {
+	if r := routeWith("muse", t3Of("muse")); r.MuseCLI != "" || r.T3CLI == "" {
 		t.Errorf("inside T3: %+v", r)
 	}
 }
@@ -104,7 +104,7 @@ func TestRouteNamesTheProgramThatReplacedARunningOne(t *testing.T) {
 	t.Setenv("T3CODE_CLI_PATH", "")
 	codex := abs(t, "codex")
 	startedBy(t, 4242, codex+" (deleted)")
-	if r := routeFromEnv("codex"); r.CodexCLI != codex {
+	if r := routeWith("codex", t3Of("codex")); r.CodexCLI != codex {
 		t.Errorf("the route names %q, want %q", r.CodexCLI, codex)
 	}
 }
@@ -115,14 +115,14 @@ func TestRouteNamesNoProgramThatIsntTheClient(t *testing.T) {
 	for _, exe := range []string{"", abs(t, "node.exe"), abs(t, "bash"), "codex", abs(t, "my-codex-wrapper"),
 		abs(t, "codex-command-runner.exe"), abs(t, "codex-code-mode-host")} {
 		startedBy(t, 4242, exe)
-		if r := routeFromEnv("codex"); r.CodexCLI != "" {
+		if r := routeWith("codex", t3Of("codex")); r.CodexCLI != "" {
 			t.Errorf("started by %q, the route names %q", exe, r.CodexCLI)
 		}
 	}
 	// Another agent's server is not Codex's, whatever started it.
 	startedBy(t, 4242, abs(t, "codex"))
 	for _, agent := range []string{"", "claude-code", "pi", "grok", "muse", "opencode"} {
-		if r := routeFromEnv(agent); r.CodexCLI != "" {
+		if r := routeWith(agent, t3Of(agent)); r.CodexCLI != "" {
 			t.Errorf("agent %q: the route names Codex's program", agent)
 		}
 	}
@@ -136,11 +136,11 @@ func TestOpenCodeRouteNeedsTheSharedServer(t *testing.T) {
 	startedBy(t, 4242, opencode)
 
 	state := openCodeState(t, `{"id":"x","version":"2.2.0","url":"http://127.0.0.1:28894","pid":4242,"password":"p"}`)
-	if r := routeFromEnv("opencode"); r != (proto.Route{OpenCodeCLI: opencode, OpenCodeState: state}) {
+	if r := routeWith("opencode", t3Of("opencode")); r != (proto.Route{OpenCodeCLI: opencode, OpenCodeState: state}) {
 		t.Errorf("route %+v, want only the OpenCode program and its state directory", r)
 	}
 	t.Setenv("T3CODE_CLI_PATH", "/home/u/.t3/bin/t3")
-	if r := routeFromEnv("opencode"); r.OpenCodeCLI != "" {
+	if r := routeWith("opencode", t3Of("opencode")); r.OpenCodeCLI != "" {
 		t.Errorf("inside T3 the route names OpenCode's program: %+v", r)
 	}
 	t.Setenv("T3CODE_CLI_PATH", "")
@@ -152,14 +152,14 @@ func TestOpenCodeRouteNeedsTheSharedServer(t *testing.T) {
 		"a registration without a process":                  `{"url":"http://127.0.0.1:1"}`,
 	} {
 		openCodeState(t, content)
-		if r := routeFromEnv("opencode"); r.OpenCodeCLI != "" || r.OpenCodeState != "" {
+		if r := routeWith("opencode", t3Of("opencode")); r.OpenCodeCLI != "" || r.OpenCodeState != "" {
 			t.Errorf("%s: the route names %q in %q", name, r.OpenCodeCLI, r.OpenCodeState)
 		}
 	}
 
 	openCodeState(t, `{"pid":4242}`)
 	startedBy(t, 4242, abs(t, "node"))
-	if r := routeFromEnv("opencode"); r.OpenCodeCLI != "" {
+	if r := routeWith("opencode", t3Of("opencode")); r.OpenCodeCLI != "" {
 		t.Errorf("started by node, the route names %q", r.OpenCodeCLI)
 	}
 }
@@ -176,7 +176,7 @@ func TestOpenCodeRouteNamesTheDefaultStateDirectory(t *testing.T) {
 	state := filepath.Join(home, ".local", "state")
 	registerOpenCode(t, state, `{"pid":4242}`)
 	t.Setenv("XDG_STATE_HOME", "")
-	if r := routeFromEnv("opencode"); r != (proto.Route{OpenCodeCLI: opencode, OpenCodeState: state}) {
+	if r := routeWith("opencode", t3Of("opencode")); r != (proto.Route{OpenCodeCLI: opencode, OpenCodeState: state}) {
 		t.Errorf("route %+v, want the OpenCode program and %q", r, state)
 	}
 }

@@ -556,7 +556,7 @@ func receipt(m proto.MessageView) string {
 }
 
 // Hook renders what the hook adds to the agent's context: each message the session is given whole
-// while busy (#204), as its turn would read, then the notices of the others (see Notices), if
+// while busy (#204), as its turn would read, then the notices of the others (see notices), if
 // there is anything to tell. "" if there is nothing.
 func Hook(whole, msgs []proto.MessageView, unread int) string {
 	return HookWithInbox(whole, msgs, unread, InboxTool)
@@ -585,13 +585,9 @@ func HookWithInbox(whole, msgs []proto.MessageView, unread int, inbox string) st
 	return strings.Join(parts, "\n")
 }
 
-// Notices renders what the hook shows: a line for each new message, sender and subject, never the
+// notices renders what the hook shows: a line for each new message, sender and subject, never the
 // body, and then how many are unread, if unread is more than 0. With no new messages it is the
 // count alone, which the daemon gives only when it has changed.
-func Notices(msgs []proto.MessageView, unread int) string {
-	return notices(msgs, unread, InboxTool)
-}
-
 func notices(msgs []proto.MessageView, unread int, inbox string) string {
 	var b strings.Builder
 	for _, m := range msgs {

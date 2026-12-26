@@ -161,7 +161,7 @@ func TestStateFromBeforeCommitsLoads(t *testing.T) {
 	}
 	s := &session{id: "s1"}
 	d.mu.Lock()
-	d.creditLocked([]*session{s}, []attrib.Commit{{SHA: "abc", Branch: "main"}}, time.Now())
+	d.creditWithLocked([]*session{s}, []attrib.Commit{{SHA: "abc", Branch: "main"}}, time.Now(), d.subagentsAllowed())
 	d.mu.Unlock()
 	if got := d.st.Commits["s1"]; len(got) != 1 || got[0].SHA != "abc" {
 		t.Errorf("credited %+v", got)
@@ -251,7 +251,7 @@ func TestCreditedCommitsExpireWithTheInbox(t *testing.T) {
 		defer d.mu.Unlock()
 		s := d.sessions["aaaaaa"]
 		if s != nil {
-			d.creditLocked([]*session{s}, []attrib.Commit{{SHA: "c1", Branch: "main"}}, now)
+			d.creditWithLocked([]*session{s}, []attrib.Commit{{SHA: "c1", Branch: "main"}}, now, d.subagentsAllowed())
 			delete(d.sessions, "aaaaaa")
 		}
 		d.st.Stopped["aaaaaa"] = now.Add(-ago)
@@ -276,7 +276,7 @@ func TestCreditedCommitsExpireWithTheInbox(t *testing.T) {
 
 	// Expired but not yet swept, and the session comes back: it doesn't inherit the commits.
 	d.mu.Lock()
-	d.creditLocked([]*session{{id: "aaaaaa"}}, []attrib.Commit{{SHA: "c2", Branch: "main"}}, now)
+	d.creditWithLocked([]*session{{id: "aaaaaa"}}, []attrib.Commit{{SHA: "c2", Branch: "main"}}, now, d.subagentsAllowed())
 	d.st.Stopped["aaaaaa"] = now.Add(-2 * time.Hour)
 	d.newSessionLocked(&proto.Hello{ID: "aaaaaa", ClaudeSession: "claude-x", Cwd: "."}, "claude-code", "", "aaaaaa")
 	left := len(d.st.Commits["aaaaaa"])
@@ -509,7 +509,7 @@ func TestAPanicWhileCreditingIsLoggedAndReleasesTheLock(t *testing.T) {
 		t.Fatalf("git commit: %v\n%s", err, out)
 	}
 	d.mu.Lock()
-	d.st.Commits = nil // creditLocked's write to it panics, as #451's nil map did
+	d.st.Commits = nil // creditWithLocked's write to it panics, as #451's nil map did
 	d.mu.Unlock()
 	end := d.startReq(dir, "t1")
 	end.Op = proto.OpToolEnd

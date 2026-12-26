@@ -198,10 +198,8 @@ func (c *ghCache) close() {
 	c.wg.Wait()
 }
 
-// get returns the events known, oldest first, and starts a listing if they are old.
-func (c *ghCache) get() []GitHubEvent { return c.answer(true) }
-
-// answer is get that starts a listing only if refresh (#1378).
+// answer returns the events known, oldest first, and starts a listing if refresh and they are old
+// (#1378).
 func (c *ghCache) answer(refresh bool) []GitHubEvent {
 	c.mu.Lock()
 	defer c.mu.Unlock()

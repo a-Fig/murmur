@@ -21,7 +21,7 @@ func TestASendToADeviceGroupTwoDevicesShareIsRefused(t *testing.T) {
 		if self != "laptop-1a2b" {
 			d.peers["laptop-1a2b"] = &peer{}
 		}
-		r := d.send(context.Background(), "aaaaaa", proto.Request{To: "group:device-laptop-1a2b", Subject: "which one?"})
+		r := d.sendWith(context.Background(), "aaaaaa", proto.Request{To: "group:device-laptop-1a2b", Subject: "which one?"}, nil)
 		if !strings.Contains(r.Error, "device-laptop-1a2b and laptop-1a2b both have the group group:device-laptop-1a2b") {
 			t.Errorf("on %s, a send to the shared group got %q, want it refused", self, r.Error)
 		}

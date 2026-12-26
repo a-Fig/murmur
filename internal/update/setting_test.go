@@ -110,6 +110,40 @@ func TestReadSetting(t *testing.T) {
 	}
 }
 
+// A git config that can't be read may be the one that turns updates off, so nothing installs until
+// it can be, and the page says why.
+func TestAnUnreadableConfigIsOff(t *testing.T) {
+	path := global(t)
+	gitDir := repo(t)
+	ctx := context.Background()
+	gitConfig(t, "--file", path, updateKey, "false")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, "[broken\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !Off(ctx, noEnv, gitDir) {
+		t.Error("updates are on with a config that turns them off and can't be read")
+	}
+	if s := Read(ctx, noEnv, gitDir, "1.2.3"); s.Effective != ChoiceOff || s.Why != "Off here: git config can't be read." {
+		t.Errorf("Read says %+v", s)
+	}
+	exe := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	Run(runCtx, Options{Version: "1.2.3", GitDir: gitDir, Executable: exe, URL: "http://127.0.0.1:1", OS: "linux", Arch: "amd64",
+		Client: http.DefaultClient, Getenv: noEnv, Every: time.Hour, Log: log.New(&logs, "", 0), Report: func(s Status) { cancel() }}, func() { t.Error("restarted") })
+	if !strings.Contains(logs.String(), "bad config") {
+		t.Errorf("the log doesn't give git's error: %q", logs.String())
+	}
+}
+
 // Set writes the global git config's murmur.update and murmur.channel, and nothing else: not
 // another key, and not the repo's own config, whose override Read still reports.
 func TestSetSetting(t *testing.T) {
@@ -259,7 +293,7 @@ func installed(t *testing.T, srv *httptest.Server, gitDir, running string) strin
 	os.WriteFile(path, []byte("old"), 0o755)
 	original, _ := Identity(path)
 	o := Options{Version: running, GitDir: gitDir, Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Log: log.New(io.Discard, "", 0)}
-	done, _, err := attempt(context.Background(), o, original)
+	done, _, _, err := installFrom(context.Background(), o, original, "")
 	if err != nil {
 		t.Fatal(err)
 	}

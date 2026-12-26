@@ -27,7 +27,7 @@ func (f *fakeRepos) Open(ctx context.Context, id string) (string, error) {
 // startWith is start, with repos and with the server itself to hand.
 func startWith(t *testing.T, repos Repos) (*harness, *Server) {
 	t.Helper()
-	page := NewWithPRs(newFake(), testToken, noPRs)
+	page := NewWithGitHub(newFake(), testToken, noPRs, nil)
 	if repos != nil {
 		page.WithRepos(repos)
 	}

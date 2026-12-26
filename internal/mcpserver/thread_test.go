@@ -251,7 +251,7 @@ func TestAgentInChain(t *testing.T) {
 		"claude from a Kiro thread's shell, Windows": {[]string{"claude.exe", "powershell.exe", "node.exe", "kiro-cli.exe", "T3 Code (Beta).exe"}, true},
 		"claude from a Kiro thread's shell, Linux":   {[]string{"claude", "bash", "node", "kiro-cli", "t3"}, true},
 	} {
-		got := agentInChain(len(c.chain), func(i int) (string, string, bool) {
+		got := agentInChainFor("", len(c.chain), func(i int) (string, string, bool) {
 			return c.chain[i], "", c.chain[i] != ""
 		})
 		if got != c.want {

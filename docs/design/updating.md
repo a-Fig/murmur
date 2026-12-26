@@ -38,10 +38,8 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
   - **Cleanup.** Every check, even with updates off, removes staged files a kill left behind and
     backups nothing runs any more (`mur.exe.old-1a2b3c4d` is `install.ps1`'s; Windows only). A
     backup a process still runs (an MCP server may, for days) stays until a check after it ends
-    (#1171). An installer backup that is still a second name of the binary in place stays, and so do
-    all while no binary is in place: that is a half-stopped install. The next `install.ps1`
-    restores the newest as `mur.exe` first, and removes none until the new `mur.exe` is in place
-    (#1198).
+    (#1171). While no binary is in place, all backups stay: that is a half-stopped install, and the
+    next `install.ps1` restores the newest as `mur.exe` first (#1198).
   - **Locking.** `mur.exe.update.lock`, beside the executable, is held for a whole update, downloads
     included, and serializes clones sharing an install. `install.ps1` takes it for its swap: it
     waits ten seconds, then says so and changes nothing (#1198).
@@ -70,20 +68,10 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
     replace), the daemon goes on watching, since there, after a sudo install to `/usr/local/bin`
     say, only an installer puts a new binary in place. Its report says so (`Status.Stopped`).
   - **The stopped lookup** (#1344). A stopped daemon also looks for a newer release as it stops and
-    then hourly, so About can say how to install it. Without it, where the update lock can't be
-    taken, the install fails before it looks, and About would say "Up to date".
-    - `lookStopped` never tries the install or the lock, and doesn't clear `Failed` or `Stopped`.
-    - It uses the machine's shared answers, timed from the age of the answer it took (`nextCheck`),
-      so each endpoint is asked about once an hour: on stable one request; on nightly one per 100
-      releases, plus one for the latest stable when a nightly is held back. A failed request is
-      retried after 5 minutes (`sharedFailLife`).
-    - It ignores changed settings and other daemons' answers. With updates off it looks all the
-      same; with `MURMUR_NO_UPDATE` it asks nothing.
-    - It records what it finds in the clone's `latest.json`, making `.git/murmur` if needed. A
-      daemon still running after `mur join --leave` or `mur uninstall` stops within about a second,
-      when it finds `joined.json` gone.
-    - It covers an unwritable binary folder (permission error, `EROFS`, or on Windows a binary
-      marked read-only, #1545) and a file system with no hard links.
+    then hourly, even with updates off, so About can say how to install it (`lookStopped`). It goes by
+    the machine's shared answers and asks nothing with `MURMUR_NO_UPDATE`. This covers an unwritable
+    binary folder (permission error, `EROFS`, or on Windows a binary marked read-only, #1545) and a
+    file system with no hard links.
   - **What the watch misses.** An update at another path, as where Homebrew or Nix points a link at
     a new one, and one written over the same file. Restart each clone's daemon by hand. A
     development build doesn't watch.
@@ -123,13 +111,8 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
   they are off here or the last attempt failed, About offers "Update now". It asks the updater for
   one check that installs even while updates are off (`Options.Install`), through the same verified
   download, rename and restart as an automatic update, and leaves the setting as it was.
-  - The page sends the version it showed, and the updater installs only that one. If GitHub now has
-    another (a newer release, or a stable one where a nightly was shown before the channel
-    changed), it installs nothing, and the row shows the release it found, or no "X is out" if that
-    one isn't newer than the one running. With updates on, a newer one installs on its own at the
-    next check, 10 s later.
-  - The request returns at once; the row says "Installing it", then "Installed" with Restart now,
-    or why it failed.
+  - The updater installs only the version the page showed. If GitHub now has another, it installs
+    nothing, and the row shows the release it found.
   - *Not offered* while updates are on and working (they install it within the hour, or at once
     after a change), while an update waits for its restart, once this daemon's updater has stopped
     installing (nothing would act on it), or while `MURMUR_NO_UPDATE` is set, which may mean
@@ -144,13 +127,10 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
       installer's copy isn't offered: `mur join` wrote its path into each agent's MCP entry and
       hooks, which the installer doesn't rewrite.
     - With `MURMUR_NO_UPDATE` it says neither; `mur version` follows the same rule.
-  - *With updates off* (#1099), the updater still checks on the same schedule (start, hourly, when
-    the page asks; at least 10 s apart). An Off check reads which release a check with updates on
-    would install, records it (`latest.json`) and reports it, then stops: it downloads nothing,
-    takes no lock and writes no config (`look`). So a clone with updates off still shows "X is out"
-    and the button. Off means "don't install on your own", not "no network".
-    `TestOffChecksButNeverInstalls` fails if an Off check downloads a release or replaces the
-    binary. `MURMUR_NO_UPDATE` means no checks at all.
+  - *With updates off* (#1099), the updater still checks on the same schedule and records what it
+    finds, but downloads nothing, takes no lock and writes no config (`look`), so a clone with updates
+    off still shows "X is out" and the button. Off means "don't install on your own", not "no network".
+    `MURMUR_NO_UPDATE` means no checks at all.
 - **The setting** (#1045, Tyler, 2026-11-22) is one per machine: Off, On (stable releases, the
   default) or On, nightly (prereleases and nightlies too), in Settings' About and as `mur updates
   [off|on|nightly]`. It is the global git config, since one binary serves every clone: Off is
@@ -182,6 +162,5 @@ nothing). A network failure waits for the next hour. A development build (`-dev`
   - *Legacy keys* (#1197, #1212, #1413). v0.5.4 to v0.5.6 also wrote the global `murmur.channel`
     `prerelease-held` and `murmur.updateBack`. Nothing writes them now; a config that has them
     reads as before, and the updater takes both off with the hold.
-- **What the checksum proves.** It catches corruption or a download inconsistent with the release,
-  not who published it: a compromised GitHub account, or a release with a replaced checksum file,
-  gets through. Release signing is #193.
+- **What the checksum proves** is in [releasing.md](../releasing.md#installing-from-a-release). We
+  don't sign releases (#193, not planned).

@@ -69,7 +69,7 @@ var (
 	WaitDelay   = 5 * time.Second
 )
 
-// maxStderr is how much of the command's standard error run keeps: firstLine reads only the first
+// maxStderr is how much of the command's standard error run keeps: FirstLine reads only the first
 // line that isn't blank, and a client that printed a lot would otherwise grow the daemon with it.
 const maxStderr = 8 << 10
 
@@ -215,7 +215,7 @@ func run(parent context.Context, name, exe string, args, env []string, text stri
 		case ctx.Err() != nil:
 			return fmt.Errorf("%s took over %s", name, timeout)
 		}
-		if line := firstLine(errOut.String(), text); line != "" {
+		if line := FirstLine(errOut.String(), text); line != "" {
 			return fmt.Errorf("%s: %v: %s", name, err, line)
 		}
 		return fmt.Errorf("%s: %v", name, err)
@@ -303,10 +303,10 @@ func (c *cappedBuffer) String() string {
 	return string(b)
 }
 
-// firstLine is the first line of what the command printed that isn't blank, kept short, and "" if
+// FirstLine is the first line of what the command printed that isn't blank, kept short, and "" if
 // it quotes the start of text: an error is logged, and a message's text shouldn't be. A line that
-// quoted only a later part of the text would get through; neither command was seen to quote any.
-func firstLine(s, text string) string {
+// quoted only a later part of the text would get through; no command was seen to quote any.
+func FirstLine(s, text string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			if quoted := firstWords(text); quoted != "" && strings.Contains(line, quoted) {

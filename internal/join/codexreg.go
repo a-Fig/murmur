@@ -8,11 +8,6 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 )
 
-// registerCodex registers in the Codex home of the process's own environment.
-func (e Env) registerCodex() (did []string, fresh bool, err error) {
-	return e.registerCodexAt(e.defaultHome(agents[1]))
-}
-
 // registerCodexAt puts Murmur's MCP server in the config.toml of Codex home h, for this user in
 // every project. fresh reports whether the file changed. Codex isn't touched on a machine that has
 // neither its command nor the home directory.

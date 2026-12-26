@@ -1,9 +1,6 @@
 # Pictures in a pull request
 
-A pull request that changes something a person sees (the `mur ui` page, the site under `site/`,
-terminal output) shows it in its body: a screenshot of the before and the after, and a GIF when the
-change moves or responds to input (Tyler's rule, 2026-11-08). A reviewer judges a layout from a
-picture faster than from a diff.
+How the before, the after and the GIF that `CLAUDE.md` asks for get into a pull request's body.
 
 ## Getting a picture into the body
 
@@ -31,29 +28,13 @@ Paste the printed lines under `## Screenshots` in the body. Things worth knowing
 
 ## Taking the pictures
 
-**A page.** `playwright-core` drives a Chromium; `npx playwright install chromium` fetches one, and
-`executablePath` points at one you already have if its version differs from the one `playwright-core`
-expects. Take the before from a build of the PR's base commit (`git worktree add ../base <sha>`),
-the after from the branch, with the same data and window size so the two compare.
+Take the before from a build of the PR's base commit (`git worktree add ../base <sha>`), the after
+from the branch, with the same data and window size so the two compare. `playwright-core` can take
+both; `executablePath` points it at a Chromium you already have. For terminal output, put the text in
+a `<pre>` on a dark page and screenshot that.
 
-```js
-import { chromium } from 'playwright-core';
-const browser = await chromium.launch();           // or { executablePath: '/path/to/chrome' }
-const page = await browser.newPage({ viewport: { width: 1100, height: 700 }, deviceScaleFactor: 2 });
-await page.goto(url);                               // the address `mur ui` prints, or the site's dev server
-await page.screenshot({ path: 'after.png' });       // fullPage: true for a long page
-await browser.close();
-```
-
-**Something that moves.** Record a video from Playwright (`recordVideo` on `browser.newContext`, then
-`await context.close()` writes the file), then turn it into a GIF with a palette so the colors hold:
+`ffmpeg` turns a recording into a GIF, with a palette so the colors hold:
 
 ```sh
 ffmpeg -i recording.webm -vf "fps=12,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" move.gif
 ```
-
-Trim the recording to the change itself (`-ss 1 -t 4` before `-i`), and lower `fps` or `scale` if the
-file is large.
-
-**Terminal output.** Put the text in a `<pre>` on a dark page and screenshot that with the same
-code, so before and after match.
