@@ -12,6 +12,7 @@ import { render, setView } from "./render.js";
 import { setDrawer, closeRepoMenu } from "./sidebar.js";
 import { closeTagMenu, closeProfile } from "./tags.js";
 import { markOpenRead } from "./messages.js";
+import { closeDialog } from "./picker.js";
 import { closeViewer, attach } from "./files.js";
 import { refreshPreferences } from "./preferences.js";
 import { sleep } from "./sleep.js";
@@ -45,22 +46,26 @@ document.addEventListener("drop", (e) => {
   if (key && files.length) attach(key, files.filter(Boolean));
 });
 
-// Escape closes the tag menu wherever the focus is, even on the page's body.
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && ui.viewer && !e.defaultPrevented) {
+// Escape closes a dialog or a menu wherever the focus is, even on the page's body.
+function closeOnEscape(e) {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (closeDialog()) {
+    e.preventDefault(); // this Escape was the dialog's; the phone's drawer under it stays open
+  } else if (ui.viewer) {
     e.preventDefault(); // a click on the picture leaves the focus on the page's body
     closeViewer();
-  } else if (e.key === "Escape" && ui.tagMenu && !e.defaultPrevented) {
-    e.preventDefault(); // this Escape was the menu's; the phone's drawer under it stays open
+  } else if (ui.tagMenu) {
+    e.preventDefault(); // as for the dialogs
     closeTagMenu();
-  } else if (e.key === "Escape" && ui.repoMenu && !e.defaultPrevented) {
-    e.preventDefault(); // the drawer under it stays open, as under the tag menu
+  } else if (ui.repoMenu) {
+    e.preventDefault();
     closeRepoMenu();
-  } else if (e.key === "Escape" && ui.profile && !e.defaultPrevented) {
-    e.preventDefault(); // as for the menus
+  } else if (ui.profile) {
+    e.preventDefault();
     closeProfile();
   }
-});
+}
+document.addEventListener("keydown", closeOnEscape);
 window.addEventListener("hashchange", () => {
   if (location.hash.includes("token=") || location.hash.includes("key=")) start();
   else setView(location.hash.slice(1));
