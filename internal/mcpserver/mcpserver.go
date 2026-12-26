@@ -75,11 +75,9 @@ func Run(ctx context.Context, opt Options) error {
 // Serve is Run over any transport.
 //
 // The user registers this server once, for every repo they open, so it starts in repos they never
-// joined. There it must do nothing: no tools, no daemon, no ref written, nothing sent. It is "on"
-// only while Place.Joined says this user joined in this clone (which join records only in a repo
-// that was set up), checked from a file every Poll, so a join mid-session turns it on (the tools
-// appear through tools/list_changed) and a leave turns it off. Each step that would reach the daemon
-// asks again first.
+// joined, where it must do nothing (activation.go). It is "on" only while Place.Joined says this
+// user joined in this clone, checked from a file every Poll, so a join mid-session turns it on (the
+// tools appear through tools/list_changed) and a leave turns it off.
 func Serve(ctx context.Context, opt Options, t mcp.Transport) error {
 	cwd := opt.Dir
 	if cwd == "" {
@@ -104,9 +102,9 @@ func Serve(ctx context.Context, opt Options, t mcp.Transport) error {
 		sopts.Instructions = Instructions // fixed at initialize
 	}
 	s.srv = mcp.NewServer(&mcp.Implementation{Name: brand.MCPServer, Version: opt.Version}, sopts)
-	// The work below can be starting a daemon (on Windows through WMI, which takes seconds) with the
-	// clone's daemon.log open. Serve doesn't return while it runs, so a caller that removes the
-	// clone once Serve has returned, as a test does with its temporary one, finds nothing using it.
+	// The work below can be starting a daemon (seconds, on Windows through WMI) with the clone's
+	// daemon.log open. Serve doesn't return while it runs, so a test can remove its temporary clone
+	// then.
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		s.mu.Lock()

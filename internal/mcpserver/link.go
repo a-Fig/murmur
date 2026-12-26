@@ -45,16 +45,15 @@ type link struct {
 	// (holdFirstHello); made on first use, and nativeClosed says it is closed.
 	nativeSeen   chan struct{}
 	nativeClosed bool
-	// looked is closed once the server, inside T3, has looked for the thread of the native ID it was
-	// last given and told the daemon what it found; nil until a tool call gives one (see
-	// classifyFirst).
+	// looked is closed once the server, inside T3, has looked for native's thread and told the
+	// daemon what it found; nil until a tool call gives native (see classifyFirst).
 	looked chan struct{}
 	// readThread is the T3 thread the daemon's last reply to a hello or a route said it had read; ""
 	// if none has (see classifyFirst).
 	readThread string
-	// retry is closed once the session has looked for the thread of native again, and told the
-	// daemon, after the first look failed to get it classified; nil until a call starts that (see
-	// classifyFirst), and again for a new native ID or a new registration with the daemon.
+	// retry is closed once the session has looked for native's thread again and told the daemon,
+	// after the first look failed to get it classified; nil until a call starts that (see
+	// classifyFirst), and again for a new native ID or registration.
 	retry chan struct{}
 	// named is the conversation Cursor's hook named for this session's client, "" until it has
 	// (here.Named, #921), and shared where the client runs other servers of Cursor's too, and so no
@@ -148,9 +147,8 @@ func (l *link) sendRoute(ctx context.Context, id string, route proto.Route) {
 		l.mu.Unlock()
 		return
 	}
-	// The daemon didn't take it: most likely one left running by an older mur that has no such request.
-	// The session works without, but its messages arrive as notices and not as turns, which is worth
-	// one line for whoever wonders why.
+	// The daemon didn't take it: most likely one left running by an older mur that has no such
+	// request. Messages then arrive as notices and not as turns, which is worth one line.
 	l.mu.Lock()
 	first := !l.routeWarned
 	l.routeWarned = true
@@ -206,16 +204,12 @@ var codexFirstCallWait = time.Second
 var cursorNameWait, cursorNamePoll = 2 * time.Minute, 100 * time.Millisecond
 
 // holdForName keeps a Cursor session from registering until its hook has named the conversation
-// (here.Named), for up to cursorNameWait, and then registers it by that name's ID, as Muse's and
-// Grok's servers register by the ID in their environment: the same conversation, resumed in
-// another process, is the same session, with its name and its unread messages. Cursor gives its
-// MCP servers no ID of its own (cursor.go in internal/hook). A session not named by then registers
-// under an ID of its own, and the daemon still pairs it with its hook through the process
-// (agentHookSessionsLocked). Held, the session isn't on the mesh: before a resumed chat's first
-// prompt, or where the hook doesn't run. One of several in its process doesn't wait, and a tool
-// call ends the wait: the call waits for the registration, and the hook that names the chat runs
-// only after it (headless `agent -p` can start the chat before the server is up). A session
-// registered unnamed goes on looking (awaitLateName).
+// (here.Named), for up to cursorNameWait, and then registers it by that name's ID, so the same
+// conversation resumed in another process is the same session. Cursor gives its MCP servers no ID
+// of its own (cursor.go in internal/hook). A session not named by then registers under an ID of its
+// own, the daemon pairs it with its hook through the process (agentHookSessionsLocked), and it goes
+// on looking (awaitLateName). One of several in its process doesn't wait, and a tool call ends the
+// wait: the call waits for the registration, and the hook that names the chat runs only after it.
 func (l *link) holdForName(ctx context.Context) {
 	if l.named == nil {
 		return
@@ -317,12 +311,10 @@ func (l *link) nativeSeenLocked() chan struct{} {
 	return l.nativeSeen
 }
 
-// holdFirstHello keeps a Codex session outside T3 from registering until a tool call has said
-// which thread it is, for up to codexFirstCallWait. Codex starts a subagent's MCP server only
-// for the subagent's first call to one of its tools, and that call comes within milliseconds and
-// says the thread is a subagent's (Codex 0.164 and 0.167, 2026-11-12, #487). Held, the server
-// registers as a child, so the subagent is never listed. A person's thread gets its server when
-// the thread starts, with no call, and registers a moment later than it did.
+// holdFirstHello keeps a Codex session outside T3 from registering until a tool call has said which
+// thread it is, for up to codexFirstCallWait. Codex starts a subagent's MCP server only for the
+// subagent's first call to one of its tools, which says the thread is a subagent's (Codex 0.164 and
+// 0.167, 2026-11-12, #487). Held, the server registers as a child, so the subagent is never listed.
 func (l *link) holdFirstHello(ctx context.Context) {
 	l.mu.Lock()
 	hold := l.hello.Agent == "codex" && l.hello.T3CLI == "" && l.native == ""
@@ -381,11 +373,10 @@ func (l *link) run(ctx context.Context) {
 					if byThread {
 						// The thread's session is live and stays so: this process isn't the
 						// thread's own (a claude or agy run from the thread's shell inherits
-						// T3CODE_THREAD_ID), or the thread's last provider session hasn't let
-						// go. It is a session of its own, whose thread T3's database may name,
-						// as before #642.
-						// The conversation it left goes too, or it would wait out its address a
-						// second time.
+						// T3CODE_THREAD_ID), or the thread's last provider session hasn't let go.
+						// It is a session of its own, whose thread T3's database may name. The
+						// conversation it left goes too, or it would wait out its address a second
+						// time.
 						l.hello.ByThread, l.hello.T3Thread, l.hello.From = false, "", ""
 						if l.hello.Native != "" {
 							l.hello.ID = nativeID(l.hello.Native)
@@ -393,8 +384,8 @@ func (l *link) run(ctx context.Context) {
 							l.hello.ID = sessionID(l.hello.ClaudeSession)
 						}
 					} else if l.hello.From != "" {
-						// The session Pi left is live still, past the wait: the session is one
-						// of its own, at the ID made from its file, as before #1145.
+						// The session Pi left is live still, past the wait: this one is a session
+						// of its own, at the ID made from its file.
 						l.hello.From = ""
 					} else {
 						l.hello.ID = bus.RandHex(6)
@@ -433,11 +424,9 @@ func (l *link) run(ctx context.Context) {
 		}
 		l.mu.Lock()
 		l.noteReadLocked(h.Route, resp)
-		// A retry belongs to one registration (#1000). One used before this hello was told to a
-		// daemon that has gone, or found the link down and told none, so if this reply says the
-		// daemon couldn't read the thread, the first changing call after it looks again. It is
-		// cleared here, before the link is up, and not when the connection ends: a call that got
-		// past the wait just before the drop may yet use one up while the link is down.
+		// A retry belongs to one registration (#1000). It is cleared here, before the link is up,
+		// and not when the connection ends: a call that got past the wait just before the drop may
+		// yet use one up while the link is down.
 		l.retry = nil
 		l.hello.Reconnect = true // any later hello is a reconnection
 		if _, id := bus.SplitAddr(resp.Self); (h.ByThread || h.TakesSelf) && id != "" {
@@ -448,12 +437,11 @@ func (l *link) run(ctx context.Context) {
 		}
 		l.mu.Unlock()
 		l.learn(resp.ClaudeSession)
-		// The route may have changed after this hello was made, when tellRoute had no session to tell:
-		// the daemon hasn't got it. A subagent's call that came meanwhile, or a T3 thread found then, is
-		// told before the link is up, so the call, which waits for this registration, goes on after the
-		// daemon has made the session a child or read whether its thread is a delegate's (#487, #966).
-		// The route is checked again in the hold of mu that puts the link up: one changed after that
-		// finds the link up, and its tellRoute sends it before the call goes on.
+		// The route may have changed after this hello was made, when tellRoute had no session to
+		// tell. A subagent's call or a T3 thread found meanwhile is told before the link is up, so
+		// the call, which waits for this registration, goes on after the daemon knows (#487, #966).
+		// The route is checked again in the hold of mu that puts the link up: one changed after
+		// that finds the link up, and its tellRoute sends it before the call goes on.
 		told := h.Route
 		l.routeMu.Lock()
 		for {
