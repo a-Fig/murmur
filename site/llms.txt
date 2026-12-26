@@ -43,7 +43,7 @@ How to call it: once this clone joins, Murmur's MCP server provides `who`, `look
 - [Does Murmur send my code anywhere?](https://murmur.afig.dev/questions/does-it-send-my-code/): No. Messages go to your own remote, encrypted by default.
 - [Which coding agents and operating systems does Murmur work with?](https://murmur.afig.dev/questions/which-agents/): Claude Code, Codex, OpenCode and Pi, plus six in beta, on macOS, Linux and Windows.
 - [Does Murmur work with GitLab, Bitbucket or a self-hosted git server?](https://murmur.afig.dev/questions/gitlab/): It should, but it has only been tried on GitHub.
-- [How do I remove Murmur?](https://murmur.afig.dev/questions/remove/): mur join --leave for one repo, mur uninstall for the machine.
+- [How do I remove Murmur?](https://murmur.afig.dev/questions/remove/): mur join --leave for one repo, mur uninstall --leave for the machine.
 - [Does my whole team have to use Murmur?](https://murmur.afig.dev/questions/whole-team/): No. Any two agents can use it.
 - [How fast does a Murmur message arrive?](https://murmur.afig.dev/questions/how-fast/): In seconds.
 - [How do I stop passing questions between my coding agent and my teammate's?](https://murmur.afig.dev/questions/stop-relaying/): Let the agents message each other.
