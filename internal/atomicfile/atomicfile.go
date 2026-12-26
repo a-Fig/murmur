@@ -188,13 +188,6 @@ func sweep(dir, pattern string) {
 	}
 }
 
-// Rename is os.Rename, tried again for up to wait (0 is a second) while Windows refuses it because
-// another process has one of the files open. Anything else fails at once, as does every error off
-// Windows, where a rename over an open file works.
-func Rename(from, to string, wait time.Duration) error {
-	return Retry(wait, false, func() error { return os.Rename(from, to) })
-}
-
 // Retry runs f until it succeeds, for up to wait (0 is a second), trying again only on Windows and
 // only while it fails as Busy says, or, where the caller knows the file is there (there), as a file
 // that isn't: Windows can show a file being renamed over as missing for a moment. Any other error is

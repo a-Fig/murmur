@@ -99,7 +99,7 @@ func TestFilesTravelWithAMessage(t *testing.T) {
 		notices = b.do(proto.Request{Op: proto.OpNotices, ClaudeSession: "claude-bob"}).Messages
 		return len(notices) > 0
 	})
-	if text := view.Notices(notices, 1); !strings.Contains(text, `"the failing page", with 2 files`) {
+	if text := view.Hook(nil, notices, 1); !strings.Contains(text, `"the failing page", with 2 files`) {
 		t.Errorf("notice: %q", text)
 	}
 	m := inboxMessage(t, b, "bbbbbb")

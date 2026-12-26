@@ -227,7 +227,7 @@ type harness struct {
 
 func start(t *testing.T, src Source, lookup LookupPRs) *harness {
 	t.Helper()
-	srv := httptest.NewServer(NewWithPRs(src, testToken, lookup))
+	srv := httptest.NewServer(NewWithGitHub(src, testToken, lookup, nil))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)
 	return &harness{t: t, srv: srv, port: u.Port()}
@@ -294,7 +294,7 @@ func noCORS(t *testing.T, resp *http.Response) {
 // refused too. The table is every /api/ route web.go registers, so a new one can't be left out.
 func TestTokenRequired(t *testing.T) {
 	f, u := newFake(), &fakeUpdates{}
-	server := NewWithPRs(f, testToken, noPRs)
+	server := NewWithGitHub(f, testToken, noPRs, nil)
 	server.WithUpdates(u)
 	srv := httptest.NewServer(server)
 	t.Cleanup(srv.Close)
@@ -383,7 +383,7 @@ func TestTokenRequired(t *testing.T) {
 		resp.Body.Close()
 	}
 	// An empty token configured is no token: nothing gets in.
-	empty := httptest.NewServer(NewWithPRs(newFake(), "", noPRs))
+	empty := httptest.NewServer(NewWithGitHub(newFake(), "", noPRs, nil))
 	defer empty.Close()
 	req, _ = http.NewRequest("GET", empty.URL+"/api/state", nil)
 	req.Header.Set("Authorization", "Bearer ")
@@ -483,7 +483,7 @@ func TestHostCheck(t *testing.T) {
 	// Without a listener's address to compare against, nothing is accepted.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/", nil)
-	NewWithPRs(newFake(), testToken, noPRs).ServeHTTP(rec, req)
+	NewWithGitHub(newFake(), testToken, noPRs, nil).ServeHTTP(rec, req)
 	if rec.Code != http.StatusMisdirectedRequest {
 		t.Errorf("request with no local address: %d, want 421", rec.Code)
 	}

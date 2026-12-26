@@ -135,7 +135,7 @@ func newPRCache(lookup LookupPRs) *prCache {
 	return &prCache{lookup: lookup, ctx: ctx, cancel: cancel}
 }
 
-// close cancels the listing in flight and returns once it has ended. Later gets start none.
+// close cancels the listing in flight and returns once it has ended. Later answers start none.
 func (c *prCache) close() {
 	c.mu.Lock()
 	c.closed = true
@@ -144,12 +144,10 @@ func (c *prCache) close() {
 	c.wg.Wait()
 }
 
-// get returns what is known of each branch's PR, leaving out branches with none, and starts a
-// listing if the last is old. With no branch to show a PR for, it asks GitHub nothing.
-func (c *prCache) get(branches []string) map[string]PR { return c.answer(branches, true) }
-
-// answer is get that starts a listing only if refresh: a page nobody can see is answered from what
-// is held, so it doesn't spend the person's GitHub allowance (#1378).
+// answer returns what is known of each branch's PR, leaving out branches with none, and starts a
+// listing if refresh and the last is old. With no branch to show a PR for, it asks GitHub nothing.
+// A page nobody can see doesn't refresh: it is answered from what is held, so it doesn't spend the
+// person's GitHub allowance (#1378).
 func (c *prCache) answer(branches []string, refresh bool) map[string]PR {
 	out := map[string]PR{}
 	wanted := false

@@ -235,24 +235,6 @@ func TestAfterClearInT3TheThreadAndTheOldConversationShareAName(t *testing.T) {
 	}
 }
 
-// lateT3Import has T3 import conversation claude, whose name is name, into thread: its server, of
-// process pid, registers at id before it knows the thread, as one made from the Claude session
-// is, finds the thread, and stops, its stop the nth the daemon has logged for id.
-func lateT3Import(t *testing.T, b *device, id string, pid int, claude, thread, name string, n int) {
-	t.Helper()
-	conn, resp, err := b.c.Hello(context.Background(), proto.Hello{ID: id, Agent: "claude-code in T3", ClaudeSession: claude, ClientPID: pid})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	b.nameIs(resp.Self, name)
-	if r := b.do(proto.Request{Op: proto.OpRoute, Session: id, Route: &proto.Route{T3Thread: thread, T3CLI: "/opt/t3/bin/t3"}}); r.Error != "" {
-		t.Fatalf("route: %s", r.Error)
-	}
-	conn.Close()
-	eventually(t, resp.Self+" to stop", func() bool { return busLines(b, resp.Self, "stopped") == n })
-}
-
 // Of two MCP servers of one command-line process on a conversation, the later is a session of its
 // own, with its own name (#38). When T3 goes on with the conversation, the first gives it up, and
 // the later keeps its name and what it has unread (Sol's review of 7e4ead79).

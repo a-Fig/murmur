@@ -37,7 +37,7 @@ func TestHoldIsReadAgainstTheDownload(t *testing.T) {
 			os.WriteFile(exe, []byte("old"), 0o755)
 			original, _ := Identity(exe)
 			o := Options{Version: "1.2.4", GitDir: gitDir, Executable: exe, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Getenv: noEnv, Log: log.New(io.Discard, "", 0)}
-			done, _, err := install(context.Background(), o, original, asked)
+			done, _, _, err := installFrom(context.Background(), o, original, asked)
 			if b, _ := os.ReadFile(exe); done || string(b) != "old" {
 				t.Fatalf("installed %q, the nightly gone back from (err %v)", b, err)
 			}

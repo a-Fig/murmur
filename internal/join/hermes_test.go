@@ -330,14 +330,14 @@ func TestRefreshHermes(t *testing.T) {
 	}
 	current := read(t, init)
 	write(t, init, strings.Replace(current, "def register(ctx):", "def register(ctx):  # older", 1))
-	if did, err := refreshHermesAt(sb.HermesHome, sb.Exe); err != nil || !did || read(t, init) != current {
+	if _, did, err := refreshHermesStatusAt(sb.HermesHome, sb.Exe); err != nil || !did || read(t, init) != current {
 		t.Errorf("did=%v err=%v", did, err)
 	}
-	if did, err := refreshHermesAt(sb.HermesHome, other); err != nil || did {
+	if _, did, err := refreshHermesStatusAt(sb.HermesHome, other); err != nil || did {
 		t.Errorf("another binary's: did=%v err=%v", did, err)
 	}
 	write(t, init, "# mine\n")
-	if did, err := refreshHermesAt(sb.HermesHome, sb.Exe); err != nil || did || read(t, init) != "# mine\n" {
+	if _, did, err := refreshHermesStatusAt(sb.HermesHome, sb.Exe); err != nil || did || read(t, init) != "# mine\n" {
 		t.Errorf("the user's: did=%v err=%v", did, err)
 	}
 }

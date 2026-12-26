@@ -12,7 +12,7 @@ import (
 
 func startAllRepos(t *testing.T, path string, changed func() error) *harness {
 	t.Helper()
-	page := NewWithPRs(newFake(), testToken, noPRs)
+	page := NewWithGitHub(newFake(), testToken, noPRs, nil)
 	if path != "" {
 		page.WithAllRepos(path, changed)
 	}

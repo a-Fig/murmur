@@ -72,15 +72,11 @@ var agentAbove = func(agent string) bool {
 	})
 }
 
-// agentInChain is agentAbove's walk over n processes, the client first, each read by at: its
-// program's path, its comm (or ""), and whether it could be read. The client itself is skipped.
-func agentInChain(n int, at func(i int) (exe, comm string, ok bool)) bool {
-	return agentInChainFor("", n, at)
-}
-
-// agentInChainFor is agentInChain for agent's MCP server. Kiro CLI 3.4.0 runs its V3 engine in
-// node (acp-server.js) under kiro-cli, and node spawns stdio MCP servers directly; for
-// agent == "kiro", that kiro-cli parent of node is the client itself, not an enclosing agent.
+// agentInChainFor is agentAbove's walk over n processes for agent's MCP server, the client first,
+// each read by at: its program's path, its comm (or ""), and whether it could be read. The client
+// itself is skipped. Kiro CLI 3.4.0 runs its V3 engine in node (acp-server.js) under kiro-cli, and
+// node spawns stdio MCP servers directly; for agent == "kiro", that kiro-cli parent of node is the
+// client itself, not an enclosing agent.
 func agentInChainFor(agent string, n int, at func(i int) (exe, comm string, ok bool)) bool {
 	start := min(1, n)
 	if agent == "kiro" && n >= 2 {
@@ -170,13 +166,11 @@ var nativeEnv = map[string]string{"muse": "MUSE_SESSION_ID", "pi": "MURMUR_PI_SE
 // nativeID is the session's Murmur ID made from its client's own (proto.NativeID).
 func nativeID(native string) string { return proto.NativeID(native) }
 
-// routeFromEnv is what this process's environment says about reaching its client: inside T3, T3's
+// routeWith is what this process's environment says about reaching its client: inside T3, T3's
 // command line; in Claude Code, Pi and OpenCode 1, a messaging socket and the token for it; for
 // Codex and OpenCode 2 outside T3, the client's own program, whose command line takes a message
-// (#135, package clientcli). The daemon keeps all of this to itself (see proto.Route).
-func routeFromEnv(agent string) proto.Route { return routeWith(agent, t3Of(agent)) }
-
-// routeWith is routeFromEnv, with what t3Of found.
+// (#135, package clientcli). The daemon keeps all of this to itself (see proto.Route). t3 is what
+// t3Of found.
 func routeWith(agent string, t3 t3Seen) proto.Route {
 	r := proto.Route{T3CLI: t3.cli, T3Home: os.Getenv("T3CODE_HOME")}
 	switch {

@@ -107,13 +107,6 @@ func isKiroHookFile(b []byte) bool {
 	return err == nil && bytes.Equal(norm, want)
 }
 
-// isKiroHookCommand says cmd has one of the exact `<mur> hook kiro` shapes kiroHookCommand writes
-// (sh single-quoted, Windows bare-safe, or cmdQuotePath-quoted), with Murmur's binary as the command.
-func isKiroHookCommand(cmd string) bool {
-	exe, ok := parseKiroHookCommand(cmd)
-	return ok && isMurBinary(exe)
-}
-
 // parseKiroHookCommand extracts the executable path from a canonical `<exe> hook kiro` command
 // written by kiroHookCommand (sh single-quoted, Windows bare-safe, or cmdQuotePath-quoted).
 func parseKiroHookCommand(cmd string) (string, bool) {

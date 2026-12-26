@@ -260,11 +260,6 @@ var hermesExeLine = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^MUR = ("(?:[^"\\]|\\.)*")\s*$`)
 })
 
-func refreshHermesAt(dir, exe string) (bool, error) {
-	_, ok, err := refreshHermesStatusAt(dir, exe)
-	return ok, err
-}
-
 func refreshHermesStatusAt(dir, exe string) (ready, updated bool, err error) {
 	if dir == "" {
 		return false, false, nil

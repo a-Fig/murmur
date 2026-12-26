@@ -75,9 +75,6 @@ func (p RepoPolicy) Signed() bool { return p.RequireSigned != nil && *p.RequireS
 // SubagentsDisabled says the policy explicitly turned off subagents (#1499).
 func (p RepoPolicy) SubagentsDisabled() bool { return p.SubagentsOff != nil && *p.SubagentsOff }
 
-// AllowsSubagents says the repo policy allows subagents to use Murmur (on by default, #1499).
-func (p RepoPolicy) AllowsSubagents() bool { return !p.SubagentsDisabled() }
-
 // Same says p and q are the same settings.
 func (p RepoPolicy) Same(q RepoPolicy) bool {
 	return p.EncryptionMode == q.EncryptionMode && p.AllowFiles == q.AllowFiles && p.AutoRotate == q.AutoRotate &&

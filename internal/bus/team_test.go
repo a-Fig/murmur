@@ -131,14 +131,14 @@ func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"encryptionMode":"team","allowFiles":true}`), &p); err != nil {
 		t.Fatal(err)
 	}
-	if !p.AllowsSubagents() || p.SubagentsOff != nil {
-		t.Fatalf("policy without subagentsOff: %+v, want AllowsSubagents true and nil pointer", p)
+	if p.SubagentsDisabled() || p.SubagentsOff != nil {
+		t.Fatalf("policy without subagentsOff: %+v, want SubagentsDisabled false and nil pointer", p)
 	}
 	off := p
 	disabled := true
 	off.SubagentsOff = &disabled
-	if off.AllowsSubagents() || p.Same(off) {
-		t.Fatalf("SubagentsOff=true: allows=%v same=%v", off.AllowsSubagents(), p.Same(off))
+	if !off.SubagentsDisabled() || p.Same(off) {
+		t.Fatalf("SubagentsOff=true: disabled=%v same=%v", off.SubagentsDisabled(), p.Same(off))
 	}
 	b, err := json.Marshal(off)
 	if err != nil {
@@ -148,7 +148,7 @@ func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
 	if err := json.Unmarshal(b, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if !decoded.Same(off) || decoded.AllowsSubagents() {
+	if !decoded.Same(off) || !decoded.SubagentsDisabled() {
 		t.Fatalf("round-trip %s -> %+v", b, decoded)
 	}
 	explicitOn := p
@@ -165,7 +165,7 @@ func TestRepoPolicySubagentsDefaultOn(t *testing.T) {
 	if err := json.Unmarshal(bOn, &decodedOn); err != nil {
 		t.Fatal(err)
 	}
-	if !decodedOn.AllowsSubagents() || decodedOn.SubagentsOff == nil || p.Same(decodedOn) {
+	if decodedOn.SubagentsDisabled() || decodedOn.SubagentsOff == nil || p.Same(decodedOn) {
 		t.Fatalf("explicit on decoded as %+v", decodedOn)
 	}
 }

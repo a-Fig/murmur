@@ -252,7 +252,7 @@ func TestSendHookOffNoteUsesTurnRoute(t *testing.T) {
 	from := bus.Addr(d.device, "bbbbbb")
 	check := func(who string, turnRoute bool) {
 		t.Helper()
-		out := d.send(context.Background(), from, proto.Request{To: who, Subject: "a question"})
+		out := d.sendWith(context.Background(), from, proto.Request{To: who, Subject: "a question"}, nil)
 		want := who + "'s hook isn't running, so it sees this when it next reads its inbox."
 		if turnRoute {
 			want = who + "'s hook isn't running, so it won't be told while it works: it gets this as its next turn."
@@ -329,9 +329,9 @@ func TestSendMuseNoteUsesSessionMessagingAndHonorsMissingHooks(t *testing.T) {
 			peerSession.HookOff, peerSession.TurnRoute, peerSession.MuseRoute = c.hookOff, viaOf(c.route, true) != "", c.route == museRoute
 			d.peers[peerID].pres.Sessions[0] = peerSession
 			for _, dev := range []string{d.device, peerID} {
-				out := d.send(context.Background(), bus.Addr(d.device, "bbbbbb"), proto.Request{
+				out := d.sendWith(context.Background(), bus.Addr(d.device, "bbbbbb"), proto.Request{
 					To: bus.Addr(dev, target.id), Subject: "question",
-				})
+				}, nil)
 				if !out.OK || (c.want == "" && out.Note != "") || !strings.Contains(out.Note, c.want) {
 					t.Fatalf("send to %s: note %q, error %q, want %q", dev, out.Note, out.Error, c.want)
 				}

@@ -293,7 +293,7 @@ func installed(t *testing.T, srv *httptest.Server, gitDir, running string) strin
 	os.WriteFile(path, []byte("old"), 0o755)
 	original, _ := Identity(path)
 	o := Options{Version: running, GitDir: gitDir, Executable: path, URL: srv.URL, OS: "linux", Arch: "amd64", Client: srv.Client(), Log: log.New(io.Discard, "", 0)}
-	done, _, err := attempt(context.Background(), o, original)
+	done, _, _, err := installFrom(context.Background(), o, original, "")
 	if err != nil {
 		t.Fatal(err)
 	}

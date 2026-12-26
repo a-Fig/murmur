@@ -374,15 +374,11 @@ func (d *Daemon) snapshotFailed(what string, err error) {
 	}
 }
 
-// creditLocked records commits as made by sessions, each at most once per session: calls that
+// creditWithLocked records commits as made by sessions, each at most once per session: calls that
 // overlap, in parallel or because one is a subagent running others, see the same commits. at is
 // when the call ended, and the records stay in that order: calls are judged in the background, and
 // one that ended first can be judged last. It says whether any session's list of branches changed,
 // which presence then shows. Caller holds mu.
-func (d *Daemon) creditLocked(sessions []*session, commits []attrib.Commit, at time.Time) (branchesChanged bool) {
-	return d.creditWithLocked(sessions, commits, at, d.subagentsAllowed())
-}
-
 func (d *Daemon) creditWithLocked(sessions []*session, commits []attrib.Commit, at time.Time, allowSubagents bool) (branchesChanged bool) {
 	for _, id := range d.creditedWithLocked(sessions, allowSubagents) {
 		before := d.committedLocked(id)

@@ -43,7 +43,7 @@ func (f *fakeUpdates) BackToStable(context.Context) (UpdateSetting, error) {
 
 func startUpdates(t *testing.T, u Updates) *harness {
 	t.Helper()
-	server := NewWithPRs(newFake(), testToken, noPRs)
+	server := NewWithGitHub(newFake(), testToken, noPRs, nil)
 	if u != nil {
 		server.WithUpdates(u)
 	}
