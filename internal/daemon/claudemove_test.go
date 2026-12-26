@@ -75,8 +75,8 @@ func TestAClaudeConversationKeepsItsNameBetweenTheCommandLineAndT3(t *testing.T)
 }
 
 // A conversation begun in T3 keeps its name on the command line too, and back in T3; and a T3
-// session that took the command line's name doesn't take its session's address with it, which
-// the command line goes on using, so the two never ask for one ID (Opus's review of #643).
+// session that took the command line's name doesn't take its session's address with it, which the
+// command line goes on using, so the two never ask for one ID (#643).
 func TestAClaudeConversationBegunInT3KeepsItsName(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -112,8 +112,8 @@ func TestAClaudeConversationBegunInT3KeepsItsName(t *testing.T) {
 	conn.Close()
 }
 
-// A session that has given its conversation up keeps the name it got then, when yet another
-// program goes on with the conversation (Opus's review of #643).
+// A session that has given its conversation up keeps the name it got then, when yet another program
+// goes on with the conversation (#643).
 func TestAClaudeSessionGivesItsConversationUpOnce(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -134,7 +134,7 @@ func TestAClaudeSessionGivesItsConversationUpOnce(t *testing.T) {
 
 // A session in T3 that registered before it knew its thread, and found it later, gave the thread
 // its name itself: the thread's next session takes its address, as #642 has it, not one of its own
-// (Opus's review of #643).
+// (#643).
 func TestAT3SessionThatFoundItsThreadLateKeepsItsAddress(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -161,7 +161,7 @@ func TestAT3SessionThatFoundItsThreadLateKeepsItsAddress(t *testing.T) {
 // registers at the command line's address, which is made from the Claude session as the command
 // line's is. The name is still the command line's: the thread's next session keeps an address of
 // its own, and the command line, resuming the conversation while T3 has it, registers at its own
-// (Sol's review of #643).
+// (#643).
 func TestAT3SessionThatFoundItsThreadLateLeavesTheCommandLineItsAddress(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -203,8 +203,7 @@ func TestAT3SessionThatFoundItsThreadLateLeavesTheCommandLineItsAddress(t *testi
 
 // After /clear in T3 the thread's name is also the old conversation's, which its Claude session no
 // longer matches: whichever of the thread and the old conversation, resumed on the command line,
-// registers while the other runs has a name of its own (docs/design/session-names.md, Sol's review
-// of #643).
+// registers while the other runs has a name of its own (#643, docs/design/session-names.md).
 func TestAfterClearInT3TheThreadAndTheOldConversationShareAName(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -255,7 +254,7 @@ func lateT3Import(t *testing.T, b *device, id string, pid int, claude, thread, n
 
 // Of two MCP servers of one command-line process on a conversation, the later is a session of its
 // own, with its own name (#38). When T3 goes on with the conversation, the first gives it up, and
-// the later keeps its name and what it has unread (Sol's review of 7e4ead79).
+// the later keeps its name and what it has unread.
 func TestTheLaterOfTwoServersKeepsItsOwnWhenT3GoesOn(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -285,7 +284,7 @@ func TestTheLaterOfTwoServersKeepsItsOwnWhenT3GoesOn(t *testing.T) {
 // A conversation T3 had before /clear, resumed on the command line while the thread still had its
 // name, has a name of its own there. Once the thread has stopped, the command line's session is the
 // conversation's only holder: when T3 imports the conversation again it gives it up, with what it
-// had unread, as any holder does (Sol's review of 8d031b55).
+// had unread, as any holder does.
 func TestAConversationResumedWhileT3HadItsNameGoesOnInT3WithItsMessages(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)
@@ -356,9 +355,9 @@ func (g *nameGate) waitHeld(t *testing.T) {
 	}
 }
 
-// A T3 session that hasn't found its thread waits on the assigner for its name, and stops before the
-// name lands. The name is still T3's: the next session, which finds the thread, leaves the thread's
-// next session the address the name is at, as #642 has it (Sol's review of 8d031b55).
+// A T3 session that hasn't found its thread waits on the assigner for its name, and stops before
+// the name lands. The name is still T3's: the next session, which finds the thread, leaves the
+// thread's next session the address the name is at, as #642 has it.
 func TestANameThatLandsAfterItsT3SessionStoppedIsStillT3s(t *testing.T) {
 	t.Parallel()
 	remote := newRemote(t)

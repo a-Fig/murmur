@@ -103,8 +103,7 @@ func TestReconnectInGraceKeepsSession(t *testing.T) {
 // When the grace runs out, the session stops as it did before: it leaves presence, and
 // session.stopped is written, but not before.
 func TestGraceRunsOut(t *testing.T) {
-	// Not parallel: what it checks inside the 2-second grace has to be done before the grace
-	// ends, and other tests' load could make it late.
+	// Not parallel: see TestReconnectInGraceKeepsSession.
 	remote := newRemote(t)
 	a, b := newDevice(t, remote), newTimedDevice(t, remote, 2*time.Second, 0)
 	bob, conn := b.session("bbbbbb", "")

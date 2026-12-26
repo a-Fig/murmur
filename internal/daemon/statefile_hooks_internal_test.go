@@ -17,11 +17,11 @@ import (
 	"github.com/a-Fig/murmur/internal/bus"
 )
 
-// The tests of Opus's review of b80fd5ec (#1403) that use what the fixes added: keepDamagedState,
-// and syncFile, which counts and fails flushes. The rest are in statefile_review_internal_test.go.
+// The tests of a damaged state.json (#1403) that use keepDamagedState, and syncFile, which counts
+// and fails flushes. The rest are in statefile_review_internal_test.go.
 
-// Finding 1, a daemon's start: keepDamagedState runs before loadIdentity, and loadState then keeps
-// no second copy of the file the identity rewrote.
+// At a daemon's start keepDamagedState runs before loadIdentity, and loadState then keeps no second
+// copy of the file the identity rewrote.
 func TestADamagedStateIsKeptOnceAtTheStart(t *testing.T) {
 	t.Parallel()
 	_, dir, damaged := lostKeysClone(t)
@@ -45,7 +45,7 @@ func TestADamagedStateIsKeptOnceAtTheStart(t *testing.T) {
 	}
 }
 
-// Finding 2: pruning many stopped sessions at once saves the state once, not once for each.
+// Pruning many stopped sessions at once saves the state once, not once for each.
 func TestPruningManySessionsSavesOnce(t *testing.T) {
 	d, _ := bracketDaemon(t)
 	d.mu.Lock()
@@ -85,8 +85,8 @@ func readState(path string, st *state) error {
 	return json.Unmarshal(b, st)
 }
 
-// Finding 5: a flush that fails keeps the file that was there and takes the temporary one out, in
-// both writers; and the flush runs at all.
+// A flush that fails keeps the file that was there and takes the temporary one out, in both
+// writers; and the flush runs at all.
 func TestAFailedFlushKeepsTheFileThatWasThere(t *testing.T) {
 	dir := t.TempDir()
 	was := syncFile

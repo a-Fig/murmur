@@ -244,7 +244,7 @@ func fetchEnd(t *testing.T, ended <-chan error) error {
 }
 
 // A fetch that either switch's going off ended is sent for again, though the switch is on again
-// before git has gone. It read as a remote that couldn't be reached, so it wasn't (Opus review).
+// before git has gone: it isn't taken for a remote that couldn't be reached.
 func TestAFetchCutOffBySwitchingOffAndOnIsSentForAgain(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
