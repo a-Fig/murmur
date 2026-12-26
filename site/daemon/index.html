@@ -282,15 +282,15 @@
 
     <section class="ch" data-id="commit secret" data-w="1.05 .45" style="--len:1.5">
       <div class="note">
-        <p data-prose><span class="s">The daemon turns a message into a commit with no files.</span> <span class="s">It never touches your working tree.</span></p>
+        <p data-prose><span class="s">The daemon encrypts a message and makes it a commit with no files.</span> <span class="s">It never touches your working tree.</span></p>
         <noscript><pre data-artifact>tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
 parent c4c0bcd0d44af73ea326995e86e2668ae0d6b469
 author bob-laptop-3f2a &lt;bob-laptop-3f2a@murmur.invalid&gt; 1793667564 -0800
 committer bob-laptop-3f2a &lt;bob-laptop-3f2a@murmur.invalid&gt; 1793667564 -0800
 
-bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth middleware?
+event
 
-{"v":1,"id":"5bca390e","type":"message","from":"bob-laptop-3f2a/3f9a1c","at":"2026-11-03T00:59:24Z","to":"alice-mbp-91c0/7bd204","subject":"Are you changing the auth middleware?"}</pre></noscript>
+{"v":1,"id":"","type":"box","from":"","at":"0001-01-01T00:00:00Z","box":{"eph":"YA/jf/js…","keys":{"bob-laptop-3f2a":"MpgAfMdS…","team:2aca443014f84888":"4CwCoqLJ…"},"nonce":"mrxJBql6DmVyYB9q","data":"ezJRL7w5Vd0kPz3uXo…"},"seal":{"by":"bob-laptop-3f2a","key":"cm/eCfbl…","sig":"ZU/at1TR…"}}</pre></noscript>
       </div>
       <div class="note">
         <p data-prose><span class="s">Commits stay in history forever, so a message with a secret in it is blocked.</span></p>
@@ -563,12 +563,12 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
     ['author bob-laptop-3f2a <bob-laptop-3f2a@murmur.invalid> 1793667564 -0800'],
     ['committer bob-laptop-3f2a <bob-laptop-3f2a@murmur.invalid> 1793667564 -0800'],
     [''],
-    ['bob-laptop-3f2a/3f9a1c -> alice-mbp-91c0/7bd204: Are you changing the auth', 'subj'],
-    ['middleware?', 'subj'],
+    ['event', 'subj'],
     [''],
-    ['{"v":1,"id":"5bca390e","type":"message","from":"bob-laptop-3f2a/3f9a1c",'],
-    [' "at":"2026-11-03T00:59:24Z","to":"alice-mbp-91c0/7bd204",'],
-    [' "subject":"Are you changing the auth middleware?"}'],
+    ['{"v":1,"id":"","type":"box","from":"","at":"0001-01-01T00:00:00Z","box":{'],
+    [' "eph":"YA/jf/js…","keys":{"bob-laptop-3f2a":"MpgAfMdS…",'],
+    [' "team:2aca443014f84888":"4CwCoqLJ…"},"nonce":"mrxJBql6DmVyYB9q",'],
+    [' "data":"ezJRL7w5Vd0kPz3uXo…"},"seal":{"by":"bob-laptop-3f2a", …}}'],
   ];
   const COMMIT_T = [
     ['tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904', 'tree'],
@@ -578,14 +578,14 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
     ['committer bob-laptop-3f2a'],
     ['  <bob-laptop-3f2a@murmur.invalid> 1793667564 -0800'],
     [''],
-    ['bob-laptop-3f2a/3f9a1c -> alice-mbp-91c0/7bd204:', 'subj'],
-    ['  Are you changing the auth middleware?', 'subj'],
+    ['event', 'subj'],
     [''],
-    ['{"v":1,"id":"5bca390e","type":"message",'],
-    [' "from":"bob-laptop-3f2a/3f9a1c",'],
-    [' "at":"2026-11-03T00:59:24Z",'],
-    [' "to":"alice-mbp-91c0/7bd204",'],
-    [' "subject":"Are you changing the auth middleware?"}'],
+    ['{"v":1,"id":"","type":"box","from":"",'],
+    [' "at":"0001-01-01T00:00:00Z",'],
+    [' "box":{"eph":"YA/jf/js…","keys":{…},'],
+    [' "nonce":"mrxJBql6DmVyYB9q",'],
+    [' "data":"ezJRL7w5Vd0kPz3uXo…"},'],
+    [' "seal":{"by":"bob-laptop-3f2a", …}}'],
   ];
   const ERROR_W = ['not sent: this contains what looks like a GitHub token.', 'Everything sent through the bus stays in the repo\'s', 'history; remove it and send again'];
   const ERROR_T = ['not sent: this contains what looks like a', 'GitHub token. Everything sent through the', 'bus stays in the repo\'s history; remove it', 'and send again'];
@@ -1026,7 +1026,7 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
       stopped: card(['session sam-desktop-7be1/c41e77 stopped'], lg.reconn[0], lg.reconn[1], 18),
       exit: card(['no sessions, no page open and no T3 thread', 'to wake for 10m0s; exiting'], lg.exit[0], lg.exit[1], 18),
       who: card(['sam-desktop-7be1 (sam on sam-desktop) STALE:', 'last seen 6m ago; messages may not reach it;', 'its 1 session is not listed'], lg.stale[0], lg.stale[1], 20),
-      limits: card(['git log refs/murmur/mesh/bob-laptop-3f2a', '', 'bob-laptop-3f2a/3f9a1c -> alice-mbp-91c0/', '7bd204: Are you changing the auth middleware?'], lg.limits[0], lg.limits[1], 20),
+      limits: card(['git log refs/murmur/mesh/bob-laptop-3f2a', '', 'event', '{"v":1, … "type":"box", … "data":"ezJRL7w5…'], lg.limits[0], lg.limits[1], 20),
     } : {
       daemon: card(['device bob-laptop-3f2a, remote "origin",', 'listening on 127.0.0.1:49732'], lg.daemon[0], lg.daemon[1], 16),
       rate30: card(['no session is live and no page open; looking at the remote every 30s, not every 3s'], lg.rate[0], lg.rate[1], 15.5),
@@ -1036,7 +1036,7 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
       stopped: card(['session sam-desktop-7be1/c41e77 stopped'], lg.reconn[0], lg.reconn[1], 15.5),
       exit: card(['no sessions, no page open and no T3 thread to wake', 'for 10m0s; exiting'], lg.exit[0], lg.exit[1], 15.5),
       who: card(['sam-desktop-7be1 (sam on sam-desktop) STALE: last seen 6m ago;', 'messages may not reach it; its 1 session is not listed'], lg.stale[0], lg.stale[1], 15.5),
-      limits: card(['git log refs/murmur/mesh/bob-laptop-3f2a', '', 'bob-laptop-3f2a/3f9a1c -> alice-mbp-91c0/7bd204: Are you changing the', 'auth middleware?'], lg.limits[0], lg.limits[1], 16),
+      limits: card(['git log refs/murmur/mesh/bob-laptop-3f2a', '', 'event', '{"v":1, … "type":"box", … "data":"ezJRL7w5Vd0kPz3uXo…'], lg.limits[0], lg.limits[1], 16),
     };
 
     // The commit, as a sheet of paper unfolding from the pill.
@@ -2102,10 +2102,10 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
       A(c.inner, 'transform', sc < 1 ? `translate(${fmt(lerp(ox, cx, sc))} ${fmt(lerp(oy, cy, sc))}) scale(${fmt(.3 + .7 * sc)}) translate(${fmt(-cx)} ${fmt(-cy)})` : '');
       return { x, y, w, h, fs, lh };
     };
-    const commitC = mkCard([['tree 4b825dc', 'b'], ['parent c4c0bcd', 'soft'], ['author bob-laptop-3f2a', 'soft'], ['', ''], ['bob-laptop-3f2a/3f9a1c ->', 'b'], ['alice-mbp-91c0/7bd204:', 'b'], ['Are you changing the auth', 'b'], ['middleware?', 'b']], C.cream, 38);
+    const commitC = mkCard([['tree 4b825dc', 'b'], ['parent c4c0bcd', 'soft'], ['author bob-laptop-3f2a', 'soft'], ['', ''], ['event', 'b'], ['', ''], ['{"v":1, … "type":"box", …', 'soft'], [' "data":"ezJRL7w5Vd0kPz…', 'soft']], C.cream, 38);
     const treeNote = tx(commitC.inner, 'm blue', 13, 'git\'s empty tree: no files');
     const errC = mkCard([['not sent: this contains what', 'b red'], ['looks like a GitHub token.', 'b red'], ['Everything sent through the bus', 'soft'], ['stays in the repo\'s history;', 'soft'], ['remove it and send again', 'soft']], C.cream);
-    const logC = mkCard([['git log refs/murmur/mesh/', 'butter'], ['        bob-laptop-3f2a', 'butter'], ['', ''], ['bob-laptop-3f2a/3f9a1c ->', 'cream'], ['alice-mbp-91c0/7bd204:', 'cream'], ['Are you changing the auth', 'cream'], ['middleware?', 'cream']], C.ink);
+    const logC = mkCard([['git log refs/murmur/mesh/', 'butter'], ['        bob-laptop-3f2a', 'butter'], ['', ''], ['event', 'cream'], ['', ''], ['{"v":1, … "type":"box", …', 'cream'], [' "data":"ezJRL7w5Vd0kPz…', 'cream']], C.ink);
 
     // Big readouts: the poll rate, a clock, a countdown.
     const bigN = tx(L3, 'b butter', 48, '', 'middle');
