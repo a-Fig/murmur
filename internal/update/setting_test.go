@@ -130,6 +130,18 @@ func TestAnUnreadableConfigIsOff(t *testing.T) {
 	if s := Read(ctx, noEnv, gitDir, "1.2.3"); s.Effective != ChoiceOff || s.Why != "Off here: git config can't be read." {
 		t.Errorf("Read says %+v", s)
 	}
+	exe := filepath.Join(t.TempDir(), "mur")
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	Run(runCtx, Options{Version: "1.2.3", GitDir: gitDir, Executable: exe, URL: "http://127.0.0.1:1", OS: "linux", Arch: "amd64",
+		Client: http.DefaultClient, Getenv: noEnv, Every: time.Hour, Log: log.New(&logs, "", 0), Report: func(s Status) { cancel() }}, func() { t.Error("restarted") })
+	if !strings.Contains(logs.String(), "bad config") {
+		t.Errorf("the log doesn't give git's error: %q", logs.String())
+	}
 }
 
 // Set writes the global git config's murmur.update and murmur.channel, and nothing else: not

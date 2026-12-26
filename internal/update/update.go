@@ -94,8 +94,9 @@ type Status struct {
 // After says release version a comes after b. Development builds ("-dev") never do.
 func After(a, b string) bool { return newer(a, b) }
 
-// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false. A git
-// config that can't be read counts as off, since it may be what turns them off.
+// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false. A
+// config git reports an error for counts as off, since it may be what turns them off. A global one
+// that git isn't permitted to read is no error: git skips it without a word.
 func Off(ctx context.Context, getenv func(string) string, gitDir string) bool {
 	if envOff(getenv) {
 		return true
@@ -273,6 +274,9 @@ func Run(ctx context.Context, o Options, restart func()) {
 			// or off as the daemon starts, are reported first, so the page doesn't say "Updating"
 			// while the check runs.
 			if !wasOff {
+				if _, err := updateValues(ctx, o.GitDir); err != nil && ctx.Err() == nil {
+					o.Log.Printf("self-update: off until git can read its config: %v", err)
+				}
 				report(Status{Off: true})
 			}
 			latest, _ := look(ctx, o)
