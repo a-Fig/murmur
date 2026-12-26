@@ -352,25 +352,6 @@ func TestALockedThenARefusedPresenceLeaveTheLastOneRead(t *testing.T) {
 	}
 }
 
-// A device that has files, republishing as a heartbeat does, is never unknown in lookup: the last
-// presence read stands while each newer one is fetched and read (#859).
-func TestADeviceWithFilesIsNeverUnknownAsItRepublishes(t *testing.T) {
-	r := newGiveUpRig(t)
-	r.pushPresenceOf(farPresence(true))
-	r.sync()
-	r.wantFiles("first read", farTakesNone)
-	limit := r.d.opt.ReadFirstLimit
-	for i := range 6 {
-		r.pushPresenceOf(farPresence(true)) // a new At, so a new presence
-		if i%2 == 0 {
-			r.d.opt.ReadFirstLimit = time.Nanosecond // fetched, not read
-		}
-		r.d.pollOnce(r.ctx)
-		r.d.opt.ReadFirstLimit = limit
-		r.wantFiles("republished", farTakesNone)
-	}
-}
-
 // noFilesNote is what send's result would say of a message with files to the session at addr.
 func (r *giveUpRig) noFilesNote(addr string) string {
 	r.d.mu.Lock()

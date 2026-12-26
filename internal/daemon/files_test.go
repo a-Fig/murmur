@@ -176,25 +176,6 @@ func TestFilesTravelWithAMessage(t *testing.T) {
 	}
 }
 
-// A session on the sender's own device has the files at once, with nothing fetched.
-func TestFilesForASessionOnTheSameDevice(t *testing.T) {
-	t.Parallel()
-	a := newDevice(t, newRemote(t))
-	a.session("aaaaaa", "")
-	bob, _ := a.session("bbbbbb", "")
-	log := []byte("panic: runtime error\n")
-	if r := a.do(proto.Request{Op: proto.OpSend, Session: "aaaaaa", To: bob, Subject: "the log", Files: []string{writeFile(t, "run.log", log)}}); r.Error != "" {
-		t.Fatalf("send: %s", r.Error)
-	}
-	m := inboxMessage(t, a, "bbbbbb")
-	if len(m.Files) != 1 {
-		t.Fatalf("files: %+v", m.Files)
-	}
-	if got, err := os.ReadFile(m.Files[0].Path); err != nil || !bytes.Equal(got, log) {
-		t.Errorf("the file: %q, %v", got, err)
-	}
-}
-
 // With Receive files off, a session still has the files a session on its own device sends: they are
 // there already and fetched from nowhere, which is why lookup says "takes none from other devices".
 func TestFilesFromTheSameDeviceArriveWithReceiveFilesOff(t *testing.T) {

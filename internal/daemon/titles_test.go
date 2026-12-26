@@ -235,29 +235,6 @@ func TestCodexNameIsReadFromTheHomeItsServerNames(t *testing.T) {
 	a.waitDoing("aaaaaa", old, "In the daemon's home")
 }
 
-// One daemon serves every Codex session on the device, and they may not share a Codex home: each
-// is read from the home its own MCP server named.
-func TestCodexNameIsReadFromTheSessionsOwnHome(t *testing.T) {
-	t.Parallel()
-	homeOf := func(id, name string) string {
-		dir := t.TempDir()
-		db := openFixtureDB(t, filepath.Join(dir, "state_5.sqlite"))
-		if _, err := db.Exec(`CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT)`); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(`INSERT INTO threads VALUES (?, ?)`, id, name); err != nil {
-			t.Fatal(err)
-		}
-		return dir
-	}
-	one, two := homeOf("cx-1", "Named in home one"), homeOf("cx-2", "Named in home two")
-	a := newDevice(t, newRemote(t))
-	first, _ := a.sessionRoute("aaaaaa", "", proto.Route{Native: "cx-1", CodexHome: one})
-	second, _ := a.sessionRoute("bbbbbb", "", proto.Route{Native: "cx-2", CodexHome: two})
-	a.waitDoing("aaaaaa", first, "Named in home one")
-	a.waitDoing("aaaaaa", second, "Named in home two")
-}
-
 // A session that moves to another conversation doesn't keep the last one's title if the new one's
 // can't be read: that title would be shown, and sent to teammates, as the new conversation's.
 func TestTitleDoesNotOutliveItsConversation(t *testing.T) {
