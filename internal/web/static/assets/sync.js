@@ -16,7 +16,7 @@ import {
   forgetJoins,
 } from "./tags.js";
 import { conversationOf } from "./messages.js";
-import { composers, composing, deviceMode, namesOf } from "./composer.js";
+import { composers, composing, deviceMode, namesOf, takeDrafts, reopenDraft } from "./composer.js";
 import { fetched, attached, trimFetched, followFileSwitches, DEVICE_SWITCHES } from "./files.js";
 import { askForName } from "./picker.js";
 import { minuteEdits, cancelMinutes, loadAllRepos } from "./settings.js";
@@ -330,6 +330,7 @@ async function poll() {
     if (!loaded) {
       loadedAt = Date.now();
       carryOn();
+      reopenDraft(true);
     }
     loaded = true;
     // Another daemon is serving: it restarted onto an update, or a reinstall of the same version,
@@ -339,7 +340,8 @@ async function poll() {
     if (was && now && ((was.daemon && now.daemon && was.daemon !== now.daemon) || (was.running && now.running && was.running !== now.running))) {
       ui.reloadDue = true;
     }
-    // It waits for what someone is writing, and for a message that failed: a reload would lose both.
+    // It waits for what someone is writing, which a reload would interrupt, and for a file or a
+    // message that failed, which it would lose.
     // This page goes on working with the new daemon until then.
     if (ui.reloadDue) {
       if (!hasUnsent()) {
@@ -466,6 +468,7 @@ async function start() {
     ui.notes = new Map();
     ui.readLocal = new Set();
     composers.clear();
+    takeDrafts();
     personNames.clear();
     named.clear();
     for (const key of [...minuteEdits.keys()]) cancelMinutes(key);
@@ -486,6 +489,7 @@ async function start() {
     if (era !== tokenEra) return;
   }
   carryOn();
+  reopenDraft();
   ui.view = viewOf(location.hash);
   render();
   if (!ui.token) return;

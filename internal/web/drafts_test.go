@@ -1,0 +1,102 @@
+package web
+
+import "testing"
+
+// The harness writes in one page's composers, lets it go as a reload does, and looks at what a page
+// made in the same tab has. The tab is the sessionStorage they share.
+const draftsHarness = `
+const vm = require("vm");
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const tab = () => {
+  const kept = new Map();
+  return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k), size: () => kept.size };
+};
+const page = (sessionStorage, token = "tok") => {
+  const ctx = {
+    NAME: "murmur", sessionStorage, NARROW: { matches: true },
+    ui: { token, conversation: null, draftTo: null, draftGroup: null, restored: null, armed: null, outbox: [], notes: new Map() },
+    attached: new Map(), render() {}, scrollToEnd() {}, deliver() {}, focusComposer() {},
+    document: { createElement: () => ({ value: "", dataset: {}, addEventListener() {} }) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext("let composing = false, reopen = null;\n" + src +
+    "\nObject.assign(this, { newComposer, keepDrafts, takeDrafts, reopenDraft, sendFrom, editFailed, moveToName, dmKey, composers });", ctx);
+  ctx.takeDrafts();
+  ctx.has = () => JSON.stringify(Object.fromEntries([...ctx.composers].filter(([, el]) => el.value).map(([k, el]) => [k, el.value])));
+  ctx.open = () => { ctx.reopenDraft(); ctx.ui.conversation = null; ctx.reopenDraft(true); return ctx.ui.conversation + " " + ctx.ui.draftTo; };
+  return ctx;
+};
+const reload = (p, token) => { p.keepDrafts(); return page(p.sessionStorage, token); };
+
+let p = page(tab());
+const dm = p.dmKey("maya", "quiet-otter");
+p.newComposer(dm).value = "half a\nthought";
+p.newComposer("tag:group:ui").value = "for the group";
+p.newComposer("all").value = "  ";
+Object.assign(p.ui, { conversation: dm, draftTo: "quiet-otter" });
+p = reload(p);
+console.log("after a reload: " + p.has());
+p = reload(p); // before it is back there
+console.log("open: " + p.open());
+p.ui.conversation = "all";
+p.reopenDraft();
+console.log("moved on: " + p.ui.conversation);
+p = reload(p);
+console.log("again, from one with no draft: " + p.has() + ", open: " + p.open());
+
+p.moveToName("maya", "priya");
+p = reload(p);
+console.log("after a new name: " + p.has());
+
+const send = (key) => p.sendFrom({ key, messages: [] }, { to: "x" }, p.composers.get(key), false);
+send("tag:group:ui");
+console.log("sent, and gone without a word: " + page(p.sessionStorage).has());
+p.keepDrafts();
+p.editFailed(p.ui.outbox[0]);
+p = reload(p);
+console.log("put back to edit: " + p.has());
+for (const el of p.composers.values()) el.value = "";
+p = reload(p);
+console.log("cleared: " + p.has() + ", stored: " + p.sessionStorage.size());
+
+p.newComposer("all").value = "for this repo";
+p = reload(p, "another repo's");
+console.log("another repo at the address: " + p.has());
+p = reload(p);
+console.log("and back: " + p.has());
+
+p.newComposer("all").value = "words";
+p.keepDrafts();
+const early = page(tab(), null);
+early.sessionStorage.setItem("murmur:drafts", "kept");
+early.keepDrafts();
+console.log("gone before it has a token: " + early.sessionStorage.getItem("murmur:drafts"));
+p.sessionStorage.setItem("murmur:drafts", "{broken");
+console.log("broken: " + page(p.sessionStorage).has());
+const full = { getItem: () => null, removeItem() {}, setItem() { throw new Error("full"); } };
+p = page(full);
+p.newComposer("all").value = "words";
+p.keepDrafts();
+console.log("no room: " + p.has());
+`
+
+// A reload keeps what is being written (#1675): in its own conversation and repo, until it is sent.
+func TestDraftsOutlastAReload(t *testing.T) {
+	const both = `{"dm:[\"maya\",\"quiet-otter\"]":"half a\nthought","tag:group:ui":"for the group"}`
+	wantLines(t, runPage(t, draftsHarness, "composers", "newComposer", "DRAFTS_KEY", "keepDrafts", "takeDrafts", "reopenDraft", "sendFrom", "editFailed", "moveToName", "dmKey"), []string{
+		"after a reload: " + both,
+		`open: dm:["maya","quiet-otter"] quiet-otter`,
+		"moved on: all",
+		"again, from one with no draft: " + both + ", open: null null",
+		`after a new name: {"tag:group:ui":"for the group","dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
+		`sent, and gone without a word: {"dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
+		`put back to edit: {"tag:group:ui":"for the group","dm:[\"priya\",\"quiet-otter\"]":"half a\nthought"}`,
+		"cleared: {}, stored: 0",
+		"another repo at the address: {}",
+		"and back: {}",
+		"gone before it has a token: kept",
+		"broken: {}",
+		`no room: {"all":"words"}`,
+	})
+}

@@ -15,6 +15,7 @@ import { markOpenRead } from "./messages.js";
 import { closeViewer, attach } from "./files.js";
 import { refreshPreferences } from "./preferences.js";
 import { sleep } from "./sleep.js";
+import { keepDrafts } from "./composer.js";
 
 // A file dropped anywhere on the page goes with the open conversation's next message. Left to the
 // browser, a dropped file opens in place of the page.
@@ -65,7 +66,9 @@ window.addEventListener("hashchange", () => {
   if (location.hash.includes("token=") || location.hash.includes("key=")) start();
   else setView(location.hash.slice(1));
 });
+window.addEventListener("pagehide", keepDrafts);
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) keepDrafts(); // a browser may drop a hidden tab without another word
   if (document.hidden || !ui.token || ui.conn === "denied") return;
   poll();
   refreshPreferences(); // another clone's page may have changed the shared ones (#1487)
