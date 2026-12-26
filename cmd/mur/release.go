@@ -63,7 +63,7 @@ func installerBinary() (string, bool) {
 	if err != nil {
 		return exe, false
 	}
-	// The same folder, however spelled: case doesn't count on Windows or macOS (Opus review).
+	// The same folder, however spelled: case doesn't count on Windows or macOS.
 	want, err := os.Stat(filepath.Join(home, ".local", "bin"))
 	if err != nil {
 		return exe, false

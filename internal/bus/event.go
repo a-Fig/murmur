@@ -27,22 +27,19 @@ const (
 	SessionStarted = "session.started"
 	SessionStopped = "session.stopped"
 	Message        = "message"
-	// Tags is a human's change to the tags of a session on another device (#198), made on the
-	// page of the device whose log carries it. The session's device applies it; a daemon from before
-	// tags doesn't know the type and passes over it.
+	// Tags is a human's change to the tags of a session on another device (#198), made on the page
+	// of the device whose log carries it. The session's device applies it.
 	Tags = "tags"
 	// GroupAdd is an agent adding another session to groups (#184): Add is the groups' tags and To
 	// the session, whose device applies it as the session's own tags. It is a type of its own
-	// because every daemon applies Tags as a human's choice, which outranks the session's own tags
-	// and, on a daemon from before #539, can't be undone by the session even for a group. A daemon
-	// from before groups doesn't know the type and passes over it.
+	// because every daemon applies Tags as a human's choice, which outranks the session's own tags.
 	GroupAdd = "group.add"
 	// Boxed is an event encrypted for the team's devices (#156): it holds another event whole, and
-	// says nothing else. A daemon from before encryption doesn't know the type and passes over it.
+	// says nothing else.
 	Boxed = "box"
-	// Receipt is a device's marks on messages that asked for them (#26): how far each got with
-	// each of the device's sessions it reached. A device writes its marks in batches, so one receipt
-	// carries many. A daemon from before receipts doesn't know the type and passes over it.
+	// Receipt is a device's marks on messages that asked for them (#26): how far each got with each
+	// of the device's sessions it reached. A device writes its marks in batches, so one receipt
+	// carries many.
 	Receipt = "receipt"
 )
 
@@ -89,8 +86,7 @@ const MaxMarks = 500
 
 // PersonSession is the session ID of a device's person (#242), so a person's address is
 // device/human. It is one ID per device, like the CLI's, and no agent's session can register it.
-// AgentPerson is what presence gives as such a session's agent, so a daemon from before people
-// lists them in who with their address.
+// AgentPerson is what presence gives as such a session's agent.
 const (
 	PersonSession = "human"
 	AgentPerson   = "person"
@@ -135,12 +131,10 @@ type Event struct {
 	// presence still calls them by it.
 	Person string `json:"person,omitempty"`
 	// Receipts, on a message, asks each recipient's device to write marks of how far it got (#26).
-	// A daemon from before receipts ignores it and writes none.
 	Receipts bool `json:"receipts,omitempty"`
 	// Marks is a receipt's marks.
 	Marks []Mark `json:"marks,omitempty"`
-	// Files is the files a message carries (#570). A daemon from before files ignores them and gives
-	// its sessions the text alone.
+	// Files is the files a message carries (#570).
 	Files []File `json:"files,omitempty"`
 	// FilesAt names the ref the message's files are on (FilesRef). It is random and inside the
 	// encrypted event, so the ref itself says nothing of the message or its sender.
@@ -155,15 +149,14 @@ type Event struct {
 	Box *Box `json:"box,omitempty"`
 }
 
-// Subjects of encrypted records. A commit's subject used to repeat its content, readable by anyone
-// who could read the repo; an encrypted record's says only what it is.
+// Subjects of event and presence commits, which anyone who can read the repo can read: they say
+// only what the record is.
 const (
 	EventSubject    = "event"
 	PresenceSubject = "presence"
 )
 
-// Line is the event as one readable line, used as the commit subject so that `git log` on a
-// bus ref reads like a log.
+// Line is the event as one readable line, for the daemon's log of recent events.
 func (e Event) Line() string {
 	switch e.Type {
 	case SessionStarted:
@@ -443,8 +436,7 @@ type Presence struct {
 	At       time.Time     `json:"at"` // the writer's clock
 	Sessions []SessionInfo `json:"sessions"`
 	// Offline lists the IDs of the device's sessions whose T3 thread is settled (#189). They are
-	// not in Sessions, and a daemon that reads this refuses to send them a message; one from
-	// before the field sees them only as gone, and the writer drops what it sends them.
+	// not in Sessions, and a daemon that reads this refuses to send them a message.
 	Offline []string `json:"offline,omitempty"`
 	// DND says the device's person put it on do not disturb (#681): its sessions carry the
 	// do-not-disturb tag while it lasts, and this says why.
@@ -492,17 +484,15 @@ type SessionInfo struct {
 	Doing   string    `json:"doing,omitempty"`
 	Started time.Time `json:"started"`
 	// LastActive is the writer's clock at the session's last tool call, or its last request to the
-	// daemon; absent when the session has made none, or on a daemon from before #21. It goes out
-	// with whatever presence write comes next, never as a write of its own.
+	// daemon; absent when the session has made none. It goes out with whatever presence write comes
+	// next, never as a write of its own.
 	LastActive time.Time `json:"lastActive,omitzero"`
 	// Committed is the branches the session has committed to, most recent first, at most
 	// MaxCommitted. The commits, their SHAs and the worktree stay on the session's device.
 	Committed []string `json:"committed,omitempty"`
 	// Tags is the session's tags as its device decided them, each with where it came from (#198).
-	// A daemon from before tags ignores them.
 	Tags []tags.Tag `json:"tags,omitempty"`
-	// HookOff says Murmur's hook doesn't run for the session (proto.SessionView.HookOff, #225). A
-	// daemon from before it ignores it.
+	// HookOff says Murmur's hook doesn't run for the session (proto.SessionView.HookOff, #225).
 	HookOff bool `json:"hookOff,omitempty"`
 	// TurnRoute says the session's daemon has a way to hand over a message as a turn without a
 	// hook. A daemon from before #888 leaves this unset, so peers make no promise of a turn.
@@ -510,8 +500,7 @@ type SessionInfo struct {
 	// MuseRoute says the session can take a turn through Muse's session messaging.
 	MuseRoute bool `json:"museRoute,omitempty"`
 	// Muted is the names of the sessions this one has muted (#27), at most MaxMuted: it gets
-	// nothing they send. A daemon from before mutes ignores it, and still delivers to this
-	// session's device, which is the one that drops the message.
+	// nothing they send. This session's own device drops what they send.
 	Muted []string `json:"muted,omitempty"`
 	// Was is the name the session went by last, while it has none (Name is empty): a new one is
 	// pending, as after Claude Code's /clear, or the session is dropped in its grace while a live
@@ -520,13 +509,11 @@ type SessionInfo struct {
 	Was string `json:"was,omitempty"`
 	// Dropped is the IDs of the last messages, at most MaxDropped, that this session's device
 	// dropped on arrival because this session had muted their sender (#466). The sender's daemon
-	// finds its own among them and tells the sender, who would otherwise believe it arrived. A
-	// daemon from before it ignores them.
+	// finds its own among them and tells the sender, who would otherwise believe it arrived.
 	Dropped []string `json:"dropped,omitempty"`
 	// NoWake says a message from another agent wouldn't go into the session as a turn now, by its
 	// device's wake setting (#545): NoWakeOff or NoWakeIdle, "" if it would. The message waits for
-	// the session's next turn or its inbox, and the sender is told. A daemon from before it ignores
-	// it, and its own sessions' say nothing.
+	// the session's next turn or its inbox, and the sender is told.
 	NoWake string `json:"noWake,omitempty"`
 }
 
@@ -666,10 +653,9 @@ func isFormat(r rune) bool { return unicode.Is(unicode.Cf, r) }
 //   - Mongolian's free variation selectors (U+180B to U+180D, U+180F) pick a letter's shape, so one
 //     stays after a Mongolian letter and none anywhere else.
 //   - The combining grapheme joiner (U+034F) changes only how text is sorted and searched, never
-//     what is drawn, so it always goes. So do the Khmer inherent vowels (U+17B4, U+17B5), which
-//     Unicode advises against using, and the code points set aside to show as nothing that have no
-//     meaning yet (U+2065, U+FFF0 to U+FFF8, U+E0000, U+E0002 to U+E001F, U+E0080 to U+E00FF,
-//     U+E01F0 to U+E0FFF).
+//     what is drawn, so it always goes. So do the Khmer inherent vowels, which Unicode advises
+//     against using, and the code points set aside to show as nothing that have no meaning yet
+//     (unusedInvisible).
 //   - The Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) stand in for a missing part of a Korean
 //     syllable, and are kept only next to Hangul that isn't a filler. Elsewhere one shows as a blank
 //     that isn't a space, and a run of them as nothing a reader can count.
@@ -727,22 +713,18 @@ func invisible(r rune) bool {
 	return r == '\u034f' || isSelector(r) || isIdeographSelector(r) || isFiller(r) || isMongolianSelector(r) || unusedInvisible(r)
 }
 
-// isMongolianSelector is one of Mongolian's free variation selectors (U+180E, the vowel separator,
-// is a format character, which dropFormat takes).
 func isMongolianSelector(r rune) bool { return r >= 0x180B && r <= 0x180D || r == 0x180F }
 
-// unusedInvisible is a character Unicode says to show as nothing that no text needs: the Khmer
-// inherent vowels, which Unicode advises against using, and code points set aside as invisible but
-// not yet given a meaning.
+// unusedInvisible is a character Unicode says to show as nothing that no text needs
+// (dropInvisible).
 func unusedInvisible(r rune) bool {
 	return r == 0x17B4 || r == 0x17B5 || r == 0x2065 || r >= 0xFFF0 && r <= 0xFFF8 || r == 0xE0000 ||
 		r >= 0xE0002 && r <= 0xE001F || r >= 0xE0080 && r <= 0xE00FF || r >= 0xE01F0 && r <= 0xE0FFF
 }
 
 // selectable says whether a variation selector may follow r: a character that starts what is drawn,
-// not a mark, a joiner or another selector. Only one may follow it, and a mark between would let a
-// run through as mark, selector, mark, selector; no emoji or standardized variant is spelled so,
-// and the selector of an emoji joined to another comes before the joiner (U+2764 U+FE0F U+200D).
+// not a mark, a joiner or another selector. A mark between two would let a run through as mark,
+// selector, mark, selector; no emoji or standardized variant is spelled so.
 func selectable(r rune) bool {
 	return r >= 0 && !unicode.IsSpace(r) && !unicode.IsControl(r) && !isFormat(r) && !unicode.Is(unicode.M, r)
 }

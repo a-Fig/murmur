@@ -16,12 +16,8 @@ import (
 // either of the others. A reader takes a snapshot only from the one root of the history it reads
 // from the start (Repo.Roots), the one place Murmur writes it.
 //
-// A reader that predates reservations takes one for a name in use by a session it doesn't know
-// (Claims gives it no address), which is what keeps it from handing the name out.
-//
 // A person's name is claimed here too (#268), as an assignment to device/human. It can't have a
-// session name's form, so a reader from before passes over it as a name names.Generate couldn't
-// make, and gives it to no session.
+// session name's form, so no session is given it.
 //
 // The client's own session ID is never written here: Session is the ID Murmur gave the session.
 type NameRecord struct {

@@ -113,9 +113,9 @@ func runApp(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 
-	// This process is the window: it says so before starting a daemon, which can take seconds,
-	// so a second click meanwhile finds it rather than opening another (Opus review). Two clicks
-	// at once both get this far; the second finds the first's claim here, and stops.
+	// This process is the window: it says so before starting a daemon, which can take seconds, so a
+	// second click meanwhile finds it rather than opening another. Two clicks at once both get this
+	// far; the second finds the first's claim here, and stops.
 	inst, err := desktop.Claim(window, asked)
 	if err != nil {
 		log.Printf("a second mur app will open a second window: %v", err)
@@ -185,11 +185,10 @@ func appDir() (string, error) {
 	return dir, os.MkdirAll(dir, 0o700)
 }
 
-// uninstallApp takes out the desktop app for `mur uninstall`: the launcher `mur app` put in place
-// (#616), then the app's folder, its log, the clone it last showed, its window's record and the
-// launcher's, so that Murmur's folder in the config directory can go after it (#746). An open window
-// keeps the folder, as it writes its log and record there, and is named for the user to close. So
-// does a launcher that couldn't be taken out, whose record says it is still Murmur's.
+// uninstallApp takes out the desktop app for `mur uninstall`: its launcher (#616), then its folder,
+// so that Murmur's folder in the config directory can go after it (#746). An open window keeps the
+// folder, as it writes there, and is named for the user to close. So does a launcher that couldn't
+// be taken out, whose record says it is still Murmur's.
 func uninstallApp(r *join.Report) (left []string) {
 	cfg, err := os.UserConfigDir()
 	if err != nil {
@@ -212,7 +211,7 @@ func uninstallApp(r *join.Report) (left []string) {
 	}
 	// A window just starting, between its start and its record, isn't found: on Windows its log,
 	// which it writes to, then keeps the folder, and the report has the error; elsewhere the folder
-	// goes and the window runs with no record. Rare enough to leave (Opus review).
+	// goes and the window runs with no record. Rare enough to leave.
 	if err := os.RemoveAll(dir); err != nil {
 		r.Problems = append(r.Problems, "removing the app's files ("+dir+"): "+err.Error())
 		return nil

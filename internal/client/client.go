@@ -141,12 +141,11 @@ func Replace(ctx context.Context, gitDir string) (*Client, error) {
 	return c, nil
 }
 
-// connect finds the clone's daemon. One that speaks an older protocol than this binary (left running
-// by the mur it replaced) is stopped and replaced if the client may start daemons; a client that
-// may not, such as `mur stop`, which has to be able to stop it, takes it as it is. So does one
-// whose replacement would be no newer (#1197): the binary installed isn't this one, as for an MCP
-// server that outlived an update or a return to stable, or a replacement already came up older.
-// Stopping it would only start the same version again, and stop it again at every reconnect.
+// connect finds the clone's daemon. One that speaks an older protocol than this binary is stopped
+// and replaced if the client may start daemons; a client that may not, such as `mur stop`, takes it
+// as it is. So does one whose replacement would be no newer (#1197): the binary installed isn't
+// this one, or a replacement already came up older. Stopping it would only start the same version
+// again, at every reconnect.
 func (c *Client) connect(ctx context.Context) error {
 	replaced := false
 	c.mu.Lock()
@@ -179,10 +178,9 @@ func (c *Client) connect(ctx context.Context) error {
 		}
 		if c.found(ctx) {
 			// The old daemon has let go (replace waited for that), so an older one found now is
-			// what the start brought up: the binary installed is older than this one. It is
-			// worked with, and not replaced again. Where no daemon was found to begin with, an
-			// older one found now may be one whose ping was just slow, which the start found
-			// holding the lock: it is worked with, and replacing it is tried at the next connect.
+			// what the start brought up: the binary installed is older than this one. It is worked
+			// with, and not replaced again. Where no daemon was found to begin with, an older one
+			// may be one whose ping was slow: replacing it is tried at the next connect.
 			c.mu.Lock()
 			older, protocol := c.older, c.protocol
 			c.mu.Unlock()
@@ -342,25 +340,20 @@ func letGo(ctx context.Context, gitDir string, old proto.Info, stayed string) (f
 
 // found reports whether daemon.json names a running daemon, and if so makes it the one c talks to.
 // What answers at its address must prove it has the token daemon.json names (proto.Proof), and the
-// clone's lock must be held. A daemon takes the lock before it writes daemon.json, and removes the file before it gives up its port and long
-// before it lets the lock go, so a daemon.json beside a free lock is stale: its daemon died without
-// removing it (a panic, SIGKILL, the OOM killer, a power cut), and whatever answers at its port
-// isn't that daemon. On a machine with other users it can be one of their processes, which would be
-// sent the sessions' hellos and requests, and could answer them with messages of its own. Another
-// user can't hold the lock where the state directory is private to its user: on Unix it is made
-// 0700, and on Windows the daemon gives it an access list that lets in only the user, SYSTEM and
-// Administrators (on a local volume that keeps access lists).
+// clone's lock must be held. A daemon takes the lock before it writes daemon.json, and lets it go
+// only after it has removed the file, so a daemon.json beside a free lock is stale, and whatever
+// answers at its port isn't that daemon. It can be another user's process, which would be sent the
+// sessions' requests and could answer them with messages of its own. Another user can't hold the
+// lock where the state directory is private to its user (docs/design/daemon.md).
 //
 // The lock is tried only after something answered, as holding it for a moment can turn away a
-// daemon starting just then. Clients (another one here, WaitGone, replace) hold it for a moment
-// too, but only shared, and only a daemon takes it exclusively; so a client's shared lock is
-// refused only by a daemon, however long another client holds its own. Then daemon.json is read
-// again: a daemon that starts beside a stale daemon.json removes it once it
-// holds the lock, so a client that read the stale one just before doesn't take it for the new
-// daemon's.
+// daemon starting just then. Clients take it only shared, and a daemon exclusively, so a client's
+// is refused only by a daemon. Then daemon.json is read again: a daemon that starts beside a stale
+// one removes it once it holds the lock, so a client that read the stale one doesn't take it for
+// the new daemon's.
 //
-// When none is found, c forgets the daemon it had. That one is gone, and a long-running client (the
-// MCP server) would otherwise go on sending its requests to the address while a new daemon starts.
+// When none is found, c forgets the daemon it had, so that a long-running client (the MCP server)
+// doesn't go on sending its requests to that address while a new daemon starts.
 func (c *Client) found(ctx context.Context) bool {
 	info, protocol, ok := c.running(ctx)
 	c.mu.Lock()
@@ -507,10 +500,10 @@ func launchPath() (string, error) {
 	return installedExecutable(exe), nil
 }
 
-// StartDaemon starts the installed executable after a self-update has released the clone lock.
-// Forwarded flags use --name=value, as recorded from the daemon's parsed FlagSet. page, if not nil,
-// is the page's listening socket, which the new daemon inherits so that the port is never free
-// between the two (#255).
+// StartDaemon starts exe as the clone's daemon, on any start and after a self-update has released
+// the clone lock. Forwarded flags use --name=value, as recorded from the daemon's parsed FlagSet.
+// page, if not nil, is the page's listening socket, which the new daemon inherits so that the port
+// is never free between the two (#255).
 func StartDaemon(exe, gitDir string, page *os.File, flags ...string) error {
 	dir := StateDir(gitDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -567,11 +560,9 @@ func StartDaemon(exe, gitDir string, page *os.File, flags ...string) error {
 func Stop(ctx context.Context, gitDir string) (bool, error) { return stop(ctx, gitDir, 0) }
 
 // StopWaiting is Stop for `mur stop`, which waits, up to startWait, for a daemon that holds the
-// clone's lock but can't be asked yet, and then stops it (#668). A daemon still starting holds the
-// lock before it writes daemon.json; without the wait, `mur stop` said no daemon was running, and
-// the daemon went on to run. One already stopping has no daemon.json either, and is waited out.
-// Leave doesn't wait here: a starting daemon sees the consent gone and stops by itself, and leave
-// waits for the lock on its own.
+// clone's lock but can't be asked yet, and then stops it (#668): one still starting, or already
+// stopping, has no daemon.json. Leave doesn't wait here: a starting daemon sees the consent gone
+// and stops by itself, and leave waits for the lock on its own.
 func StopWaiting(ctx context.Context, gitDir string) (bool, error) {
 	return stop(ctx, gitDir, startWait)
 }

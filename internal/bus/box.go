@@ -255,8 +255,8 @@ type presenceSecret struct {
 
 func presenceAAD(device string) []byte { return []byte("presence\x00" + device) }
 
-// EncryptPresence returns p with its host, owner, nickname, colour, sessions, offline sessions, epoch and held team
-// keys encrypted for recipients. A daemon from before encryption reads it as a device with no sessions.
+// EncryptPresence returns p with its host, owner, nickname, colour, sessions, offline sessions,
+// epoch and held team keys encrypted for recipients.
 func EncryptPresence(p Presence, recipients map[string]string) (Presence, error) {
 	plain, err := json.Marshal(presenceSecret{Host: p.Host, Owner: p.Owner, Nick: p.Nick, Color: p.Color, ColorAt: p.ColorAt, Sessions: p.Sessions, Offline: p.Offline,
 		Groups: p.Groups, Receipts: p.Receipts, Files: p.Files, FilesOff: p.FilesOff, PersonFilesOff: p.PersonFilesOff, Epoch: p.Epoch, Holds: p.Holds, DND: p.DND})
