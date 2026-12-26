@@ -12,23 +12,11 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// The device's mode in one repo (#681, Tyler's design, 2026-11-15), set on the page's Settings and
-// kept in settings.json, so it holds across restarts. docs/design/modes.md has the whole of it.
-//
-//   - Online is Murmur as it is otherwise.
-//   - Do not disturb keeps the device and its agents in sight, but no message reaches the agents:
-//     every session carries the do-not-disturb tag while it lasts (derivedTagsLocked), which holds
-//     its messages in the inbox with no turn and no notice, and tells their senders why. Neither a
-//     human's mark nor the tag limit can take it off a session (hasTagLocked).
-//   - Invisible takes the device off Murmur, as if it were offline. Its presence is deleted, as a
-//     goodbye deletes it, and nothing more is written to the bus (push refuses), nor are its
-//     sessions' starts and stops kept to be written later. Its agents' Murmur tools say Murmur is
-//     off here, the hook gives no notices, and no message is handed over as a turn: they wait in
-//     the inbox until the device is back. The daemon keeps fetching the bus, and the page shows the
-//     team without this device's agents, and sends nothing.
-//
-// Going back online releases what arrived since the device left online, through either mode, as
-// taking the tag off does.
+// The device's mode in one repo (#681): Online, Do not disturb or Invisible. It is set on the
+// page's Settings and kept in settings.json. docs/design/modes.md says what each does. Do not
+// disturb puts its tag on every session (derivedTagsLocked), and neither a human's mark nor the tag
+// limit takes it off (hasTagLocked). Invisible deletes the presence and has push refuse every write
+// to the bus; what comes meanwhile waits in the inbox.
 
 // ErrInvisible is what a write to the bus ends with while the device is invisible.
 var ErrInvisible = errors.New("this device is invisible in this repo, so it writes nothing to " + brand.Product)
@@ -93,11 +81,10 @@ func (d *Daemon) setMode(was, now string, away time.Time) {
 	}
 	if was == web.ModeInvisible && now != web.ModeInvisible {
 		// It looks at the remote at once, and often for a while, as when a conversation moves: its
-		// colour goes back into its presence only after a sync, and until then its teammates see
-		// it in an automatic one (#1093). A wake alone doesn't end the loop's wait unless the
-		// state calls for a faster rate, so with the poll slowed that was up to PollCap away.
-		// With no session live and no page in sight, the poll is quiet, and no conversation's
-		// move ends its wait: lookNow does (#1165).
+		// colour goes back into its presence only after a sync, and until then its teammates see it
+		// in an automatic one (#1093). A wake alone doesn't end the loop's wait unless the state
+		// calls for a faster rate, and with no session live and no page in sight no conversation's
+		// move does either: lookNow does (#1165).
 		d.lookNow.Store(true)
 		d.mu.Lock()
 		d.noteConversationLocked()

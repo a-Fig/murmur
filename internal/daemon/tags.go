@@ -12,18 +12,15 @@ import (
 	"github.com/a-Fig/murmur/internal/tags"
 )
 
-// Session tags (#198, docs/design/tags.md). A session's own device decides its tags and
-// publishes them in presence: the tags the session set for itself, those the daemon derives (the
-// model, from T3's thread), and a human's marks over both. A human on another device's page sends
-// the change to this device as a tags event on their own log, and this device applies it. No
-// shared ref is needed: one device is the only writer of its sessions' tags, and a human beats the
-// session whatever order the two arrive in.
+// Session tags (#198, docs/design/tags.md). A session's own device decides its tags and publishes
+// them in presence: the tags the session set for itself, those the daemon derives, and a human's
+// marks over both. A human on another device's page sends the change to this device as a tags event
+// on their own log, and this device applies it.
 //
 // The tags are kept by the session's name, which is what stays the same while a conversation does:
 // its key may change under it (a session that finds its T3 thread takes the thread's key and keeps
-// its name), and a stopped session's name is known from its ID (SessionNames). A session whose
-// name is still pending keeps them by its ID until the name lands (see adoptTagsLocked). So they outlast
-// its MCP server restarting, a resume, and the daemon restarting.
+// its name), and a stopped session's name is known from its ID (SessionNames). A session whose name
+// is still pending keeps them by its ID until the name lands (see adoptTagsLocked).
 
 // tagKeyOf is what the tags of a session called name, with ID id, are kept by.
 func tagKeyOf(name, id string) string {
@@ -67,22 +64,20 @@ func (d *Daemon) adoptTagsLocked(s *session) {
 	}
 }
 
-// dndLocked says session id on this device is on do not disturb: its messages stay queued in its
-// inbox, none is handed over as a turn, and the hook tells of none (see heldLocked and notices). A session that
-// isn't registered at the moment goes by the tags kept for its name. Caller holds mu.
+// dndLocked says session id on this device is on do not disturb, by the device's mode or its own
+// tags (see heldLocked and notices). A session that isn't registered at the moment goes by the tags
+// kept for its name. Caller holds mu.
 func (d *Daemon) dndLocked(id string) bool { return d.dnd.Load() || d.ownDNDLocked(id) }
 
 // heldLocked says do not disturb holds message m in session id's inbox: the session is on it
-// (dndLocked), and m isn't from this device's own person. Their message goes through as usual, as
-// a turn or a notice, through the device's mode and the session's own tag alike (#777, Tyler,
-// 2026-11-16: "I don't see when I would want DND to block my own messages"). A person on another
-// device is held as anyone is: nothing ties one person's devices together. Caller holds mu.
+// (dndLocked), and m isn't from this device's own person, whose message goes through as usual
+// (#777, Tyler, 2026-11-16). A person on another device is held as anyone is: nothing ties one
+// person's devices together. Caller holds mu.
 func (d *Daemon) heldLocked(id string, m *inMsg) bool {
 	return d.dndLocked(id) && !d.passesDND(m)
 }
 
-// passesDND says do not disturb never holds message m, on any session of this device: it is from
-// this device's person (#777).
+// passesDND says do not disturb never holds message m, on any session of this device.
 func (d *Daemon) passesDND(m *inMsg) bool { return m.Event.From == d.personAddr() }
 
 // ownDNDLocked says session id is on do not disturb by its own tags and a human's marks, whatever
@@ -133,12 +128,11 @@ func (d *Daemon) peerDNDLocked(dev, sess string) bool {
 	return p != nil && (p.pres.DND || tags.Has(peerTagsLocked(p, sess), tags.DoNotDisturb))
 }
 
-// releaseLocked lets what stayed queued in the inbox of the sessions kept by key go out by whichever
-// route applies now that do-not-disturb has come off: a turn if the session is idle, the hook's
-// notice or whole message if it is at work (held for its turn's end, #202). Each message counts as
-// arriving now (see waitedSince), so one that waited longer than
-// a turn's limit (pushMaxAge) still goes in as a turn, and one whose delivery failed earlier, but
-// provably never reached the session (not Attempted), is tried again. Caller holds mu.
+// releaseLocked lets what stayed queued in the inbox of the sessions kept by key go out by
+// whichever route applies now that do-not-disturb has come off. Each message counts as arriving now
+// (see waitedSince), so one that waited longer than a turn's limit (pushMaxAge) still goes in as a
+// turn, and one whose delivery failed earlier, but provably never reached the session (not
+// Attempted), is tried again. Caller holds mu.
 func (d *Daemon) releaseLocked(key string) {
 	now := time.Now()
 	for id, box := range d.st.Inbox {
@@ -290,8 +284,7 @@ func (d *Daemon) tagKeyLocked(id string) string {
 		return d.st.NamesLeft[conv]
 	}
 	// One whose name never landed keeps what it has by its ID: one that stopped, whose inbox is
-	// kept in case it comes back, and one that set tags or muted someone before it stopped or the
-	// daemon restarted. Its mutes count as much as its tags (#503).
+	// kept in case it comes back, and one that set tags or muted someone (#503).
 	pending := tagKeyOf("", id)
 	if _, stopped := d.st.Stopped[id]; stopped || d.st.Tags[pending] != nil || d.st.Mutes[pending] != nil {
 		return pending
@@ -304,7 +297,7 @@ func (d *Daemon) tagKeyLocked(id string) string {
 // session may be one whose name is pending and that kept nothing here, and is still reconnecting.
 // It is applied when the session is back (catchUpLocked), before the messages that waited, so a
 // group's message read with its add reaches it. Past catchUpWindow nothing is held, as no message
-// is: a session back later isn't caught up. It says whether e was kept. Caller holds mu.
+// is. It says whether e was kept. Caller holds mu.
 func (d *Daemon) holdForLocked(e bus.Event) bool {
 	if time.Since(d.started) > catchUpWindow {
 		return false
