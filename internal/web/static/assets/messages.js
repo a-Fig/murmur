@@ -641,10 +641,6 @@ function unreadIn(c) {
   return ids.size ? c.messages.filter((m) => ids.has(m.id)).length : 0;
 }
 
-function yourConversationCount() {
-  return new Set([...myMessages().map((m) => conversationOf(m).key), ...ui.outbox.map((item) => item.key)]).size;
-}
-
 // Opening a conversation marks it read, if someone is looking: a hidden page or a window in the
 // background reads nothing. What was unread when they came to it stays marked "New" until they
 // leave. What arrives while they are reading it is just the next message.
