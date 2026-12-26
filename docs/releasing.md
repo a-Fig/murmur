@@ -30,19 +30,14 @@ git push origin v0.1.0
 - **What is published:** `mur-<os>-<arch>` (`.exe` on Windows) for darwin, linux and windows on
   amd64 and arm64, and `SHA256SUMS` listing them. The installers rely on those names.
 - **The Go it's built with** is `go.mod`'s `toolchain` line, which `setup-go` installs ahead of
-  the `go` line (the oldest Go that builds the source). Until that line (2026-11-09), releases
-  were built with go1.26.0, and the rc.1 binary could reach 36 standard-library vulnerabilities
-  fixed in go1.26.1 to go1.26.10. The run checks every binary with `govulncheck` before publishing
-  and fails on a finding, so a newly announced vulnerability stops releases and nightlies until the
-  line is raised to the Go that fixes it. The line is raised by hand. A laptop's
+  the `go` line (the oldest Go that builds the source). The run checks every binary with
+  `govulncheck` before publishing and fails on a finding, so a newly announced vulnerability stops
+  releases and nightlies until the line is raised, by hand, to the Go that fixes it. A laptop's
   `govulncheck ./...` judges the standard library by the laptop's Go, not the release's.
-- **One of Go's own files is patched** (2026-12-22, Tyler). `scripts/build-release.sh`, which builds
-  every release, compiles `crypto/internal/fips140/drbg` with a 32 MB buffer allocated at its first
-  use rather than kept as a package variable. Windows charges each process for that variable as it
-  starts, so without the patch `mur mcp` reserves 49 MB rather than 17. Linux and macOS charge
-  nothing for it and get the same patch.
-  - *A new Go whose file differs* fails the build, in the pull request that raises Go. The script's
-    header says what to do.
+- **One of Go's own files is patched** (2026-12-22, Tyler), so that `mur mcp` reserves 17 MB on
+  Windows rather than 49. The header of `scripts/build-release.sh`, which builds every release, says
+  what the patch does and what to do when a new Go's file differs, which fails the build in the pull
+  request that raises Go. Linux and macOS get the same patch, and gain nothing from it.
   - *FIPS 140-3 mode* (`GODEBUG=fips140=on`, `only` or `debug`) is what uses the buffer, and it still
     works: the first random read allocates it. No mur binary was ever a validated FIPS build, which
     needs `GOFIPS140` naming a frozen module at build time.
@@ -64,14 +59,10 @@ channel first (#244).
   versions rather than by date. Tyler's machines run it. Unsetting it doesn't go back: a daemon on
   a nightly stays there until a stable release is higher.
 
-v0.2.3 and earlier have no updater: it arrived with #196 (2026-11-07), after v0.2.3 was tagged. A
-machine on one takes no release, stable or prerelease, until someone runs the installer again, and
-a daemon the old `mur` left running is ended by hand or exits 10 minutes after its last session. Every published release that
-updates itself also reads `murmur.channel` (#423).
-
-Builds of `main` between #196 and the channel (#246) update but don't read `murmur.channel`, and
-keep taking stable releases. The key is separate from `murmur.update` because those builds read
-that one as a bool, and an unknown value there reads as "updates on".
+v0.2.3 and earlier have no updater (#196): a machine on one takes no release until someone runs the
+installer again. Builds of `main` between #196 and the channel (#246) update but don't read
+`murmur.channel`, and keep taking stable releases. The key is separate from `murmur.update` because
+those builds read that one as a bool, and an unknown value there reads as "updates on".
 
 ## Nightlies
 
@@ -102,10 +93,8 @@ prerelease channel.
    stable tag on a commit no candidate had needs a green run by hand first:
    `gh workflow run test.yml --ref <branch>`. So does an rc tagged on a commit from before
    2026-11-23 (a hotfix off an older release, say): GitHub reads the workflow at the tagged
-   commit, and test.yml ran on no tag then. The cost of testing macOS here rather than on every
-   pull request is that a break on macOS alone is found at the rc, perhaps days after it merged,
-   beside everything else merged since; a macOS failure there is fixed on `main` and a new rc
-   tagged.
+   commit, and test.yml ran on no tag then. A macOS failure there is fixed on `main` and a new rc
+   tagged. Why macOS waits for the rc is in [testing.md](testing.md).
 
 ## Installing from a release
 

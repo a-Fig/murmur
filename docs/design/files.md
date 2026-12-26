@@ -38,8 +38,7 @@ What each switch does:
     repo, it is told only that the mesh owner turned them off.
   - A fetch under way ends when its switch goes off.
   - Presence says whether the device's agents take files (`FilesOff`) and its person does
-    (`PersonFilesOff`), so the sender's `send` says which recipients get text alone. `who` doesn't
-    show it (#859).
+    (`PersonFilesOff`), so the sender's `send` says which recipients get text alone.
   - Files a session sends another on the same device are already there, so they are shown.
   - Turned on again (by a person, the owner's policy, or a daemon starting with it on), the daemon
     fetches the files of messages still in an inbox that came without them (#1316). A new message's
@@ -55,8 +54,7 @@ What each switch does:
     republishes, and a switch turned shows a fetch late. Nothing read is `takes: unknown`.
   - Nothing says a device predates files (Tyler, 2026-11-17): such a claim kept proving wrong for
     upgraded devices (reviews of #865), and daemons update within the hour
-    ([updating](updating.md)). Since #1408 the
-    `files` flag isn't read, so a daemon older than v0.5.0 is shown as taking files.
+    ([updating](updating.md)). So a daemon older than v0.5.0 is shown as taking files.
 - **The path limit stays** as a second guard when sending is on ([What is checked](#what-is-checked)).
 
 ## How a file travels
@@ -125,30 +123,23 @@ Tyler left the numbers to us (2026-11-15): `MaxFiles`, `MaxFile` and `MaxFilesTo
   every daemon notes the files refs it reads of in other devices' logs, history included. It deletes
   one once it has itself run 14 days since first reading of it, if the ref's device's presence is
   stale or gone by then.
-  - The 14 days are on the monotonic clock, at most two hours per hourly prune, so a clock set
-    forward ages nothing, and nor does a teammate's old-dated event. Downtime isn't counted, and a
-    sleeping machine counts at most the cap, so a ref only waits longer.
-  - A note of a ref that is off the remote goes at the next prune (#747). A ref is pushed before the
-    event naming it, so one not listed was deleted.
+  - The 14 days are this daemon's own running time, so a wrong clock or a teammate's old-dated event
+    ages nothing, and a ref only waits longer.
+  - A note of a ref that is off the remote goes at the next prune (#747).
   - Some refs stay, as no event this device read names them (the sweep never reaches them): one
     whose message failed after its push, one in a log this device can't open, and
     one sent before it first ran.
 - **A send to several recipients uploads once** (#739). Each recipient gets its own message (#520),
-  and a file is sealed to its ref, so a send of the same files (names and contents) within 10
-  minutes of their push takes that push's ref, once a message naming it has gone out.
-  - A ref whose message failed is left to the prune and taken by no other send. A push that ended
-    badly without the remote refusing it may land yet, so its ref is kept its full time (#745).
-  - Only one upload of the same files runs at a time (#763). A second send waits for the first's
-    message to go out or fail, then takes its ref or uploads. It waits no longer than its own send
-    may take, then is told to send again.
+  and a file is sealed to its ref, so a send of the same files within 10 minutes of their push takes
+  that push's ref, once a message naming it has gone out (`reuseFilesLocked`). A ref whose message
+  failed is left to the prune. Only one upload of the same files runs at a time (#763): a second send
+  waits, no longer than its own send may take, and is then told to send again (`putFiles`).
 - **200 MB of uploads a device a day** (`FilesPerDay`, #739), over the last 24 hours, counted in
   packs pushed. Past it a send with files is refused, saying when it can go. Otherwise a loop
   sending a 20 MB log each minute would put a gigabyte an hour on the remote, which shares the
   repo's size limits with the team's code.
-  - A pack is counted before its push, which can land and still report failure. It comes off the
-    count once the remote is known not to have it (#788): at once if the remote lists no such ref
-    after the failed push; for a push cut off at its time limit, at a prune six or more minutes
-    after it began, since its git may still be sending.
+  - A pack is counted before its push, which can land and still report failure, and comes off the
+    count once the remote is known not to have it (#788, `uploadLost`).
 - **1 GB of files kept a device** (`FilesHeld`, #739), sent and fetched together. Past it a message's
   files go, oldest first, checked after each send and fetch and at each prune; the files just sent
   or fetched stay. Such a message reads as one whose files can't be had, and the page fetches them
@@ -205,14 +196,11 @@ Tyler left the numbers to us (2026-11-15): `MaxFiles`, `MaxFile` and `MaxFilesTo
 - **Paths from Git Bash.** On Windows the MCP server turns `/c/Users/...` back into `C:\Users\...`.
   It leaves any other drive-less path (`/tmp/shot.png`) for the daemon to refuse, as Windows would
   read it on the current drive, where another file of that name may be.
-- **Secrets.** Every file goes through the body's check (`internal/scrub`).
-  - UTF-16 with its mark (as Windows PowerShell writes a redirected file) is decoded, and its bytes
-    are checked too.
-  - A file with zero bytes has its text regions checked, as `strings` reads a binary: UTF-8, and
-    UTF-16 with no mark in either byte order. Keys sit in the clear between zero bytes in a `.tar`, a
-    SQLite file or `/proc/self/environ` (#737). Only a whole region under 8 characters is skipped,
-    so random bytes are quick (10 MB took 0.4 s). Long text takes about 1 s a MB.
-  - Unread: compressed content (an image, a zip), and UTF-16 with no mark past U+2000 (CJK, say).
+- **Secrets.** Every file goes through the body's check (`internal/scrub`). UTF-16 is decoded, and a
+  file with zero bytes has its text regions checked, as keys sit in the clear in a `.tar`, a SQLite
+  file or `/proc/self/environ` (#737, `textsOf`).
+  - Unread: compressed content (an image, a zip), a text region under 8 characters, and UTF-16 with no
+    mark past U+2000 (CJK, say).
   - `publicKeyToken` with 16 hex digits, in every Windows manifest, is .NET's public assembly
     identity, not a secret.
 - **Sizes.** A sender is refused past the limits. A receiver reads a pack's size before the pack and
@@ -222,14 +210,11 @@ Tyler left the numbers to us (2026-11-15): `MaxFiles`, `MaxFile` and `MaxFilesTo
   no sizes, so a fetch can't be capped beforehand. Git has no such limit (`receive.maxInputSize` is
   a push's), and `--filter` would make the user's clone partial for all later fetches. So the fetch
   is watched while it runs.
-  - It keeps what it receives as one pack (`fetch.unpackLimit=1`), which grows on disk as it arrives,
-    and is stopped once that passes what a pack within the limits takes on the wire, a little over
-    its size. A fetch too quick to stop (a remote on the same disk) is measured when it ends.
-    Either way what it wrote is removed and the message queued without its files, after one try.
+  - It is stopped once what it has written passes what a pack within the limits takes on the wire. A
+    fetch too quick to stop (a remote on the same disk) is measured when it ends. Either way what it
+    wrote is removed and the message queued without its files, after one try.
   - Stopping ends its whole process tree, and waits, before anything is removed (`gitx.RunTree`,
-    #726): killing git alone left index-pack, or git-remote-https's fetch-pack, still writing. The
-    tree is a job object on Windows (git is put in it before it runs) and a process group elsewhere.
-    Protocol 2 is asked for as well.
+    #726).
   - With no scratch directory the fetch isn't watched, and ReadPack's check is all there is: another
     fetch or a gc may be writing there too, and a refusal is for good.
 

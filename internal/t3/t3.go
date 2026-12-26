@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/a-Fig/murmur/internal/clientcli"
 	"github.com/a-Fig/murmur/internal/proc"
 )
 
@@ -44,7 +45,7 @@ var (
 	WaitDelay   = 2 * time.Second
 )
 
-// maxOutput bounds how much of `t3`'s combined stdout/stderr Send buffers; firstLine only reads
+// maxOutput bounds how much of `t3`'s combined stdout/stderr Send buffers; FirstLine only reads
 // the first non-blank line (at most 200 bytes).
 const maxOutput = 8 << 10
 
@@ -141,8 +142,8 @@ func StateDB(home string) string { return filepath.Join(home, "userdata", "state
 // Windows command-line quoting. home, if not empty, is T3's data directory (T3CODE_HOME).
 //
 // It returns once T3 has taken the message, not when the agent has finished with it. The error
-// says what T3 printed, in a line; it never holds the text. An error that wraps ErrNotStarted or
-// ErrRefused means the message did not reach T3; any other means it may have.
+// says what T3 printed, in a line, unless that quotes the text (clientcli.FirstLine). An error that
+// wraps ErrNotStarted or ErrRefused means the message did not reach T3; any other means it may have.
 func Send(ctx context.Context, cli, home, thread, text string) error {
 	if cli == "" || thread == "" {
 		return errors.New("no T3 command line or thread to send to")
@@ -189,7 +190,7 @@ func Send(ctx context.Context, cli, home, thread, text string) error {
 		case ctx.Err() != nil:
 			return fmt.Errorf("t3 thread send took over %s", timeout)
 		}
-		if line := firstLine(out.String()); line != "" {
+		if line := clientcli.FirstLine(out.String(), text); line != "" {
 			return fmt.Errorf("t3 thread send: %v: %s", err, line)
 		}
 		return fmt.Errorf("t3 thread send: %v", err)
@@ -251,20 +252,4 @@ func (c *cappedBuffer) String() string {
 		}
 	}
 	return string(b)
-}
-
-// firstLine is the first line of what the command printed that isn't blank, kept short.
-func firstLine(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			if len(line) > 200 {
-				line = line[:200]
-				for !utf8.ValidString(line) {
-					line = line[:len(line)-1]
-				}
-			}
-			return line
-		}
-	}
-	return ""
 }

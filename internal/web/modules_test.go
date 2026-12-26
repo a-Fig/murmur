@@ -8,8 +8,11 @@ import (
 )
 
 var (
-	importRe = regexp.MustCompile(`(?m)^import \{([^}]*)\} from "\./([a-z]+)\.js";$`)
-	exportRe = regexp.MustCompile(`(?m)^export \{([^}]*)\};$`)
+	importRe   = regexp.MustCompile(`(?m)^import \{([^}]*)\} from "\./([a-z]+)\.js";$`)
+	exportRe   = regexp.MustCompile(`(?m)^export \{([^}]*)\};$`)
+	commentRe  = regexp.MustCompile(`(?m)(^|\s)//.*$`)
+	calledRe   = regexp.MustCompile(`(?:^|[^.\w$])([A-Za-z_$][\w$]*)\(`)
+	declaredRe = regexp.MustCompile(`\b(?:function|const|let|class) ([A-Za-z_$][\w$]*)`)
 )
 
 func names(list string) []string {
@@ -25,7 +28,9 @@ func names(list string) []string {
 // The page is native ES modules (#1015), loaded from the files embedded here. A name one imports
 // that the other doesn't export, or a file that nothing loads, shows only when a browser runs the
 // page, as a blank one, so the module graph is checked here: app.js is the page's entry, every
-// module is reachable from it, and every import names something its module exports.
+// module is reachable from it, and every import names something its module exports. A module that
+// calls another's function without importing it throws only once that line runs, so that is checked
+// too.
 func TestPageModulesFitTogether(t *testing.T) {
 	files, err := fs.Glob(static, "static/assets/*.js")
 	if err != nil {
@@ -46,6 +51,29 @@ func TestPageModulesFitTogether(t *testing.T) {
 		for _, e := range exportRe.FindAllStringSubmatch(text, -1) {
 			for _, n := range names(e[1]) {
 				exports[m][n] = true
+			}
+		}
+	}
+	exportedBy := map[string]string{}
+	for m, ns := range exports {
+		for n := range ns {
+			exportedBy[n] = m
+		}
+	}
+	for m, text := range src {
+		known := map[string]bool{}
+		for _, imp := range importRe.FindAllStringSubmatch(text, -1) {
+			for _, n := range names(imp[1]) {
+				known[n] = true
+			}
+		}
+		for _, d := range declaredRe.FindAllStringSubmatch(text, -1) {
+			known[d[1]] = true
+		}
+		for _, c := range calledRe.FindAllStringSubmatch(commentRe.ReplaceAllString(text, ""), -1) {
+			if n := c[1]; exportedBy[n] != "" && !known[n] {
+				known[n] = true // said once
+				t.Errorf("%s calls %s without importing it from %s", m, n, exportedBy[n])
 			}
 		}
 	}

@@ -53,20 +53,10 @@ color is a change of `fill`, not a new drawing.
 - `site/og.jpg`, the card a shared link shows: the home page's hero.
 
 The hero's lockup (2026-11-12, #488) is the one place the logo is changed, and Tyler chose each
-change from drafts. It took the place of the word "murmur" in Inter. The mark is drawn at 85% of its
-size in `lockup-on-blue.svg` and the letters at 145%, on the same base line: at the file's
-proportions the letters were small enough that the glass broke them apart. Both are blurred and bent
-by the glass, at under half the strength the Inter word had (11 against 24), which is the most the
-mark's eyes survive. The eyes of that mark, and of the one in the corner, follow the pointer by a few
-units; they stay holes cut from the designer's shapes. On a touch screen they look at the finger,
-and while the page scrolls, the way it is going (2026-12-12, #1595). Nothing moves with
-reduced motion.
-
-On a phone (600px and narrower, #498) the hero is cleaner: the wordmark alone in butter where the
-lockup is, the mark in cream at the hero's foot with its lower third below the edge, and only the
-headline and the button over the glass; the sentence that explains Murmur opens How it works
-instead. The wordmark is behind the gentlest glass (scale 4), as Tyler asked on 2026-11-12 for less
-bend in it than #498's draft had.
+change from drafts. At the proportions of `lockup-on-blue.svg` the glass broke the letters apart, so
+the mark is drawn at 85% of its size and the letters at 145%, on the same base line, behind glass
+weak enough that the mark's eyes survive. On a phone (600px and narrower, #498) the wordmark is
+there alone, behind the gentlest glass, as Tyler asked.
 
 ## Color
 
@@ -120,39 +110,15 @@ uses Rubik.
 
 ## The mur ui page
 
-The `mur ui` page opens in Dim, with a dark sidebar, a lighter list and the lightest grey behind
-the conversation. Dark and Light use T3 Code's tokens (`internal/web/static/assets/style.css`).
+The `mur ui` page opens in Dim. Dark and Light use T3 Code's tokens; Sky, Murmur Night and Murmur Day
+come from the Figma v3 design (#416, #1182) and use Rubik. Their colours, with the contrast of each,
+are in `internal/web/static/assets/style.css`.
 
-Every theme shares the sidebar's top corner, which Murmur Night brought in (#1068, #1102): the
-Figma v3 inline lockup with the fold button beside it, then the repo picker as a bordered, rounded
-select. A theme changes only its colours there. The lockup is one drawing in four fills, in
-`internal/web/static/assets/`: `lockup-white.svg` (exported from Figma) for Dark, Dim and Murmur
-Night, `lockup-ink.svg` (ink/900) for Light, `lockup-navy.svg` (Sky's `#05224D` text) for Sky and
-`lockup-blue.svg` (blue/500, `#258EE3`, as the v3 design's light frame draws it) for Murmur Day.
-
-Sky takes Rubik, navy text and the sky and butter colors from the Figma v3 design (#416).
-A pale blue sidebar and conversation list frame a cream-to-sky thread, with butter for
-a person's own messages. The panes keep the desktop page's spacing and hierarchy.
-
-Murmur Night (added 2026-11-22 as Night; renamed with Murmur Day on 2026-11-26 when they replaced
-the earlier cream-and-ink Murmur theme, #1182; theme id `night`) is the Figma v3 design's dark
-version, also in Rubik, and copies its layout as well as its colours: the conversation list, the
-thread and the other views float as rounded glass panels on a navy backdrop with soft blue glows.
-Panes are near-black navy (`#0B1321`), text white, quieter text blue-grey (`#A8B8CF`, `#B8C5D8` in
-the sidebar), and the v3 blue (`#1767B0`) marks what is pressed, the picked sidebar row and a
-person's own messages: white on it is 5.8:1. As text on the page that blue is 3.2:1, so the
-new-messages line and a copied button use light blue (`#9CCBF3`) instead. The layout needs the page
-768px or wider; narrower, Murmur Night keeps the colours on the usual layout.
-
-Murmur Day (added 2026-11-23 as Day, theme id `day`) is the v3 design's light version (#1018's light
-frame), drawn as Murmur Night is: Rubik, and on screens 768px or wider the same floating layout,
-here white glass cards (white at 74%, with white edges and the frame's soft shadow) on a butter page
-(`#FFF6C2`) under blurred sky and butter glows, as the frame's four blobs are. The sidebar is cream
-(`#FFFDF4`) with butter (`#FFEF8C`) for the picked row, text navy (`#05224D`, quieter `#3A4F73`, 7:1
-or more). The v3 blue marks what is pressed and a person's own messages. The frame draws its bubbles
-in blue/500, where cream is 3.4:1, so Murmur Day uses `#1767B0`, Murmur Night's blue, where cream is
-5.7:1. Sky, an earlier take on the same light palette, keeps the usual panes, a blue sidebar and
-butter bubbles.
+A theme changes only the colours of the sidebar's top corner (#1068, #1102). The lockup there is one
+drawing in four fills, in `internal/web/static/assets/`: `lockup-white.svg` for Dark, Dim and Murmur
+Night, `lockup-ink.svg` for Light, `lockup-navy.svg` for Sky and `lockup-blue.svg` for Murmur Day.
+Blue text on Murmur Night is light blue (`#9CCBF3`), since the v3 blue (`#1767B0`) is 3.2:1 on its
+page. Murmur Day's bubbles are `#1767B0`, where the design draws blue/500, on which cream is 3.4:1.
 
 A session's face is a ghost (#579) and a person's is their initial, both on their device's colour;
 a person has no ring (Tyler, 2026-11-15; the first version had it the other way round).
@@ -201,7 +167,6 @@ eyes and no outlines. A black ghost has a white face. Shapes, colours and expres
 the wide film, played 1.3 times as fast (Tyler, 2026-11-23), at about 14 frames a second, 960px wide. A change to the palette means rendering all
 of them again.
 
-`site/og.jpg` is a capture of the home page's hero (2026-11-12, #488; before that it was the film's
-last frame). It was taken in Chromium at 1200x735 and twice the pixel density, with the hero's
-minimum height set to 735px and the line for agents hidden, at a moment the glint was crossing, and
-scaled down to 1200x735. All six pages share it, so a change to the hero means taking it again.
+`site/og.jpg` is a capture of the home page's hero (#488), taken in Chromium at 1200x735 and twice the
+pixel density, with the hero's minimum height set to 735px and the line for agents hidden, and scaled
+down to 1200x735. All six pages share it, so a change to the hero means taking it again.
