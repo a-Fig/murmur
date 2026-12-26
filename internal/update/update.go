@@ -94,9 +94,15 @@ type Status struct {
 // After says release version a comes after b. Development builds ("-dev") never do.
 func After(a, b string) bool { return newer(a, b) }
 
-// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false.
+// Off says updates are off in the clone at gitDir: MURMUR_NO_UPDATE, or murmur.update false. A
+// config git reports an error for counts as off, since it may be what turns them off. A global one
+// that git isn't permitted to read is no error: git skips it without a word.
 func Off(ctx context.Context, getenv func(string) string, gitDir string) bool {
-	return envOff(getenv) || last(updateValues(ctx, gitDir), "").value == "false"
+	if envOff(getenv) {
+		return true
+	}
+	vals, err := updateValues(ctx, gitDir)
+	return err != nil || last(vals, "").value == "false"
 }
 
 // Prerelease says whether git config chooses the prerelease channel (`murmur.channel prerelease`),
@@ -268,6 +274,9 @@ func Run(ctx context.Context, o Options, restart func()) {
 			// or off as the daemon starts, are reported first, so the page doesn't say "Updating"
 			// while the check runs.
 			if !wasOff {
+				if _, err := updateValues(ctx, o.GitDir); err != nil && ctx.Err() == nil {
+					o.Log.Printf("self-update: off until git can read its config: %v", err)
+				}
 				report(Status{Off: true})
 			}
 			latest, _ := look(ctx, o)
@@ -434,20 +443,10 @@ var errBusy = errors.New("another updater is checking")
 // errTurnedOff says updates were turned off while the release downloaded, so it wasn't installed.
 var errTurnedOff = errors.New("updates were turned off")
 
-// attempt installs the latest release if it is newer than this one. latest is that release's
-// version, once the check has read it.
-func attempt(ctx context.Context, o Options, original os.FileInfo) (done bool, latest string, err error) {
-	return install(ctx, o, original, "")
-}
-
-// install is attempt, and if want isn't "", installs only that release: a person asked for it.
-func install(ctx context.Context, o Options, original os.FileInfo, want string) (done bool, latest string, err error) {
-	done, _, latest, err = installFrom(ctx, o, original, want)
-	return done, latest, err
-}
-
-// installFrom is install, and says whether a binary in place is its own (own) or one another
-// updater or an installer put there, which hasn't been seen to run.
+// installFrom installs the latest release if it is newer than this one, and if want isn't "", only
+// that release: a person asked for it. latest is the latest release's version, once the check has
+// read it. own says whether a binary in place is its own or one another updater or an installer put
+// there, which hasn't been seen to run.
 func installFrom(ctx context.Context, o Options, original os.FileInfo, want string) (done, own bool, latest string, err error) {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv

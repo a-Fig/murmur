@@ -1152,12 +1152,8 @@ func (d *Daemon) turnEnd(req proto.Request) proto.Response {
 	return proto.Response{OK: true, Read: read}
 }
 
-func (d *Daemon) send(ctx context.Context, from string, req proto.Request) proto.Response {
-	return d.sendWith(ctx, from, req, nil)
-}
-
-// sendWith is send with files that aren't paths for the daemon to read (req.Files): the page's
-// person's, which the browser uploaded.
+// sendWith sends req, with uploads: files that aren't paths for the daemon to read (req.Files), the
+// page's person's, which the browser uploaded.
 func (d *Daemon) sendWith(ctx context.Context, from string, req proto.Request, uploads []sendFile) proto.Response {
 	return d.sendFrom(ctx, from, req, fileSender{}, uploads)
 }
@@ -1614,7 +1610,7 @@ func (d *Daemon) ownerOfLocked(addr string) string {
 
 func (d *Daemon) messageViewsLocked(msgs []*inMsg, withBody bool) []proto.MessageView {
 	views := make([]proto.MessageView, 0, len(msgs))
-	var byAddr map[string]string // the names of senders no longer in presence (lastNameLocked)
+	var byAddr map[string]string // the names of senders no longer in presence (namesByAddrLocked)
 	for _, m := range msgs {
 		e := m.Event
 		name, agent, branch := d.sessionInfoLocked(e.From)

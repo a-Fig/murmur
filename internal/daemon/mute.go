@@ -58,19 +58,6 @@ func (d *Daemon) adoptMutesLocked(s *session) {
 	d.saveLocked()
 }
 
-// nameOfLocked is the name of the session at addr: the one it has in presence, else the one shown
-// for it when it has none there (lastNameLocked). "" for an address with none, as the CLI's or a
-// person's. Caller holds mu.
-func (d *Daemon) nameOfLocked(addr string) string {
-	if bus.IsPerson(addr) {
-		return ""
-	}
-	if name, _, _ := d.sessionInfoLocked(addr); name != "" {
-		return name
-	}
-	return d.lastNameLocked(addr)
-}
-
 // nameGivenUpLocked reports whether addr is a session currently listed without a name whose name
 // has moved to another session on the same device: a session that gave its name up and waits for
 // a new one (#875). Neither its label nor a mute of that name follows it once another session on
@@ -125,40 +112,6 @@ func (d *Daemon) nameGivenUpLocked(addr, name string) bool {
 	}
 	h := d.st.PeerHolders[peerHolderKey(dev, name)].ID
 	return h != "" && h != id
-}
-
-// lastNameLocked is the name a session is shown by when it has none in presence: it has left, or
-// its new name hasn't landed yet (a follow to a new conversation, as after /clear, leaves it with
-// none until the name is pushed). It is the same every time and in every place: the inbox,
-// activity, lookup and the mute checks (#502), so the name an agent replies to or mutes is the one
-// it was shown. One of this device's goes by the name it took last (SessionNames), which this
-// device knows; for one waiting on a new name, that is its previous one, unless another session on
-// this device holds that name now (#875). Another device's goes by the name its presence last
-// showed it by (PeerNames, #602), or, never seen there, the first by spelling of the names the
-// registry gave its address, as the registry keeps no order of them — again leaving out a name
-// that has moved to another session on the same device while this one waits unnamed (#875).
-// namesByAddrLocked gives the same for every address at once. "" for an address with none. Caller
-// holds mu.
-func (d *Daemon) lastNameLocked(addr string) string {
-	dev, id := bus.SplitAddr(addr)
-	if dev == d.device && d.st.SessionNames[id] != "" {
-		if name := d.st.SessionNames[id]; !d.nameGivenUpLocked(addr, name) {
-			return name
-		}
-		return ""
-	}
-	// Another device's, by the name its presence last showed it by: the name its own device shows
-	// it by, so every device agrees (#602).
-	if dev != d.device && d.st.PeerNames[addr].Name != "" {
-		if name := d.st.PeerNames[addr].Name; !d.nameGivenUpLocked(addr, name) {
-			return name
-		}
-		return ""
-	}
-	if names := d.heldNamesLocked(addr); len(names) > 0 {
-		return names[0]
-	}
-	return ""
 }
 
 // heldNamesLocked is every name the session at addr is known to have held, sorted by spelling:

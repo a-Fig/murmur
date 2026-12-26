@@ -17,10 +17,6 @@ func longLine(who string) string {
 	return who + " sees only what you `send`, not this conversation. Answer with " + brand.Product + "'s `send` to " + who + "."
 }
 
-func shortLine(who string) string {
-	return "Reply with " + brand.Product + "'s `send` to " + who + " if a reply is needed."
-}
-
 // The hook's whole message and inbox decide by the same record: a message given whole by the hook
 // counts for inbox after it, and of two messages from a person read at once, only the first
 // explains.

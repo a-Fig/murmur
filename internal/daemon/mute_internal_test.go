@@ -67,7 +67,7 @@ func TestAMuteHoldsForAnyNameASendersAddressHasHeld(t *testing.T) {
 				t.Fatalf("with %s muted, try %d let the message through", mutedName, i)
 			}
 		}
-		if got := d.nameOfLocked(from); got != "brave-heron" {
+		if got := d.namesByAddrLocked()[from]; got != "brave-heron" {
 			t.Errorf("the name of the address is %q; want the first in order, every time", got)
 		}
 	}
@@ -292,8 +292,8 @@ func TestASessionThatGaveItsNameUpIsNotShownOrMutedByIt(t *testing.T) {
 	// Even if the taker stops while the giver still waits unnamed, PeerHolders remembers the move
 	// — including across a restart of the receiving daemon (serialized through state.json).
 	d.peers[there].pres.Sessions = []bus.SessionInfo{{ID: "xxxxxx", Name: ""}}
-	if got := d.nameOfLocked(giver); got != "" {
-		t.Errorf("after taker stopped while giver still unnamed: nameOfLocked=%q, want empty", got)
+	if got := d.namesByAddrLocked()[giver]; got != "" {
+		t.Errorf("after taker stopped while giver still unnamed: name=%q, want empty", got)
 	}
 	if d.mutedHereLocked("bbbbbb", eGiver) {
 		t.Error("after taker stopped while giver still unnamed: mute followed giver")
@@ -342,8 +342,8 @@ func TestASessionThatGaveItsNameUpIsNotShownOrMutedByIt(t *testing.T) {
 	// Once the giver has left presence, it is a departed session and its old messages still show
 	// its name (as for a stopped predecessor of a resumed conversation).
 	d.peers[there].pres.Sessions = []bus.SessionInfo{{ID: "tttttt", Name: "calm-zebra"}}
-	if got := d.nameOfLocked(giver); got != "calm-zebra" {
-		t.Errorf("departed predecessor: nameOfLocked=%q, want calm-zebra", got)
+	if got := d.namesByAddrLocked()[giver]; got != "calm-zebra" {
+		t.Errorf("departed predecessor: name=%q, want calm-zebra", got)
 	}
 
 	// A different device claiming the name in its presence must not unlabel or unmute there's
@@ -354,8 +354,8 @@ func TestASessionThatGaveItsNameUpIsNotShownOrMutedByIt(t *testing.T) {
 	}
 	d.peers[there].pres.Sessions = []bus.SessionInfo{{ID: "xxxxxx", Name: "", Was: "calm-zebra"}}
 	d.peers[rogue] = &peer{pres: bus.Presence{Device: rogue, Sessions: []bus.SessionInfo{{ID: "eeeeee", Name: "calm-zebra"}}}}
-	if got := d.nameOfLocked(giver); got != "calm-zebra" {
-		t.Errorf("rogue device claim: nameOfLocked=%q, want calm-zebra", got)
+	if got := d.namesByAddrLocked()[giver]; got != "calm-zebra" {
+		t.Errorf("rogue device claim: name=%q, want calm-zebra", got)
 	}
 	if !d.mutedHereLocked("bbbbbb", eGiver) {
 		t.Error("rogue device claim: pending session bypassed mute")

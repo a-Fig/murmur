@@ -25,7 +25,7 @@ func cursorRun(t *testing.T, repo, event string, kv ...any) string {
 	}
 	payload, _ := json.Marshal(m)
 	var out bytes.Buffer
-	hook.RunFor(hook.Cursor, bytes.NewReader(payload), &out)
+	hook.RunForEvent(hook.Cursor, "", bytes.NewReader(payload), &out)
 	return out.String()
 }
 
@@ -122,7 +122,7 @@ func TestClaudeCodesHookStepsAsideForCursor(t *testing.T) {
 		payload, _ := json.Marshal(map[string]any{"session_id": "c0ffee-chat", "conversation_id": "c0ffee-chat",
 			"hook_event_name": event, "cwd": repo, "cursor_version": "2026.11.22-e9042b2", "tool_name": "Shell", "tool_use_id": "t"})
 		var out bytes.Buffer
-		hook.Run(bytes.NewReader(payload), &out)
+		hook.RunForEvent("", "", bytes.NewReader(payload), &out)
 		if out.Len() != 0 {
 			t.Errorf("%s printed %q", event, out.String())
 		}

@@ -138,7 +138,7 @@ func TestRegisterClaudeAddsTheServerOnce(t *testing.T) {
 	write(t, sb.ClaudeJSON, "{\n  \"numStartups\": 7,\n  \"mcpServers\": {\"other\": {\"type\": \"stdio\", \"command\": \"o\", \"args\": []}},\n  \"theme\": \"dark\"\n}\n")
 	write(t, filepath.Join(sb.ClaudeDir, "settings.json"), "{\n    \"model\": \"x\",\n    \"permissions\": {\"allow\": [\"Bash(ls)\"], \"deny\": []},\n    \"theme\": \"dark\"\n}\n")
 
-	did, fresh, err := sb.registerClaude(context.Background())
+	did, fresh, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0]))
 	if err != nil || !fresh || len(did) != 3 { // the server, the allow rule, the hook
 		t.Fatalf("first: did=%q fresh=%v err=%v", did, fresh, err)
 	}
@@ -162,7 +162,7 @@ func TestRegisterClaudeAddsTheServerOnce(t *testing.T) {
 
 	runs := len(sb.claudeRuns(t))
 	before, beforeSettings := cfg, settings
-	did, fresh, err = sb.registerClaude(context.Background())
+	did, fresh, err = sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0]))
 	if err != nil || fresh || len(did) != 0 {
 		t.Fatalf("second: did=%q fresh=%v err=%v", did, fresh, err)
 	}
@@ -176,7 +176,7 @@ func TestRegisterClaudeAddsTheServerOnce(t *testing.T) {
 func TestRegisterClaudeReplacesAStaleServer(t *testing.T) {
 	sb := newSandbox(t, true)
 	write(t, sb.ClaudeJSON, `{"mcpServers": {"murmur": {"type": "stdio", "command": "/old/mur", "args": ["mcp"], "env": {}}}}`)
-	if _, fresh, err := sb.registerClaude(context.Background()); err != nil || !fresh {
+	if _, fresh, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0])); err != nil || !fresh {
 		t.Fatalf("fresh=%v err=%v", fresh, err)
 	}
 	cfg := strings.ReplaceAll(read(t, sb.ClaudeJSON), `\\`, "/")
@@ -189,7 +189,7 @@ func TestRegisterClaudeReplacesAStaleServer(t *testing.T) {
 func TestRegisterClaudeWithoutTheCommand(t *testing.T) {
 	sb := newSandbox(t, false)
 	write(t, sb.ClaudeJSON, "{\n  \"keep\": true\n}\n")
-	did, fresh, err := sb.registerClaude(context.Background())
+	did, fresh, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0]))
 	if err != nil || !fresh || len(did) != 3 {
 		t.Fatalf("did=%q fresh=%v err=%v", did, fresh, err)
 	}
@@ -197,7 +197,7 @@ func TestRegisterClaudeWithoutTheCommand(t *testing.T) {
 	if !strings.Contains(cfg, `"keep": true`) || !strings.Contains(cfg, `"murmur"`) || !strings.Contains(cfg, `"type": "stdio"`) {
 		t.Errorf(".claude.json:\n%s", cfg)
 	}
-	if _, fresh, _ := sb.registerClaude(context.Background()); fresh {
+	if _, fresh, _ := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0])); fresh {
 		t.Error("registered it twice")
 	}
 }
@@ -205,7 +205,7 @@ func TestRegisterClaudeWithoutTheCommand(t *testing.T) {
 // A machine that has never had Claude Code isn't given a ~/.claude.json.
 func TestRegisterClaudeSkipsAMachineWithoutIt(t *testing.T) {
 	sb := newSandbox(t, false)
-	did, fresh, err := sb.registerClaude(context.Background())
+	did, fresh, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0]))
 	if err != nil || fresh || len(did) != 0 {
 		t.Fatalf("did=%q fresh=%v err=%v", did, fresh, err)
 	}
@@ -219,7 +219,7 @@ func TestRegisterClaudeRefusesWhatItCannotEdit(t *testing.T) {
 	sb := newSandbox(t, true)
 	bad := `{"permissions": {"allow": "Bash"}}`
 	write(t, filepath.Join(sb.ClaudeDir, "settings.json"), bad)
-	if _, _, err := sb.registerClaude(context.Background()); err == nil {
+	if _, _, err := sb.registerClaudeAt(context.Background(), sb.defaultHome(agents[0])); err == nil {
 		t.Error("no error")
 	}
 	if read(t, filepath.Join(sb.ClaudeDir, "settings.json")) != bad {
@@ -232,7 +232,7 @@ func TestRegisterCodexKeepsTheConfig(t *testing.T) {
 	path := filepath.Join(sb.CodexHome, "config.toml")
 	before := "# mine\nmodel = \"gpt\"\n\n[mcp_servers.other]\ncommand = \"o\"\n"
 	write(t, path, before)
-	did, fresh, err := sb.registerCodex()
+	did, fresh, err := sb.registerCodexAt(sb.defaultHome(agents[1]))
 	if err != nil || !fresh || len(did) != 2 { // the server, and the hook (#225)
 		t.Fatalf("did=%q fresh=%v err=%v", did, fresh, err)
 	}
@@ -240,7 +240,7 @@ func TestRegisterCodexKeepsTheConfig(t *testing.T) {
 	if !strings.HasPrefix(got, before) || !strings.Contains(got, "[mcp_servers.murmur]") || !strings.Contains(got, "[hooks.state.") {
 		t.Errorf("config.toml:\n%s", got)
 	}
-	if did, fresh, err := sb.registerCodex(); err != nil || fresh || len(did) != 0 {
+	if did, fresh, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil || fresh || len(did) != 0 {
 		t.Errorf("second: did=%q fresh=%v err=%v", did, fresh, err)
 	}
 }
@@ -258,7 +258,7 @@ func TestRegisterCodexWritesThroughASymlink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("no symbolic links here: %v", err)
 	}
-	if _, _, err := sb.registerCodex(); err != nil {
+	if _, _, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
@@ -271,7 +271,7 @@ func TestRegisterCodexWritesThroughASymlink(t *testing.T) {
 
 func TestRegisterCodexSkipsAMachineWithoutIt(t *testing.T) {
 	sb := newSandbox(t, false)
-	if did, fresh, err := sb.registerCodex(); err != nil || fresh || len(did) != 0 {
+	if did, fresh, err := sb.registerCodexAt(sb.defaultHome(agents[1])); err != nil || fresh || len(did) != 0 {
 		t.Fatalf("did=%q fresh=%v err=%v", did, fresh, err)
 	}
 	if exists(sb.CodexHome) {

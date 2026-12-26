@@ -90,8 +90,8 @@ func TestStandardErrorIsCapped(t *testing.T) {
 		if got := c.String(); !utf8.ValidString(got) || (got != "     err" && got != "     err"+tail) {
 			t.Errorf("cut through %q: kept %q", tail, got)
 		}
-		if line := firstLine(c.String(), "x"); line != "err" && line != "err"+tail {
-			t.Errorf("cut through %q: firstLine %q", tail, line)
+		if line := FirstLine(c.String(), "x"); line != "err" && line != "err"+tail {
+			t.Errorf("cut through %q: FirstLine %q", tail, line)
 		}
 	}
 	// What fits whole isn't cut.
@@ -212,4 +212,19 @@ func TestFailureWithAPipeStillHeldSaysWhy(t *testing.T) {
 		t.Fatalf("err = %v, want the line it printed, and not ErrNotStarted", err)
 	}
 	stillHeld(t, lock)
+}
+
+func TestFirstLine(t *testing.T) {
+	long := strings.Repeat("é", 300)
+	for in, want := range map[string]string{
+		"":                  "",
+		"\n \n":             "",
+		"one\ntwo":          "one",
+		"\n\n  spaced  \nx": "spaced",
+		long:                strings.Repeat("é", 100),
+	} {
+		if got := FirstLine(in, "x"); got != want {
+			t.Errorf("FirstLine(%.20q) = %.30q, want %.30q", in, got, want)
+		}
+	}
 }

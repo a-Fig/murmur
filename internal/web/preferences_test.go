@@ -13,7 +13,7 @@ import (
 func TestSharedThemeAcrossServers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app", "theme")
 	startClone := func(saved Preferences) *harness {
-		server := NewWithPRs(newFake(), testToken, noPRs)
+		server := NewWithGitHub(newFake(), testToken, noPRs, nil)
 		if err := server.WithPreferences(saved, path, func(next Preferences) error {
 			if next.Theme != "" {
 				t.Error("clone save included the shared theme")
@@ -119,7 +119,7 @@ func TestRemovedMurmurThemeMigratesToDim(t *testing.T) {
 		t.Fatal("the desktop window should open dark for migrated murmur -> dim")
 	}
 
-	server := NewWithPRs(newFake(), testToken, noPRs)
+	server := NewWithGitHub(newFake(), testToken, noPRs, nil)
 	if err := server.WithPreferences(Preferences{}, themePath, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestRemovedMurmurThemeMigratesToDim(t *testing.T) {
 
 	// A browser migrating legacy localStorage via POST with theme "murmur" lands on dim.
 	freshPath := filepath.Join(dir, "fresh", "theme")
-	freshServer := NewWithPRs(newFake(), testToken, noPRs)
+	freshServer := NewWithGitHub(newFake(), testToken, noPRs, nil)
 	if err := freshServer.WithPreferences(Preferences{}, freshPath, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestHideStarPreference(t *testing.T) {
 func TestHideStarSharedAcrossClones(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app", "theme")
 	start := func() *harness {
-		server := NewWithPRs(newFake(), testToken, noPRs)
+		server := NewWithGitHub(newFake(), testToken, noPRs, nil)
 		if err := server.WithPreferences(Preferences{}, path, func(Preferences) error { return nil }); err != nil {
 			t.Fatal(err)
 		}

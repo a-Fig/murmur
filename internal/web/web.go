@@ -89,12 +89,6 @@ func New(src Source, token, repoDir string) *Server {
 	return NewWithGitHub(src, token, GH(repoDir), GHEvents(repoDir))
 }
 
-// NewWithPRs is New with another way to look up pull requests, such as a test's, and no listing
-// of GitHub's events.
-func NewWithPRs(src Source, token string, prs LookupPRs) *Server {
-	return NewWithGitHub(src, token, prs, nil)
-}
-
 // NewWithGitHub is New with other ways to ask GitHub, such as the dev server's fixtures. A nil
 // events lists none.
 func NewWithGitHub(src Source, token string, prs LookupPRs, events LookupGitHub) *Server {

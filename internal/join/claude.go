@@ -31,11 +31,6 @@ func (h agentHome) configDir() string {
 	return ""
 }
 
-// registerClaude registers in the Claude Code home of the process's own environment.
-func (e Env) registerClaude(ctx context.Context) (did []string, fresh bool, err error) {
-	return e.registerClaudeAt(ctx, e.defaultHome(agents[0]))
-}
-
 // registerClaudeAt makes Claude Code know Murmur's server in home h, for this user in every
 // project, lets its tools run without a prompt each time, and adds the notice hook (hook.go). fresh reports whether the server was
 // new to that home (or moved), which is when sessions that are already running have never heard of

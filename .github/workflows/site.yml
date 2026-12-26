@@ -1,7 +1,6 @@
-# Publishes the site at murmur.afig.dev when a push to main changes it (#914). Until then each merge
-# waited for someone to run `npx wrangler deploy` in site/ by hand, and #905 merged without going
-# live. The Worker also serves docs/agents/*.md (site/src/worker.js imports them), so those deploy
-# it too. It then deploys site/www, which redirects www.murmur.afig.dev to the site (#1449).
+# Publishes the site at murmur.afig.dev when a push to main changes it (#914). The Worker also serves
+# docs/agents/*.md (site/src/worker.js imports them), so those deploy it too. It then deploys
+# site/www, which redirects www.murmur.afig.dev to the site (#1449).
 #
 # It needs two repo secrets: CLOUDFLARE_API_TOKEN, a token with the "Edit Cloudflare Workers"
 # permissions for the account and the afig.dev zone, and CLOUDFLARE_ACCOUNT_ID. Without them the
@@ -74,7 +73,7 @@ jobs:
       - if: env.HAS_TOKEN != 'true'
         run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID isn't set, so the site wasn't deployed."
       # wrangler and every package under it, from site/package-lock.json, installed in a step without
-      # the Cloudflare secrets (#949). `npx wrangler@x` pinned only wrangler itself, and resolved the
+      # the Cloudflare secrets (#949). `npx wrangler@x` pins only wrangler itself, and resolves the
       # rest at deploy time, with the token in the environment.
       - if: env.HAS_TOKEN == 'true'
         working-directory: site

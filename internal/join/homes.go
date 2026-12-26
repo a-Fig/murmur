@@ -40,7 +40,8 @@ type agent struct {
 	// removal says how to take the server out of h by hand, "" where there is nothing to take out.
 	removal func(e Env, h agentHome) string
 	// unregister takes out of hs, homes in one directory, what register put there, the skills
-	// aside, for `mur uninstall` (uninstall.go).
+	// aside, for `mur uninstall` (uninstall.go). nil for Codex, whose homes are done together
+	// (unregisterCodex).
 	unregister func(e Env, ctx context.Context, hs []agentHome) (did, notes []string, err error)
 }
 
@@ -49,9 +50,8 @@ var agents = []agent{
 	{driver: "claudeAgent", label: "Claude Code", t3Var: "CLAUDE_CONFIG_DIR", register: Env.registerClaudeAt, removal: Env.claudeRemoval,
 		unregister: Env.unregisterClaudeAt},
 	{driver: "codex", label: "Codex", t3Var: "CODEX_HOME",
-		register:   func(e Env, _ context.Context, h agentHome) ([]string, bool, error) { return e.registerCodexAt(h) },
-		removal:    codexRemoval,
-		unregister: Env.unregisterCodexAt},
+		register: func(e Env, _ context.Context, h agentHome) ([]string, bool, error) { return e.registerCodexAt(h) },
+		removal:  codexRemoval},
 	{driver: "opencode", label: "OpenCode", t3Var: "XDG_CONFIG_HOME", sub: "opencode",
 		register:   Env.registerOpenCodeAt,
 		removal:    openCodeRemoval,
@@ -133,11 +133,7 @@ func (e Env) t3Home(a agent, in t3Instance) (agentHome, bool) {
 	if a.driver == "kiro" {
 		// Kiro's T3 provider has no config.homePath; it uses KIRO_HOME from its environment
 		// (subject to Kiro V3's resolveUserConfigDir validation), else ~/.kiro.
-		if dir := kiroHomeDir(func(k string) string { return expandHome(strings.TrimSpace(in.Env[k]), e.Home) }, e.Home); dir != "" {
-			h.Dir = dir
-			return h, true
-		}
-		h.Dir = e.defaultHome(a).Dir
+		h.Dir = kiroHomeDir(func(k string) string { return expandHome(strings.TrimSpace(in.Env[k]), e.Home) }, e.Home)
 		return h, h.Dir != ""
 	}
 	dir := in.homeOf(a.t3Var, e.Home)
@@ -178,7 +174,6 @@ var userDefault = map[string][]string{
 	"muse":     {".config", "muse"},
 	"pi":       {".pi", "agent"},
 	"grok":     {".grok"},
-	"kiro":     {".kiro"},
 }
 
 // homes lists, for each agent, every configuration join registers in: the default first, then the

@@ -16,7 +16,7 @@ import (
 
 func runKiro(payload string) string {
 	var out bytes.Buffer
-	hook.RunFor(hook.Kiro, strings.NewReader(payload), &out)
+	hook.RunForEvent(hook.Kiro, "", strings.NewReader(payload), &out)
 	return out.String()
 }
 

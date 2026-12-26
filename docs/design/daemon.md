@@ -97,10 +97,8 @@ message to T3, so reading the file is running code as the user.
     request.
   - What answers without the proof is not the daemon. Until proved, a reply is read only up to 4 KB;
     after, up to 64 MB.
-- **Daemons from before the proof** (protocol 11 or older, 0.2) can't prove themselves. A client
-  takes one for no daemon and sends it nothing, not even a stop, which could hand the token (also
-  the proof's key) to a process that had taken the port. Such a daemon exits 10 minutes after its
-  last session (#1414).
+- **A daemon from before the proof** (0.2) can't prove itself, so a client takes it for no daemon
+  and sends it nothing, not even a stop, which could hand out the token (#1414).
 - **It answers before its first sync** (#372). The sync can take 10 s, and on Windows a first
   start can pass the 15 s a starter waits. A registration, `who`, `send`
   and `lookup` still wait for the sync, at most 10 s, so what they see includes the backlog.

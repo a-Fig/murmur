@@ -451,8 +451,17 @@ func (d *Daemon) noSuchNameLocked(name string) string {
 	return fmt.Sprintf("no session is named %q. who shows the names in use.", name)
 }
 
-// namesByAddrLocked is lastNameLocked for every address at once: the name to show for each session
-// this daemon knows a name of, when it has none in presence. Caller holds mu.
+// namesByAddrLocked is, for each session this daemon knows a name of, the name it is shown by when
+// it has none in presence: it has left, or its new name hasn't landed yet (a follow to a new
+// conversation, as after /clear, leaves it with none until the name is pushed). It is the same every
+// time and in every place: the inbox, activity, lookup and the mute checks (#502), so the name an
+// agent replies to or mutes is the one it was shown. One of this device's goes by the name it took
+// last (SessionNames), which this device knows; for one waiting on a new name, that is its previous
+// one, unless another session on this device holds that name now (#875). Another device's goes by
+// the name its presence last showed it by (PeerNames, #602), so every device agrees, or, never seen
+// there, the first by spelling of the names the registry gave its address, as the registry keeps no
+// order of them — again leaving out a name that has moved to another session on the same device
+// while this one waits unnamed (#875). Caller holds mu.
 func (d *Daemon) namesByAddrLocked() map[string]string {
 	// Precompute the addresses currently listed without a name so the scan over Used skips
 	// nameGivenUpLocked for every other address (almost all of them).

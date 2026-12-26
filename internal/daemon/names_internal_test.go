@@ -303,13 +303,13 @@ func shownNames(d *Daemon, e bus.Event) []shownName {
 		{"activity", d.labelerLocked()(e.From)},
 		{"lookup", det.Name},
 		{"lookup's messages", det.Messages[0].FromName},
-		{"nameOfLocked", d.nameOfLocked(e.From)},
+		{"namesByAddrLocked", d.namesByAddrLocked()[e.From]},
 	}
 }
 
 // An address that has held many names, as after Claude Code's /clear, and has left presence is
 // shown by one of them, the same every time and in every place: the first by spelling, as
-// nameOfLocked gives it. A map's order chose it before (#502).
+// namesByAddrLocked gives it. A map's order chose it before (#502).
 func TestADepartedSenderIsShownByOneNameEverywhere(t *testing.T) {
 	from := bus.Addr("there-0002", "aaaaaa")
 	used := map[string]string{"other-name": bus.Addr("there-0002", "cccccc")}
@@ -361,7 +361,7 @@ func TestAMuteOfADepartedLocalSendersShownNameHolds(t *testing.T) {
 			SessionNames: map[string]string{"aaaaaa": "brave-heron", "zzzzzz": "brave-heron"},
 			Mutes:        map[string]map[string]time.Time{muter: {"brave-heron": time.Now()}}}}
 	e := bus.Event{From: from, To: me}
-	if got := d.nameOfLocked(from); got != "brave-heron" {
+	if got := d.namesByAddrLocked()[from]; got != "brave-heron" {
 		t.Errorf("the sender is shown as %q; want brave-heron", got)
 	}
 	if !d.mutedHereLocked("bbbbbb", e) {

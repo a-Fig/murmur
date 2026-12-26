@@ -4,7 +4,7 @@
 
 import { icon } from "./icons.js";
 import { h, when, ago, agoEl, plural } from "./dom.js";
-import { ui, fromName, toName, findSession, findPerson, isPerson, myName, personOnline, hasLeft } from "./state.js";
+import { ui, me, fromName, toName, findSession, findPerson, isPerson, myName, personOnline, hasLeft } from "./state.js";
 import { go } from "./render.js";
 import { personBadges } from "./sidebar.js";
 import { PERSON_TIPS, presence, settledSessions, host, deviceLabel, hideButton } from "./sessions.js";

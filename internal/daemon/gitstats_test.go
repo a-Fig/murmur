@@ -108,10 +108,3 @@ func (r *gitRecorder) summary(span time.Duration) string {
 	}
 	return b.String()
 }
-
-// ran says whether any git was recorded.
-func (r *gitRecorder) ran() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.calls) > 0 || r.dropped > 0
-}
