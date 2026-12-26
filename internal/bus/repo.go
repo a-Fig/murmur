@@ -700,6 +700,7 @@ var ErrTooLarge = errors.New("commit too large to read")
 // how far it got. A commit over max bytes isn't read: it comes with Oversize set and no message, so
 // a caller passes over it as junk and its cursor moves past it. An error from page stops the read
 // and is returned.
+//
 // Only first parents are followed, so that a cursor at the last commit of a page stands for
 // everything read before it. Murmur writes every log commit with one parent; with a merge someone
 // wrote by hand, a read resumed on one side of it would list the other side again, and deliver its

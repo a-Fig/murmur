@@ -821,10 +821,11 @@ func replace(path string, data []byte, goos string, fs files) error {
 // update lock first, so as not to take another updater's staged file, and does nothing if another
 // holds it.
 //
-// An installer's backup that is still a second name of the binary at path stays, and so does every
-// one while there is no binary at path: an install stopped mid-swap, or an installer from before
-// #1198, which takes no lock, may need it to put mur.exe back, and for a moment it can be the only
-// copy (#1173). One left as a link to the binary stays until the binary is next replaced.
+// An installer's backup that is still a second name of the binary at path stays: an install.ps1
+// from before #1198 takes no lock, and one that finds its link gone may move mur.exe aside to swap
+// it, which can leave none in place (#1173). Every installer's backup stays while there is no binary
+// at path: one may be the only copy, and the next install puts it back (#1198). One left as a link
+// to the binary stays until the binary is next replaced.
 func cleanup(path, goos string) {
 	dir := filepath.Dir(path)
 	entries, _ := os.ReadDir(dir)

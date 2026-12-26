@@ -100,7 +100,8 @@ func (w *Writer) Write(p []byte) (int, error) {
 // daemon started after this one, by an update, moves the file aside itself when it starts; this one
 // then stops moving it, rather than empty the file the new daemon writes. A copy that fails doesn't
 // stop the emptying: the limit holds, and what the file held is lost. Emptying that fails is tried
-// again in a minute, not on every line, since each try copies the file. Caller holds mu.
+// again in a minute, not on every line, since each try copies the file. What reaches the file other
+// than through this Writer during the copy (a panic's trace) is lost. Caller holds mu.
 func (w *Writer) rotate() bool {
 	if _, ok := same(w.out, w.path); !ok {
 		w.path, w.size = "", 0
@@ -151,15 +152,15 @@ func copyFile(from, to string) error {
 var userinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@`)
 
 // rawSlash is an http(s) URL whose password holds a raw /, ? or # (`http://user:AAA/BBB@host/x`),
-// which is no valid URL, but git prints the address in its errors; userinfo can't take that login
-// out, since it stops at the first /. A non-digit in the "port" tells it from a real one, so
-// `http://host:8080/a@b` stays; the user name may be empty. It goes before userinfo, and only for
-// http and https: with every scheme it would shorten `ssh://git@host:org/repo@v1` a second time,
-// and errors are cleaned twice. The text up to the last @ before a space or quote goes, so some
-// text that is no login is lost. Not covered, as a pattern can't tell it from a host and a path: a
-// password of digits only before its first / or ?, a raw / in the user name or token, a password
-// that starts with /, a raw @ in the password before its first raw /, one with a quote as well, and
-// any with a space in it.
+// which is no valid URL. Git prints one with a raw / whole in its errors, and Murmur's own messages
+// can show the others; userinfo can't take that login out, since it stops at the first of those
+// characters. A non-digit in the "port" tells it from a real one, so `http://host:8080/a@b` stays;
+// the user name may be empty. It goes before userinfo, and only for http and https: with every
+// scheme it would shorten `ssh://git@host:org/repo@v1` a second time, and errors are cleaned twice.
+// The text up to the last @ before a space or quote goes, so some text that is no login is lost.
+// Not covered, as a pattern can't tell it from a host and a path: a password of digits only before
+// its first / or ?, a raw / in the user name or token, a password that starts with /, a raw @ in
+// the password before its first raw /, one with a quote as well, and any with a space in it.
 var rawSlash = regexp.MustCompile(`((?i:https?)://)[^\s/?#@:\[\]'"]*:[^\s/?#@'"]*[^\s/?#@'"0-9][^\s/?#@'"]*[/?#][^\s'"]*@`)
 
 // afterPath is a URL's query and fragment, up to the next space. A remote's URL can carry a token in

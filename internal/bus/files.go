@@ -366,7 +366,8 @@ func (r *Repo) ReadPack(ctx context.Context, rev string, max int64) ([]byte, err
 //
 // Git has no size limit for a fetch, so the pack is watched as it grows, and the fetch stopped with
 // ErrTooLarge once it passes what a pack of max bytes takes on the wire (#707,
-// docs/design/files.md).
+// docs/design/files.md). fetch.unpackLimit=1 has git keep even a few objects as one pack: unpacked,
+// they would be written outside the pack directory, where nothing watches.
 func (r *Repo) FetchFiles(ctx context.Context, ref string, max int64) (string, error) {
 	sha, err := r.RemoteRef(ctx, ref)
 	if err != nil {
