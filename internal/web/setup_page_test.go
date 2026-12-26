@@ -232,6 +232,14 @@ console.log("draft: " + [...ctx.composers.keys()]);
 for (const [key, files] of ctx.attached) console.log(key + " files: " + files);
 console.log("note: " + ctx.ui.fileNote.key);
 console.log("unsent: " + ctx.ui.outbox[0].key);
+
+// Another page gave the name back to maya, and more was written under it before this one did.
+ctx.composers.get(ctx.dmKey("priya", "quiet-otter")).value = "first";
+ctx.composers.set(was, { dataset: {}, value: "second" });
+ctx.attached.set(was, ["new.txt"]);
+ctx.moveToName("priya", "maya");
+console.log("both drafts: " + JSON.stringify([...ctx.composers.values()].map((el) => el.value)));
+console.log("both files: " + ctx.attached.get(was));
 `
 
 // A conversation's key has the person's name in it, so all that is unsent in it moves with a new one.
@@ -243,5 +251,7 @@ func TestANewNameTakesWhatIsUnsentWithIt(t *testing.T) {
 		key + " files: shot.png",
 		"note: " + key,
 		"unsent: " + key,
+		`both drafts: ["first\nsecond"]`,
+		"both files: shot.png,new.txt",
 	})
 }

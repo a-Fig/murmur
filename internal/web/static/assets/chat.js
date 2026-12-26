@@ -292,7 +292,7 @@ function rich(text) {
         else break;
         i++;
       }
-      out.push(h(re === bullet ? "ul" : "ol", { start }, items.map((t) => h("li", null, inline(t)))));
+      out.push(h(re === bullet ? "ul" : "ol", { start, class: start + items.length > 100 && "long-numbers" }, items.map((t) => h("li", null, inline(t)))));
       continue;
     }
     if (!line.trim()) {
