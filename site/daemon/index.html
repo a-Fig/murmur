@@ -41,10 +41,7 @@
     --cream: #FFFBEA;
     --ink: #0E1B45;
     --ink-soft: #3A4670;
-    --shade: #1A47CF;
-    --badge-bg: #DCE6FF;
     --badge-ink: #1640BF;
-    --green: #17A34A;
     --red: #E5342B;
     --mono: ui-monospace, Menlo, Consolas, monospace;
     --note-w: clamp(280px, 24vw, 340px);
@@ -131,7 +128,7 @@
   .back:hover { background: var(--butter); box-shadow: inset 0 0 0 1px var(--butter); color: var(--ink); }
   .back:hover .arrow { transform: translateX(-3px); }
   .back:active { transform: scale(.97); }
-  .back:focus-visible, .end a:focus-visible, .after a:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; border-radius: 999px; }
+  .back:focus-visible, .end a:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; border-radius: 999px; }
   h1 { font-size: clamp(38px, 4.1vw, 58px); font-weight: 700; letter-spacing: -.035em; line-height: 1.04; color: var(--butter); text-wrap: balance; }
 
   /* The last note is a band along the foot of the finished drawing. */
@@ -164,7 +161,6 @@
   }
   .button:hover { background: var(--cream); }
   .quiet { color: var(--cream); font-size: 15px; font-weight: 500; text-underline-offset: 3px; white-space: nowrap; }
-  .after { display: none; }
   /* The foot: the same four links as at the end of every page, on the blue below the drawing. */
   .site-foot { position: relative; z-index: 3; background: var(--blue); padding: 0 clamp(20px, 2.6vw, 40px); }
   .site-foot nav { max-width: 1040px; margin: 0 auto; padding: 20px 0 max(28px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 251, 234, .22); }
@@ -225,7 +221,6 @@
   .static .note.hero { width: auto; }
   .static .end { position: static; display: flex; flex-wrap: wrap; height: auto; margin: 0; padding: 0; justify-content: flex-start; }
   .static .end .links { display: flex; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; }
-  .static .after { display: none; }
   .static .back, .static .back .arrow { transition: none; }
   .fig { display: block; width: 100vw; margin-left: calc(50% - 50vw); height: clamp(320px, 66vh, 680px); margin-bottom: 14px; }
   .fig text { pointer-events: none; }
@@ -237,7 +232,6 @@
   html:not(.js) .note { position: static; width: auto; }
   html:not(.js) .end { position: static; display: block; height: auto; margin: 0; padding: 0; }
   html:not(.js) .end .links { display: flex; flex-wrap: wrap; margin-top: 16px; }
-  html:not(.js) .after { display: none; }
   .baked svg { display: block; width: 100%; height: auto; margin-bottom: 28px; }
   /* A hint to scroll, for the first screen only: it fades once the page moves. */
   .scroll-hint { position: fixed; left: 50%; bottom: clamp(16px, 4vh, 32px); z-index: 20; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--cream); font-size: 13px; font-weight: 500; letter-spacing: .02em; opacity: .8; pointer-events: none; transition: opacity .4s; }
@@ -388,11 +382,6 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
     </ul>
   </nav>
 </footer>
-
-<div class="after">
-  <a class="button" href="https://github.com/a-Fig/murmur">Get Murmur on GitHub</a>
-  <a class="quiet" href="https://github.com/a-Fig/murmur/blob/main/docs/VISION.md">Read the design doc</a>
-</div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="deckArt"><rect x="22" y="0" width="536" height="5" fill="#C9C5AC"/><path d="M22 0H558L580 106H0Z" fill="#F7F4E4"/><rect x="22" y="0" width="536" height="3" fill="#C9C5AC"/><path d="M63.4 7.0L91.3 7.0L89.8 16.5L61.7 16.5ZM96.1 7.0L124.0 7.0L122.8 16.5L94.7 16.5ZM128.8 7.0L156.7 7.0L155.7 16.5L127.6 16.5ZM161.5 7.0L189.4 7.0L188.7 16.5L160.6 16.5ZM194.3 7.0L222.1 7.0L221.6 16.5L193.6 16.5ZM227.0 7.0L254.9 7.0L254.6 16.5L226.5 16.5ZM259.7 7.0L287.6 7.0L287.6 16.5L259.5 16.5ZM292.4 7.0L320.3 7.0L320.5 16.5L292.4 16.5ZM325.1 7.0L353.0 7.0L353.5 16.5L325.4 16.5ZM357.9 7.0L385.7 7.0L386.4 16.5L358.4 16.5ZM390.6 7.0L418.5 7.0L419.4 16.5L391.3 16.5ZM423.3 7.0L451.2 7.0L452.4 16.5L424.3 16.5ZM456.0 7.0L483.9 7.0L485.3 16.5L457.2 16.5ZM488.7 7.0L516.6 7.0L518.3 16.5L490.2 16.5ZM61.3 18.7L99.6 18.7L98.1 29.3L59.5 29.3ZM104.5 18.7L130.4 18.7L129.1 29.3L103.0 29.3ZM135.3 18.7L161.2 18.7L160.2 29.3L134.0 29.3ZM166.1 18.7L192.0 18.7L191.2 29.3L165.1 29.3ZM196.9 18.7L222.8 18.7L222.3 29.3L196.2 29.3ZM227.7 18.7L253.7 18.7L253.4 29.3L227.2 29.3ZM258.6 18.7L284.5 18.7L284.4 29.3L258.3 29.3ZM289.4 18.7L315.3 18.7L315.5 29.3L289.4 29.3ZM320.2 18.7L346.1 18.7L346.6 29.3L320.4 29.3ZM351.0 18.7L376.9 18.7L377.6 29.3L351.5 29.3ZM381.8 18.7L407.7 18.7L408.7 29.3L382.5 29.3ZM412.6 18.7L438.5 18.7L439.7 29.3L413.6 29.3ZM443.4 18.7L469.4 18.7L470.8 29.3L444.7 29.3ZM474.2 18.7L518.7 18.7L520.5 29.3L475.7 29.3ZM59.1 31.5L107.1 31.5L105.4 43.2L57.1 43.2ZM112.0 31.5L138.2 31.5L136.8 43.2L110.4 43.2ZM143.1 31.5L169.3 31.5L168.2 43.2L141.8 43.2ZM174.2 31.5L200.4 31.5L199.6 43.2L173.2 43.2ZM205.4 31.5L231.5 31.5L231.0 43.2L204.6 43.2ZM236.5 31.5L262.6 31.5L262.4 43.2L236.0 43.2ZM267.6 31.5L293.8 31.5L293.8 43.2L267.4 43.2ZM298.7 31.5L324.9 31.5L325.2 43.2L298.8 43.2ZM329.8 31.5L356.0 31.5L356.6 43.2L330.2 43.2ZM360.9 31.5L387.1 31.5L388.0 43.2L361.5 43.2ZM392.0 31.5L418.2 31.5L419.3 43.2L392.9 43.2ZM423.2 31.5L449.3 31.5L450.7 43.2L424.3 43.2ZM454.3 31.5L520.9 31.5L522.9 43.2L455.7 43.2ZM56.7 45.4L120.9 45.4L119.2 58.2L54.5 58.2ZM125.9 45.4L152.3 45.4L151.0 58.2L124.3 58.2ZM157.3 45.4L183.7 45.4L182.7 58.2L156.0 58.2ZM188.7 45.4L215.2 45.4L214.5 58.2L187.8 58.2ZM220.2 45.4L246.6 45.4L246.2 58.2L219.5 58.2ZM251.6 45.4L278.1 45.4L278.0 58.2L251.3 58.2ZM283.1 45.4L309.5 45.4L309.7 58.2L283.0 58.2ZM314.5 45.4L341.0 45.4L341.4 58.2L314.7 58.2ZM345.9 45.4L372.4 45.4L373.2 58.2L346.5 58.2ZM377.4 45.4L403.8 45.4L404.9 58.2L378.2 58.2ZM408.8 45.4L435.3 45.4L436.7 58.2L410.0 58.2ZM440.3 45.4L523.3 45.4L525.5 58.2L441.7 58.2ZM54.1 60.4L83.1 60.4L81.0 74.3L51.6 74.3ZM88.1 60.4L117.1 60.4L115.4 74.3L86.1 74.3ZM122.2 60.4L158.0 60.4L156.7 74.3L120.5 74.3ZM163.1 60.4L348.8 60.4L349.4 74.3L161.8 74.3ZM353.8 60.4L389.7 60.4L390.7 74.3L354.5 74.3ZM394.7 60.4L423.7 60.4L425.1 74.3L395.8 74.3ZM428.8 60.4L457.8 60.4L459.5 74.3L430.2 74.3ZM462.9 60.4L491.9 60.4L493.9 74.3L464.6 74.3ZM496.9 60.4L525.9 60.4L528.4 74.3L499.0 74.3Z" fill="#0E1B45"/><path d="M216.0 79.5L364.0 79.5L365.2 103.0L214.8 103.0Z" fill="#E4E0CA"/><path d="M0 106H580V110Q580 118 572 118H8Q0 118 0 110Z" fill="#D5D1B8"/><path d="M254 106H326V109Q326 112 323 112H257Q254 112 254 109Z" fill="#BDB99F"/></g></defs></svg>
 
@@ -1188,8 +1177,6 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
     const win = (id2, a, b, c, d) => clamp((t0 - T[id2] - a) / (b - a)) * (1 - clamp((t0 - T[id2] - c) / (d - c)));
     let t0 = 0;
 
-    const windowText = (w, l, x, y, size) => place(l, x, y, size);
-
     let measured = false;
     const measure = () => {
       if (measured) return;
@@ -1333,7 +1320,6 @@ bob-laptop-3f2a/3f9a1c -&gt; alice-mbp-91c0/7bd204: Are you changing the auth mi
 
       // --- MCP servers ---
       const ch = L.chip;
-      const dDied = id2 => ss(W(id2, 0, .02));
       const flick = (from, to, n, tt = t) => {
         if (tt < from || tt >= to) return 0;
         const x = (tt - from) / (to - from) * n, fr = x - Math.floor(x);

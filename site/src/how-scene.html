@@ -5,7 +5,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Murmur: intra-repo agent communication</title>
-<meta name="description" content="Murmur lets coding agents on different machines, in the same repo, find and message each other. No server, no accounts: if they can push, they can talk.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,9 +15,7 @@
     --cream: #FFFBEA;
     --ink: #0E1B45;
     --ink-soft: #3A4670;
-    --badge-bg: #DCE6FF;
     --badge-ink: #1640BF;
-    --green: #17A34A;
     --mono: ui-monospace, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; margin: 0; }
@@ -28,113 +25,8 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  .page {
-    position: relative;
-    width: 100%;
-    /* The hero fills the first screen; page 2 starts below it. */
-    min-height: max(800px, 100vh);
-    overflow-x: clip;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .center { text-align: center; padding: 0 24px; position: relative; z-index: 1; }
-  h1 {
-    font-size: clamp(min(38px, 11vw), 5.6vw, 76px);
-    font-weight: 700;
-    letter-spacing: -.035em;
-    line-height: 1.04;
-    color: var(--butter);
-  }
-  h1 span { display: block; white-space: nowrap; }
-  .center p {
-    max-width: 680px;
-    margin: 24px auto 0;
-    font-size: 18px;
-    line-height: 1.5;
-    text-wrap: balance;
-  }
-  .button {
-    display: inline-block;
-    margin-top: 28px;
-    padding: 14px 24px;
-    border-radius: 999px;
-    background: var(--butter);
-    color: var(--ink);
-    font-size: 16px;
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .button:hover { background: var(--cream); }
-  .button:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
-
-  .card {
-    position: absolute;
-    width: clamp(232px, 21.5%, 300px);
-    padding: 14px 16px;
-    border-radius: 16px;
-    background: var(--cream);
-    color: var(--ink);
-    box-shadow: 0 10px 24px rgba(8, 24, 90, .28);
-    transform: rotate(var(--tilt, 0deg));
-  }
-  .head { display: flex; align-items: center; gap: 8px; }
-  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
-  .name { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; }
-  .badge {
-    margin-left: auto;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--badge-bg);
-    color: var(--badge-ink);
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-  .doing { margin-top: 8px; font-size: 14.5px; line-height: 1.35; }
-  .where { margin-top: 6px; font: 12.5px/1.4 var(--mono); color: var(--ink-soft); }
-
-  .message {
-    width: clamp(250px, 23.5%, 330px);
-    background: var(--butter);
-    font: 13.5px/1.45 var(--mono);
-  }
-  .message b { font-weight: 700; }
-
-  /* Placement: session cards hold the corners, and the two messages sit
-     side by side between the two sessions they come from. */
-  .c-finch  { left: 7%;    top: 62px;  --tilt: -2deg; }
-  .c-wren   { right: 8%;   top: 44px;  --tilt: 1.5deg; }
-  /* These two run off the page; the extra padding on that side keeps all their text on it. */
-  .c-otter  { left: -28px;  top: 556px; --tilt: 1.5deg;  width: calc(clamp(232px, 21.5%, 300px) + 28px); padding-left: 44px; }
-  .c-heron  { right: -28px; top: 576px; --tilt: -1.5deg; width: calc(clamp(232px, 21.5%, 300px) + 28px); padding-right: 44px; }
-  .c-ask    { right: calc(50% + 12px); top: 628px; --tilt: -1deg; }
-  .c-reply  { left: calc(50% + 12px); top: 664px; --tilt: 1deg; }
-
-  /* Below this the headline takes the whole width, so cards move under it. */
-  @media (max-width: 1099px) {
-    .page { display: block; min-height: 0; padding: 56px 0 48px; }
-    h1 span { white-space: normal; text-wrap: balance; }
-    .center p { font-size: 17px; max-width: 520px; }
-    .cards {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      max-width: 480px;
-      margin: 44px auto 0;
-      padding: 0 16px;
-    }
-    .card, .c-otter, .c-heron { position: static; width: 88%; padding: 14px 16px; }
-    .c-finch, .c-wren { display: none; }
-    .c-heron, .c-reply { align-self: flex-end; }
-  }
-
-  /* ---------- Page 2: two laptops and the remote, scroll position is the clock ---------- */
-  /* Blue is the ground under the whole page; the cream parts are sheets laid on it, one radius
-     for all of them. Setup keeps its own box, so its rounded top edge is drawn here. */
-  #how { --sheet: clamp(28px, 3.2vw, 48px); position: relative; background: var(--blue); color: var(--cream); }
-  #how .route { border-radius: var(--sheet); }
-  #how::after { content: ""; display: block; height: var(--sheet); background: var(--cream); border-radius: var(--sheet) var(--sheet) 0 0; }
+  /* ---------- Two laptops and the remote, scroll position is the clock ---------- */
+  #how { position: relative; background: var(--blue); color: var(--cream); }
 
   .scrub .track { height: 400vh; }
   .stage { position: relative; height: 100vh; height: 100svh; min-height: 640px; container-type: size; overflow: clip; }
@@ -155,7 +47,7 @@
     height: calc(var(--u) * var(--dh));
     transform: translate(-50%, -50%);
   }
-  .abs, .lap, .panel, .clock, .wires, .pill { position: absolute; }
+  .lap, .panel, .clock, .wires, .pill { position: absolute; }
 
   /* Route lines sit under the laptops and the panel, so they only show between them. */
   .wires { inset: 0; width: 100%; height: 100%; z-index: 1; overflow: visible; }
@@ -413,97 +305,6 @@
     .clock { left: calc(var(--u) * 76); top: calc(var(--u) * 272); width: calc(var(--u) * 206); display: flex; align-items: baseline; gap: calc(var(--u) * 8); text-align: left; }
     .clock-n { font-size: calc(var(--u) * 44); }
     .clock-l { font-size: calc(var(--u) * 14); margin-top: 0; white-space: nowrap; }
-  }
-
-  /* ---------- Page 2, first: the route, one static figure ---------- */
-  .route {
-    --panel: #F7F4E4;
-    --line: rgba(14, 27, 69, .13);
-    --node: #E8E5D6;
-    --node-mute: #EFECDD;
-    --mute: #A5A9B4;
-    background: var(--cream);
-    color: var(--ink);
-    padding: clamp(56px, 9vh, 96px) 24px;
-  }
-  .route-in { max-width: 960px; margin: 0 auto; }
-  #how .route h2 { font-size: clamp(34px, 3.4vw, 44px); font-weight: 500; letter-spacing: -.025em; line-height: 1.1; margin-bottom: 32px; }
-  .route figure { margin: 0; }
-  .route .fig-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
-  .route svg { display: block; width: 100%; height: auto; }
-  .route .tall { display: none; }
-  .route figcaption { margin-top: 16px; font-size: 17px; line-height: 1.45; text-align: center; text-wrap: balance; }
-  .route svg text { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: var(--ink); }
-  .route .ct { fill: #FBF8EA; stroke: var(--line); stroke-width: 1; }
-  .route .ct-h { fill: var(--node); }
-  .route .ct-t { font-size: 14px; font-weight: 500; }
-  .route .ic rect, .ic path { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; }
-  .route .dot-s { fill: var(--green); }
-  .route .rm-h { fill: var(--ink); }
-  .route svg .rm-t { font-size: 17px; font-weight: 600; fill: var(--cream); letter-spacing: -.01em; }
-  .route svg .rm-s { font: 13.5px var(--mono); fill: #C3C9DC; }
-  .route .nd { fill: var(--node); }
-  .route .nd-t { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
-  .route svg .nd-s { font-size: 13.5px; fill: var(--ink-soft); }
-  .route svg .gl { font-size: 13.5px; fill: var(--ink-soft); }
-  .route .rw { fill: var(--node); }
-  .route .rw-mute { fill: var(--node-mute); }
-  .route .rw-new { fill: var(--butter); stroke: var(--blue); stroke-width: 2; }
-  .route .commit { fill: var(--blue); }
-  .route .lk { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .route .lk-blue { stroke: var(--blue); }
-  .route .lk-mute { stroke: var(--mute); }
-  .route .lk-ink { stroke: var(--ink); }
-  .route .lk-dash { stroke-dasharray: 2 7; }
-  .route .nodash { stroke-dasharray: none; }
-  .route svg .mono { font: 13.5px var(--mono); }
-  .route .cloud { fill: #fff; stroke: var(--mute); stroke-width: 2; }
-  .route .srv { fill: var(--node); stroke: var(--ink-soft); stroke-width: 1.5; }
-  .route .srv-l, .route .srv-v { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; }
-  .route .srv-v { stroke-width: 2; stroke-linecap: round; opacity: .55; }
-  .route .srv-d { fill: var(--green); }
-  /* The one red on the site: the server Murmur doesn't need. */
-  .route .x-big { fill: none; stroke: #E5342B; stroke-width: 11; stroke-linecap: round; }
-  .route svg .lk-blue-t { fill: var(--blue); }
-  .route svg .lk-mute-t { fill: #5F6880; }
-  @media (max-width: 759px) {
-    .route { padding: 56px 10px; }
-    #how .route h2 { margin: 0 10px 24px; }
-    .route .wide { display: none; }
-    .route .tall { display: block; max-width: 440px; margin: 0 auto; }
-    .route figcaption { margin: 14px 10px 0; font-size: 16px; }
-  }
-
-  /* ---------- Page 3 ---------- */
-  #setup { background: var(--cream); color: var(--ink); padding: clamp(44px, 8vh, 88px) clamp(16px, 4vw, 48px) clamp(56px, 9vh, 96px); }
-  .setup-in { max-width: 1040px; margin: 0 auto; }
-  #setup h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 700; letter-spacing: -.025em; }
-  .inst { margin-top: 22px; display: grid; gap: 8px; }
-  .inst-h { font-size: 14px; font-weight: 600; color: var(--ink-soft); }
-  .cmd { display: grid; grid-template-columns: 6.4em minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 11px 14px; border-radius: 10px; background: var(--ink); color: var(--cream); font: 13px/1.45 var(--mono); }
-  .cmd > span { color: #A9B6E6; font-family: Inter, system-ui, sans-serif; font-size: 13px; }
-  .cmd code { overflow-wrap: anywhere; font: inherit; }
-  .copy { font: 600 12.5px/1 Inter, system-ui, sans-serif; color: var(--ink); background: var(--butter); border: 0; border-radius: 999px; padding: 7px 11px; cursor: pointer; }
-  .copy:hover { background: var(--cream); }
-  .copy:focus-visible { outline: 3px solid var(--butter); outline-offset: 2px; }
-  .steps { list-style: none; padding: 0; margin-top: 28px; border-top: 2px solid var(--ink); }
-  .steps > li { display: grid; grid-template-columns: 2em minmax(0, 13em) minmax(0, 1fr); column-gap: 14px; padding: 18px 0; border-bottom: 1px solid #DDD7B8; }
-  .n { font-size: 18px; font-weight: 700; color: var(--blue); line-height: 1.35; }
-  .actor { font-size: 18px; font-weight: 700; letter-spacing: -.015em; line-height: 1.35; }
-  .do p { font-size: 15.5px; line-height: 1.5; max-width: 62ch; }
-  .do p + .cmds, .do .cmds + p, .do .cmds + .cmds { margin-top: 8px; }
-  .cmds { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; }
-  .cmds code { padding: 3px 8px; border-radius: 6px; background: var(--badge-bg); color: var(--badge-ink); font: 600 14px/1.4 var(--mono); }
-  .cmds span { font-size: 14px; color: var(--ink-soft); }
-  .setup-end { margin-top: 28px; }
-  #setup .button { margin-top: 0; background: var(--blue); color: var(--cream); }
-  #setup .button:hover { background: var(--ink); }
-  #setup .button:focus-visible { outline: 3px solid var(--blue); }
-  @media (max-width: 720px) {
-    .steps > li { grid-template-columns: 1.6em minmax(0, 1fr); }
-    .do { grid-column: 2; margin-top: 6px; }
-    .cmd { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
-    .cmd code { grid-column: 1 / -1; grid-row: 2; }
   }
 </style>
 </head>
