@@ -104,15 +104,21 @@
         Get-Asset $asset
         Get-Asset 'SHA256SUMS'
 
+        # checksum:start (internal/update/install_windows_test.go runs the lines from here to checksum:end)
         # SHA256SUMS lines read "<hash>  <name>" or, for binary files, "<hash> *<name>".
         $want = $null
         foreach ($line in Get-Content (Join-Path $tmp 'SHA256SUMS')) {
             if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$' -and $Matches[2] -eq $asset) { $want = $Matches[1].ToLower(); break }
         }
         if (-not $want) { throw "mur install: SHA256SUMS has no line for $asset." }
-        $got = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $tmp $asset)).Hash.ToLower()
+        # .NET, not Get-FileHash: Windows PowerShell started by a program that PowerShell 7 started
+        # looks for its commands in PowerShell 7's modules, and doesn't find that one there (#1674).
+        $sha = New-Object Security.Cryptography.SHA256CryptoServiceProvider
+        $file = [IO.File]::OpenRead((Join-Path $tmp $asset))
+        try { $got = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '').ToLower() } finally { $file.Dispose(); $sha.Dispose() }
         if ($got -ne $want) { throw "mur install: the checksum of $asset does not match SHA256SUMS (wanted $want, got $got); nothing was installed." }
         Write-Host 'Checksum OK.'
+        # checksum:end
 
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         # swap:start (internal/update/install_windows_test.go runs the lines from here to swap:end)

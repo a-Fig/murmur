@@ -1,6 +1,8 @@
 package update
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,12 +125,7 @@ func TestInstallScriptNeverLeavesNoExe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, found := strings.Cut(string(script), "# swap:start")
-	swap, _, ended := strings.Cut(rest, "# swap:end")
-	if !found || !ended {
-		t.Fatal("install.ps1 has no swap:start and swap:end marks")
-	}
-	_, swap, _ = strings.Cut(swap, "\n") // the rest of the swap:start line is a comment
+	swap := between(t, string(script), "swap")
 	for _, c := range []struct {
 		state string
 		want  []string
@@ -203,4 +200,68 @@ func TestInstallScriptNeverLeavesNoExe(t *testing.T) {
 			}
 		})
 	}
+}
+
+// between is the lines of install.ps1 between its name:start and name:end marks.
+func between(t *testing.T, script, name string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(script, "# "+name+":start")
+	lines, _, ended := strings.Cut(rest, "# "+name+":end")
+	if !found || !ended {
+		t.Fatalf("install.ps1 has no %s:start and %s:end marks", name, name)
+	}
+	_, lines, _ = strings.Cut(lines, "\n") // the rest of the start line is a comment
+	return lines
+}
+
+// install.ps1 accepts a download only if it is the one SHA256SUMS names, also in a Windows
+// PowerShell that a program started from PowerShell 7 starts, as a coding agent does. That one gets
+// PowerShell 7's module folders, and lacks Get-FileHash (#1674).
+func TestInstallScriptChecksTheDownload(t *testing.T) {
+	powershell, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		t.Skip("no powershell.exe")
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "install.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := "param([string]$tmp)\n$ErrorActionPreference = 'Stop'\n$asset = 'mur-windows-amd64.exe'\n" + between(t, string(script), "checksum")
+	run := func(t *testing.T, env []string) {
+		for _, c := range []struct{ name, download, want string }{
+			{"the right file", "the release", "Checksum OK."},
+			{"another file", "something else", "does not match SHA256SUMS"},
+		} {
+			dir := t.TempDir()
+			for name, text := range map[string]string{
+				"check.ps1":             check,
+				"mur-windows-amd64.exe": c.download,
+				"SHA256SUMS":            fmt.Sprintf("%064d  mur-windows-arm64.exe\n%x  mur-windows-amd64.exe\n", 0, sha256.Sum256([]byte("the release"))),
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", filepath.Join(dir, "check.ps1"), "-tmp", dir)
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			// PowerShell wraps an error's text at the window's width.
+			said := strings.Join(strings.Fields(string(out)), " ")
+			if ok := c.want == "Checksum OK."; (err == nil) != ok || strings.Contains(said, "Checksum OK.") != ok || !strings.Contains(said, c.want) {
+				t.Errorf("%s: %v\n%s\nwant %q", c.name, err, out, c.want)
+			}
+		}
+	}
+	t.Run("Windows PowerShell", func(t *testing.T) { run(t, os.Environ()) })
+	t.Run("started from PowerShell 7", func(t *testing.T) {
+		pwsh, err := exec.LookPath("pwsh.exe")
+		if err != nil {
+			t.Skip("no pwsh.exe")
+		}
+		modules, err := exec.Command(pwsh, "-NoProfile", "-Command", "$env:PSModulePath").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, append(os.Environ(), "PSModulePath="+strings.TrimSpace(string(modules))))
+	})
 }
