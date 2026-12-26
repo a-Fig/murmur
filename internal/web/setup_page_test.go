@@ -214,3 +214,34 @@ func TestSetupOfferPageLogic(t *testing.T) {
 	)
 	wantLines(t, got, []string{"setupPageHarness: ok"})
 }
+
+const moveToNameHarness = `
+const vm = require("vm");
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const ctx = { JSON, ui: { outbox: [], restored: {} }, composers: new Map(), attached: new Map() };
+vm.runInNewContext(src, ctx);
+const was = ctx.dmKey("maya", "quiet-otter");
+ctx.composers.set(was, { dataset: {} });
+ctx.attached.set(was, ["shot.png"]);
+ctx.attached.set("group:ui", ["notes.txt"]);
+ctx.ui.fileNote = { key: was, text: "big.bin is empty." };
+ctx.ui.outbox.push({ key: was, conversation: {} });
+ctx.moveToName("maya", "priya");
+console.log("draft: " + [...ctx.composers.keys()]);
+for (const [key, files] of ctx.attached) console.log(key + " files: " + files);
+console.log("note: " + ctx.ui.fileNote.key);
+console.log("unsent: " + ctx.ui.outbox[0].key);
+`
+
+// A conversation's key has the person's name in it, so all that is unsent in it moves with a new one.
+func TestANewNameTakesWhatIsUnsentWithIt(t *testing.T) {
+	const key = `dm:["priya","quiet-otter"]`
+	wantLines(t, runPage(t, moveToNameHarness, "dmKey", "moveToName"), []string{
+		"draft: " + key,
+		"group:ui files: notes.txt",
+		key + " files: shot.png",
+		"note: " + key,
+		"unsent: " + key,
+	})
+}

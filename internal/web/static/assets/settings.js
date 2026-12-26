@@ -9,7 +9,7 @@ import { saveSettings, loadSettings, deny, poll } from "./sync.js";
 import { announce, render } from "./render.js";
 import { versionSection } from "./sidebar.js";
 import { deviceLabel, host } from "./sessions.js";
-import { REPO_FILES_OFF } from "./files.js";
+import { REPO_FILES_OFF, attached } from "./files.js";
 import { dmKey } from "./messages.js";
 import { deviceColor } from "./faces.js";
 import { composers, deviceMode, MODE_HELP, setMode } from "./composer.js";
@@ -354,6 +354,13 @@ function moveToName(was, name) {
     el.dataset.key = "composer-" + moved;
     el.dataset.composer = moved;
   }
+  for (const [key, files] of [...attached]) {
+    const moved = rekey(key);
+    if (moved === key) continue;
+    attached.delete(key);
+    attached.set(moved, files);
+  }
+  if (ui.fileNote) ui.fileNote.key = rekey(ui.fileNote.key);
   for (const item of ui.outbox) {
     const moved = rekey(item.key);
     if (moved === item.key) continue;

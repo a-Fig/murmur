@@ -605,6 +605,10 @@
   border-radius: 1.125rem;
   color: #fffdf4;
 }
+/* The usual link blue is this bubble's own blue. */
+[data-theme="day"] .chat-bubble a {
+  color: inherit;
+}
 /* Text the page writes in --primary (the new-messages line, a copied button) keeps the v3 blue: on the
  * cards it is 5.7:1. */
 [data-theme="day"] :is(.chat-new, .btn-ghost.copied) {
