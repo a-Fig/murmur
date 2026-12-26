@@ -94,17 +94,23 @@ const (
 // GHEvents lists them with the gh CLI, run in dir, as GH does: the thirty pull requests and the
 // thirty issues updated most recently, in any state, each made into its events. Nothing of the
 // page's goes on gh's command line.
+//
+// When only the issues can't be listed, the last ones that could be stand (#1703). ghCache makes one
+// call at a time, so they need no lock.
 func GHEvents(dir string) LookupGitHub {
+	var issues []ghItem
 	return func(ctx context.Context) ([]GitHubEvent, error) {
 		limit := fmt.Sprint(ghLimit)
-		var prs, issues []ghItem
+		var prs, listed []ghItem
 		if err := ghJSON(ctx, dir, &prs, "pr", "list", "--state", "all", "--limit", limit, "--search", "sort:updated-desc",
 			"--json", "number,title,url,author,headRefName,createdAt,mergedAt,closedAt"); err != nil {
 			return nil, err
 		}
 		// A repository with issues turned off fails here, and still has its pull requests.
-		_ = ghJSON(ctx, dir, &issues, "issue", "list", "--state", "all", "--limit", limit, "--search", "sort:updated-desc",
-			"--json", "number,title,url,author,createdAt,closedAt")
+		if err := ghJSON(ctx, dir, &listed, "issue", "list", "--state", "all", "--limit", limit, "--search", "sort:updated-desc",
+			"--json", "number,title,url,author,createdAt,closedAt"); err == nil {
+			issues = listed
+		}
 		return append(ghEvents(GHPullRequest, prs), ghEvents(GHIssue, issues)...), nil
 	}
 }
