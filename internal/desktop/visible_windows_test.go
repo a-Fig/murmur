@@ -77,6 +77,9 @@ func TestTheWindowIsVisible(t *testing.T) {
 			if !isVisible(hwnd) {
 				t.Error("the window was made, and nobody can see it")
 			}
+			if win, work, ok := placed(hwnd); !ok || within(win, work) != win {
+				t.Errorf("the window is at %v, past the work area %v (%v)", win, work, ok)
+			}
 
 			// v0.5.10's process goes on running with its window hidden, and says it came forward.
 			procShowWindow.Call(hwnd, swHide)
