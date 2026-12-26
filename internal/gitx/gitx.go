@@ -67,6 +67,17 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Err }
 
+// NoRepo is the error for err, which git gave when asked for the repository containing dir: that
+// there is none, if that is what git said, and otherwise what git said. A config git can't read, or
+// a repository another user owns, fails the same command (#1695).
+func NoRepo(dir string, err error) error {
+	var ge *Error
+	if errors.As(err, &ge) && strings.Contains(ge.Stderr, "not a git repository") {
+		return fmt.Errorf("not inside a git repository (%s)", dir)
+	}
+	return fmt.Errorf("git can't open the repository (%s): %w", dir, err)
+}
+
 // Run runs git with the given stdin and returns its stdout.
 func (g Git) Run(ctx context.Context, stdin string, args ...string) (string, error) {
 	return run(ctx, "", stdin, g.Env, g.NoTerminal, g.Stderr, append(g.dirArgs(), args...)...)

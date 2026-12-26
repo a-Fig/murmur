@@ -34,7 +34,7 @@ var ErrNoDaemon = errors.New("no daemon is running for this clone")
 func FindGitDir(ctx context.Context, dir string) (string, error) {
 	out, err := gitx.RunIn(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return "", fmt.Errorf("not inside a git repository (%s)", dir)
+		return "", gitx.NoRepo(dir, err)
 	}
 	return filepath.Clean(strings.TrimSpace(out)), nil
 }
