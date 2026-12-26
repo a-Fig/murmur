@@ -117,8 +117,8 @@ function facts(d, s) {
   return h(
     "dl",
     { class: "g-full-facts" },
-    started && row("Started", agoEl("span", { title: new Date(started).toLocaleString() }, started)),
-    active && row("Last active", agoEl("span", { title: new Date(active).toLocaleString() }, active)),
+    started && row("Started", agoEl("span", null, started)),
+    active && row("Last active", agoEl("span", null, active)),
     row("Device", d.self ? "This device" : deviceLabel(d), h("span", { class: "g-full-host" }, " " + host(d.id))),
     s.worktree && row("Folder", h("span", { class: "g-full-path", title: s.worktree }, s.worktree)),
     s.hookOff && row("Hook", h("span", { class: "badge badge-warning" }, "Not running"), " Does not receive message notices while working."),

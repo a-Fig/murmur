@@ -133,14 +133,17 @@ function clockTime(at) {
   return at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
 }
 
-// Says Copied only once the clipboard has it: writing can fail, as when the page isn't focused.
-function copyText(text) {
-  const w = navigator.clipboard?.writeText(text);
-  if (!w) return announce("Couldn't copy.");
-  w.then(
-    () => announce("Copied."),
-    () => announce("Couldn't copy."),
-  );
+// Says Copied only once the clipboard has it, and returns whether it does: writing can fail, as when
+// the page isn't focused.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    announce("Couldn't copy.");
+    return false;
+  }
+  announce("Copied.");
+  return true;
 }
 
 function copyButton(text) {
@@ -150,11 +153,11 @@ function copyButton(text) {
       class: "btn btn-ghost btn-icon-xs",
       title: "Copy",
       "aria-label": "Copy message",
-      onclick: (e) => {
-        copyText(text);
+      onclick: async (e) => {
         const b = e.currentTarget;
-        b.replaceChildren(icon("check"));
-        b.classList.add("copied");
+        const copied = await copyText(text);
+        b.replaceChildren(icon(copied ? "check" : "x"));
+        b.classList.toggle("copied", copied);
         setTimeout(() => (b.replaceChildren(icon("copy")), b.classList.remove("copied")), 1200);
       },
     },
