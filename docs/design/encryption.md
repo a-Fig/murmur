@@ -31,10 +31,8 @@ and has published its key, reads everything ever sent on the bus**, direct messa
 included. In Team mode now, a device whose signed presence names the current epoch is granted the
 keys it lacks by a device that holds that epoch's key, and the grant opens what was written with the
 team keys in it; earlier Private and Off records stay [as written](#repo-encryption-modes).
-#257's first design
-encrypted each record for the devices seen in the last 6 minutes, so a laptop closed overnight came
-back to a gap it could never fill, and a new device could read nothing from before it joined. A team
-key replaced it.
+A key for the whole team, rather than one for each record's readers, is what lets a laptop closed
+overnight or a new device read what it missed.
 
 - **Device keys.** Each daemon makes an Ed25519 signing key and an X25519 box key, in
   `.git/murmur/keys` (0600). It publishes the box key in its presence and seals the presence: a
@@ -68,11 +66,9 @@ key replaced it.
   - *The default.* v0.5.7 signs every event and leaves the setting alone (#1471). All builds with
     protocol 34 or later start new meshes with it on, including nightlies, release candidates, and
     dev builds (#1473, #1521). An existing mesh whose owner never set it stays off until the owner
-    turns it on (#1588). v0.5.8-rc.1 turned it on there by itself after the owner's first sync,
-    which v0.5.8 dropped: a cutoff taken from a sync where one log's fetch failed, or a sender that
-    goes offline before a reader pins its key, makes readers pass messages over for good, and the
-    switch would have exposed every mesh to both. Explicit On or Off survives later policy records
-    that omit the field.
+    turns it on (#1588): a cutoff taken from a sync where one log's fetch failed, or a sender that
+    goes offline before a reader pins its key, makes readers pass messages over for good. Explicit On
+    or Off survives later policy records that omit the field.
   - *What readers take.* Turning it on records up to 1,000 known log tips (`signedTips`), even for
     devices whose keys the owner has never pinned. The owner keeps its own tip and prefers logs
     with the most recent presence changes, then pinned devices.
@@ -152,8 +148,7 @@ key replaced it.
   write before it holds any private half. An encrypted event's whole content goes inside the box.
   An encrypted presence keeps readable its device ID, time, box key, format version, admin
   capability (`teamAdmin`) and its sessions' names and IDs (see "The name registry stays in the
-  clear" below). Commit subjects are `event` and `presence`; they used to repeat the
-  content.
+  clear" below). Commit subjects are `event` and `presence`.
 - **A device waiting for a grant** can send at once. Reading a log stops at the first record for an
   epoch it hasn't been granted, and goes on from there once it is, so nothing is missed. A box for a
   key the team ref doesn't show waits one full read of the team ref, since a rotation's first
@@ -180,9 +175,7 @@ key replaced it.
   can stop it.**
 - **A collaborator removed from the repo** keeps every team key they were granted. On a public repo
   they can still fetch the bus, so **they read everything written until someone rotates**, and
-  everything before. On a private repo, removal takes their read access. #257's first design dropped
-  them within 6 minutes with nothing to run; the team key trades that for history and for devices
-  that come back.
+  everything before. On a private repo, removal takes their read access.
 - **No forward secrecy.** A leaked device's keys read everything up to the last epoch it was
   granted.
 - **Key loss.** A deleted clone comes back as a new device and is granted like any. If only the keys
@@ -215,9 +208,6 @@ key replaced it.
   reading a public repo can see which device wrote to which, when, and roughly how much. Not
   messages, subjects, which sessions spoke (or who wrote to whom in Team mode), statuses, branches,
   tags, hosts, owners, agents, rosters, or a file's name, size or contents.
-- **Open, for Tyler** (#156): whether the census (#199) should keep anything readable, such as
-  `owner` or an event's kind (since #550 it estimates messages and sessions instead; [counting
-  use](counting.md)).
 
 ## Mesh owner
 
@@ -270,12 +260,10 @@ A policy written before the field existed reads as off, so existing meshes stay 
 update. Off, the owner's daemon makes no collaborator lookups and no rotations of its own; `mur
 rotate` and `mur rotate --force` work as before.
 
-It was on by default in nightlies (#412, #1271), and was turned off before a release because each
-rotation pauses reading for every other device until a key holder grants the new key ("A device
-waiting for a grant" above). On by default, every existing Team mesh would have rotated once, all at once,
-when its owner updated, because none had a roster yet. It also needs `gh` credentials that can
-list collaborators, and what it guards against is narrow: someone who lost push access reading
-new traffic.
+It is off by default because each rotation pauses reading for every other device until a key holder
+grants the new key ("A device waiting for a grant" above), and an existing mesh with no roster would
+rotate as its owner updated. It also needs `gh` credentials that can list collaborators, and what it
+guards against is narrow: someone who lost push access reading new traffic.
 
 On, the owner's daemon checks the GitHub collaborator roster at startup, about once a day, and
 right after the setting is turned on. If the current key has no roster, the check records who
@@ -286,32 +274,24 @@ or now has read-only access triggers a new key. Successful checks also record ne
 so their later departure can be detected. A check that fails leaves the recorded roster in place
 and is retried after an hour while the daemon is running.
 
-The check runs only while the owner's daemon is online and the repo uses team encryption. A
-collaborator who joins and leaves between checks won't appear in the roster. The owner can still
-run `mur rotate --force`.
+The check runs only while the owner's daemon is online and the repo uses team encryption.
 
-A check acts only on what allowed it to start (Sol's review of #1289, 2026-11-27). It carries the
-owner, a count of changes to the owner, the mode and the setting, and once it has decided, the key
-and roster it decided on. Every write it makes is checked against them under `teamMu`, so the lease
-on the team ref refuses whatever lands after. If the owner turns the setting off, leaves Team mode
-or hands the mesh to another device during the lookup, the lookup is stopped and nothing is
-written. If the key changed, as a switch out of Team mode and back or a `mur rotate` changes it,
-the check starts again with a new lookup. The sample taken for the old key says nothing about the
-new one, so the check notes the key before it lists collaborators. Comparing an older sample with
-the roster of a key made by hand during the lookup rotated a second time (Sol's re-review).
+A check acts only on what allowed it to start. It carries the owner, a count of changes to the owner,
+the mode and the setting, and once it has decided, the key and roster it decided on. Every write it
+makes is checked against them under `teamMu`, so the lease on the team ref refuses whatever lands
+after. If the owner turns the setting off, leaves Team mode or hands the mesh to another device during
+the lookup, the lookup is stopped and nothing is written. If the key changed, the check starts again
+with a new lookup, as the list taken for the old key says nothing about the new one.
 
 A new owner can be a grant behind: handed the mesh just after a key it hasn't been granted yet, it
 can't read that key's roster. Its check would rotate, which needs every key, so it waits for the
 grant and runs when the grant comes rather than at the hour's retry.
 
-Off holds only on an owner whose Murmur knows the setting. `v0.5.6-nightly.20261127` has #1271
-and not this setting, so it checks whenever the owner is in Team mode, and any older owner that
-signs a policy drops `autoRotate`. So ownership goes only to a device whose presence says it follows
-the setting (`teamAdmin` 4), and an owner running that nightly has to update for Off to take
-effect. Released daemons publish `teamAdmin` 0 (v0.5.5 and older), 4 (v0.5.6), or 5 (v0.5.7).
-A mode switch asks for 4, requiring signed messages by hand asks for 5, and an ownership transfer
-asks for 6, which includes support for the repo's subagent policy. Older daemons can drop fields
-or their last explicit settings when they save `state.json`.
+Off holds only on an owner whose Murmur knows the setting: an older owner that signs a policy drops
+`autoRotate`. So ownership goes only to a device whose presence says it follows the owner's settings
+(`teamAdmin` 6, which includes the repo's subagent policy). A mode switch asks for 4, and requiring
+signed messages by hand asks for 5. Older daemons can drop fields or their last explicit settings when
+they save `state.json`.
 The cache records its schema in `teamPolicyCacheV` along with markers older daemons drop on save.
 If a marker is missing or the schema version is older, the
 daemon reads the team history again from its root, where the signed values are. The read goes at least

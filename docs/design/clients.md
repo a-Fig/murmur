@@ -45,10 +45,10 @@ agent) and `internal/mcpserver`.
   - One session's hooks run in order, since a turn start landing after its end would leave an idle
     session looking busy.
   - A `subagent` child carries `parentID`. The plugin sends `child` and `parentNative` on each hook
-    request and once at creation (#473), so a child is never listed and its `send` is refused with its
-    parent's name. A child made while no daemon ran is on the mesh from its first Murmur call to its
-    next tool call's end. Untried: whether T3's sidebar shows a child as a thread. Tyler's rule (#452)
-    keeps such a thread on the mesh; the plugin would remove it.
+    request and once at creation (#473), so the daemon knows it for a subagent
+    ([delegates](delegates.md)). With subagents off, a child made while no daemon ran is still on the
+    mesh from its first Murmur call to its next tool call's end. Untried: whether T3's sidebar shows a
+    child as a thread. Tyler's rule (#452) keeps such a thread on the mesh; the plugin would remove it.
 - **OpenCode 1's plugin** (#446, #205). OpenCode 1 loads the same `plugins/` folder but a plugin of
   another shape (`server(input)`, not `setup(ctx)`). Each version refuses the other's, and 1.19.5 runs
   both if they share a file.
@@ -281,21 +281,15 @@ join wrote, and a stand-in for Cursor's process ran the hook against a real daem
 Added at Tyler's request (#975: #1183, #1184). Read in Nous Research's hermes-agent at 8da31006. Sources are in
 `internal/join/hermes.go`; delivery is in [handoff](handoff.md#hermes-plugin).
 
-- **A plugin, not an MCP server.** Every session of a profile (CLI, TUI, Desktop, ACP) runs in one
-  gateway process, which also runs the profile's MCP servers. One `mur mcp` would serve every session
-  in every repo, and no MCP call says which session made it. A plugin's tool handler gets its
-  session's ID and can read the session's folder, so the plugin registers Murmur's tools as
-  `murmur_who`, `murmur_send` and the rest, and each call runs `mur tool` with that ID and folder.
-  Hermes refuses a second tool of one name, hence the `murmur_` prefix.
-- **Every session has the tools.** Hermes keeps one tool list per process, so they can't be left out
-  where a session's folder isn't joined; a call there answers that Murmur is off, as the MCP server's
-  passive tools do. Hermes shows a plugin's tools as one line each in `tool_search` and loads a schema
-  when the model asks, so they cost little.
+- **A plugin, not an MCP server.** One gateway process runs every session of a profile and its MCP
+  servers, and no MCP call says which session made it. A plugin's tool handler is told, so each call
+  runs `mur tool` with the session's ID and folder. The header of `internal/join/hermes.go` has the
+  details: where the plugin goes, the `murmur_` names, and why every session has the tools, joined
+  or not.
 - **Who the session is.** The hello is a command's (#913), keyed by the session's ID (`hermes:<id>` as
-  `Route.Native`), so the daemon holds the session between calls. A subagent (`delegate_task`) acts as
-  its parent, which the plugin learns from `subagent_start`.
-- **When it loads.** The gateway reads plugins once, as it starts: sessions get the tools after
-  `hermes gateway restart`.
+  `Route.Native`), so the daemon holds the session between calls. A subagent (`delegate_task`) passes
+  its parent's ID, which the plugin learns from `subagent_start` ([delegates](delegates.md)).
+- **When it loads.** Sessions get the tools after `hermes gateway restart`.
 - **Untried.** macOS and Linux (CI runs the plugin's Python test); the TUI, Desktop and the messaging
   platforms.
 
@@ -337,34 +331,18 @@ can be a command without exorbitant effort is one, so `mur lookup` (#1119), `mur
 - **Delivery.** A turn through `t3 thread send`, as for any T3 thread. Its last line says to answer
   with `mur send NAME "TEXT"`, written out. There is no hook, so no notice mid-turn: busy or idle comes
   from T3's database (#699), and a message waits for the turn's end.
-- **One text** (#1027). `mur send TO TEXT` takes the whole message. `subjectFor` in
-  `internal/mcpserver` makes its subject as the page does (`web.SplitText`): the first line if it fits,
-  else the opening words, with the whole text in the body. Agents wrote `mur send NAME "<paragraph>"` to
-  the old `TO SUBJECT [BODY]` anyway, so the paragraph became the subject, cut at 120 characters
-  (#1021).
-  - `--subject` gives a subject of the agent's own. Three words after `send` still mean SUBJECT BODY,
-    the form v0.5.1 documents, with a note on stderr giving the new one.
-  - A call that worked before sends what it did, except: `TO -` now means stdin; a word of `--` or the
-    option (`--subject`, `-subject`, `--subject=…`) now means what it says here; a SUBJECT over 72
-    characters is now refused (below).
-  - A different way to make the subject, such as a small model (#1023), would change `subjectFor` alone.
+- **One text** (#1027). `mur send TO TEXT` takes the whole message, and `subjectFor` in
+  `internal/mcpserver` makes its subject: the first line if it fits, else the opening words, with the
+  whole text in the body. `--subject` gives one of the agent's own. Three words after `send` still
+  mean SUBJECT BODY, the form v0.5.1 documents. The comments in `commands.go` and `calls.go` there say
+  how each form is read.
 - **Subject length** (#876). A subject an agent writes is at most 72 characters; a longer one is
-  refused, not cut, and the error gives its length and the limit. This covers the send tool,
-  `mur send --subject`, and SUBJECT in the old `mur send TO SUBJECT BODY` (`subjectAndBody`). Tyler's
-  rule: agents' subjects ran far too long, so they are made to fit what they mean in the window.
-  - A subject Murmur makes is cut instead: `mur send TO TEXT` has none of the agent's own to rewrite, so
-    `subjectFor` takes the first line if it fits, else the opening words cut at a word with "…", and the
-    whole text goes in the body. The page does the same for a person's long first line
-    (`web.SplitText`), at 72.
-  - Length is counted as the daemon keeps a subject: onto one line, without the invisible characters it
-    drops, so a multi-line subject that fits once joined is sent.
+  refused, not cut, as agents' subjects ran far too long and are to fit what they mean (Tyler's rule).
+  - 72 is what fits on one line of a message on the page in the app's default 1280 px window.
   - Nothing of a refused subject is moved into the body (#1021, #1049): the agent still has its text.
     The secret check comes first, so a long subject with a key in it is reported as the key, and the
     error never quotes the subject.
-  - 72 is what fits on one line of a message on the page in the app's default 1280 px window; wider
-    windows fit 96 to 103, and the conversation list's preview about 27, so no subject fits there.
-  - Statuses keep their 120, and the bus and daemon still take 120 (`bus.OneLine` in `Clean`,
-    `serve.go`), because MCP servers of older binaries run until their sessions restart. The send
-    tool's description, the murmur skill and `docs/agents/use.md` give the number, so agents write to it.
+  - Statuses keep their 120, and the bus and daemon still take subjects of 120, because MCP servers of
+    older binaries run until their sessions restart.
 - **Not covered.** Files and `tell_me` in `mur send`; a harness outside T3, which has no thread ID to
   name its session by.
