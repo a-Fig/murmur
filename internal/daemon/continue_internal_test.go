@@ -351,8 +351,8 @@ func TestWithNoWayInMessagesStayNotices(t *testing.T) {
 }
 
 // Outside T3 with no messaging socket, the Stop hook is the one way in: what came during the turn
-// is given at its end. TestTheFirstStopGivesWhatWasToldBeforeIt is the same before any Stop has been
-// seen; here one has.
+// is given at its end. TestTheFirstStopGivesWhatWasToldBeforeIt is the same before any Stop has
+// been seen; here one has.
 func TestTheStopHookIsAWayInWithoutASocket(t *testing.T) {
 	t.Parallel()
 	d := stopRig(t)
