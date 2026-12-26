@@ -210,7 +210,7 @@ func (d *Daemon) recordIssuesLocked(sessions []*session, issues []proto.Issue) {
 const maxIssues = 10
 
 // labelerLocked gives the name to show for an address: the session's or the person's, as known
-// now, else the one a session with none in presence is shown by (lastNameLocked), else the
+// now, else the one a session with none in presence is shown by (namesByAddrLocked), else the
 // address. Caller holds mu, for as long as it uses what this returns.
 func (d *Daemon) labelerLocked() func(addr string) string {
 	var byAddr map[string]string // the names of sessions no longer in presence
