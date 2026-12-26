@@ -94,7 +94,6 @@
   --placeholder: var(--muted-foreground);
   --message-surface: color-mix(in srgb, var(--neutral-950) 92%, var(--white));
   --accent: rgb(255 255 255 / 4%);
-  --accent-foreground: var(--neutral-100);
   --destructive: color-mix(in srgb, var(--red-500) 90%, var(--white));
   --destructive-foreground: var(--red-400);
   --border: rgb(255 255 255 / 8%);
@@ -134,7 +133,6 @@
   --sidebar-row-hover: color-mix(in srgb, #f1f3f7 8%, transparent);
   --sidebar-row-active: color-mix(in srgb, #f1f3f7 11%, transparent);
   --sidebar-row-selected: color-mix(in srgb, #f1f3f7 7%, transparent);
-  --sidebar-row-ring: transparent;
   /* Lines inside the sidebar: chips, the collapsed sidebar's separators. --sidebar-edge is only its
    * outer edge, which a theme drops when the sidebar's own color sets it apart. */
   --sidebar-border: rgb(255 255 255 / 8%);
@@ -200,7 +198,6 @@
   --muted-foreground: oklch(48% 0.016 285.938); /* 4.5:1 on a picked row or tab too (WCAG 1.4.3) */
   --message-surface: color-mix(in srgb, oklch(92% 0.004 286.32) 55%, oklch(96.7% 0.001 286.375));
   --accent: oklch(96.7% 0.001 286.375);
-  --accent-foreground: oklch(21% 0.006 285.885);
   --destructive: var(--red-500);
   --destructive-foreground: oklch(50.5% 0.213 27.518);
   --border: oklch(92% 0.004 286.32);
@@ -251,7 +248,6 @@
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
   --accent: #e3eefb;
-  --accent-foreground: var(--foreground);
   --message-surface: #fff1bb;
   --border: #cbdbee;
   --input: #b8cee7;
@@ -295,7 +291,6 @@
   --placeholder: #a8b8cf;
   --message-surface: #1767b0;
   --accent: rgb(255 255 255 / 5%);
-  --accent-foreground: #fff;
   --border: #243047;
   --input: #2c3a55;
   --ring: #258ee3;
@@ -307,7 +302,6 @@
   --composer: #111926;
   --composer-edge: #243047;
   --scrim: rgb(7 12 21 / 64%);
-  --list: #0b1321;
   --dot-off: color-mix(in oklab, #9ccbf3 70%, transparent);
   --surface-grain: none;
 }
@@ -465,7 +459,6 @@
   --placeholder: #3a4f73;
   --message-surface: #1767b0;
   --accent: rgb(5 34 77 / 6%);
-  --accent-foreground: #05224d;
   --destructive-foreground: oklch(48% 0.2 27.518);
   --border: rgb(5 34 77 / 12%);
   --input: rgb(5 34 77 / 22%);
@@ -486,7 +479,6 @@
   --scrollbar-thumb: rgb(5 34 77 / 16%);
   --scrollbar-thumb-hover: rgb(5 34 77 / 26%);
   --scrim: rgb(5 34 77 / 28%);
-  --list: #fffcef;
   --dot-off: color-mix(in oklab, #3a4f73 80%, transparent);
   --surface-grain: none;
 }
@@ -608,11 +600,6 @@
 /* The usual link blue is this bubble's own blue, and bold's dark ink is hard to read on it. */
 [data-theme="day"] .chat-bubble :is(a, strong) {
   color: inherit;
-}
-/* Text the page writes in --primary (the new-messages line, a copied button) keeps the v3 blue: on the
- * cards it is 5.7:1. */
-[data-theme="day"] :is(.chat-new, .btn-ghost.copied) {
-  color: var(--info-foreground);
 }
 [data-theme="day"] .group-label {
   text-transform: uppercase;
@@ -1177,21 +1164,6 @@ textarea::placeholder {
   width: 0.375rem;
   height: 0.375rem;
 }
-.conv-ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--muted-foreground);
-}
-.conv-ico .icon {
-  width: 0.875rem;
-  height: 0.875rem;
-}
 
 /* A branch and its pull request, as T3 Code's PR status: green open, grey draft. */
 .g-branch {
@@ -1277,11 +1249,6 @@ a.g-pr:hover {
 }
 [data-theme="day"] .brand-mark {
   content: url("/assets/lockup-blue.svg");
-}
-.brand {
-  font-size: 0.875rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
 }
 .sidebar-header .icon-btn {
   margin-left: auto;
@@ -1460,7 +1427,6 @@ a.g-pr:hover {
 }
 .menu-button[aria-current="page"] {
   background: var(--sidebar-row-selected);
-  box-shadow: inset 0 0 0 1px var(--sidebar-row-ring);
   color: var(--sidebar-foreground);
 }
 .menu-button .label {
@@ -1620,13 +1586,6 @@ a.g-pr:hover {
 }
 .side-session[aria-current="page"] {
   background: var(--sidebar-row-active);
-  box-shadow: inset 0 0 0 1px var(--sidebar-row-ring);
-}
-.side-session > .status-dot {
-  margin-left: -1.0625rem;
-  margin-right: 0.0625rem;
-  align-self: flex-start;
-  margin-top: 0.375rem;
 }
 .side-session-text {
   display: flex;
@@ -1979,10 +1938,6 @@ a.g-pr:hover {
   border-radius: var(--radius-md);
   text-align: left;
   color: color-mix(in oklab, var(--sidebar-foreground) 75%, transparent);
-}
-.settled-row > .status-dot {
-  margin-left: -1.0625rem;
-  margin-right: 0.0625rem;
 }
 .settled-row:hover {
   background: var(--sidebar-row-hover);
@@ -2547,9 +2502,6 @@ a.g-pr:hover {
   color: var(--muted-foreground);
   font-weight: 400;
 }
-.keep-inline {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
 
 /* Sessions, as rows in a group per device. */
 .s-row {
@@ -2570,9 +2522,6 @@ a.g-pr:hover {
   min-width: 0;
   padding: 0.75rem 0 0.75rem 1rem;
   text-align: left;
-}
-.s-main > .status-dot {
-  margin-top: 0.375rem;
 }
 .s-text {
   display: flex;
@@ -3210,7 +3159,6 @@ a.g-pr:hover {
 }
 .chat-row[aria-current="true"] {
   background: var(--row-selected);
-  box-shadow: inset 0 0 0 1px transparent;
 }
 .chat-row-text {
   display: flex;
@@ -3814,14 +3762,6 @@ a.g-pr:hover {
   opacity: 0;
   transition: opacity 0.2s var(--ease);
 }
-.chat-msg:not(.chat-msg-own) > .chat-msg-meta {
-  position: absolute;
-  top: -0.25rem;
-  right: 0;
-  padding: 0.125rem 0.125rem 0.125rem 0.375rem;
-  border-radius: var(--radius-md);
-  background: var(--background);
-}
 .chat-msg:hover > .chat-msg-meta,
 .chat-msg:focus-within > .chat-msg-meta {
   opacity: 1;
@@ -4250,7 +4190,7 @@ a.g-pr:hover {
   width: 1.375rem;
   height: 1.375rem;
   margin-left: -0.1875rem;
-  border-radius: var(--radius-sm, 0.25rem);
+  border-radius: var(--radius-sm);
   object-fit: cover;
 }
 .composer-file-name {
@@ -5081,12 +5021,6 @@ a.g-pr:hover {
   align-self: flex-start;
   margin-top: 0.0625rem;
 }
-.side-session .avatar,
-.settled-row .avatar {
-  width: 1.75rem;
-  height: 1.75rem;
-  font-size: 0.75rem;
-}
 .settled-row {
   padding-left: 1.25rem;
 }
@@ -5312,9 +5246,6 @@ a.g-pr:hover {
   .settled-row {
     height: 2.25rem;
   }
-  .topbar {
-    padding: 0 var(--gutter);
-  }
   .icon-btn {
     width: 2.25rem;
     height: 2.25rem;
@@ -5463,9 +5394,6 @@ a.g-pr:hover {
     flex-shrink: 1;
   }
   .chat-about {
-    display: none;
-  }
-  .chat-msg:not(.chat-msg-own) > .chat-msg-meta {
     display: none;
   }
   .chat-msg-own > .chat-msg-meta,

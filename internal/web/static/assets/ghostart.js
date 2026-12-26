@@ -3,7 +3,7 @@
 // scarf goes round that neck, a hand holds its object), so any of them goes with any body. Nothing
 // has an outline. ghosts.js picks what goes together.
 
-export { BODIES, PAINT, ITEMS, FIXED, FACES, SHAPES, PLACE, HEM, paints, drawGhost, rng };
+export { BODIES, ITEMS, FIXED, FACES, SHAPES, PLACE, HEM, paints, drawGhost, rng };
 
 // The body colours, each with its cheeks'. They are the kit's colours that stand out on all twelve device
 // colours and on an offline device's grey (style.css). Its red, berry, violet, blue and teal don't.
@@ -507,7 +507,6 @@ const grow = (P, d) => {
     return [p[0] + s * (v[1] - u[1]) / l, p[1] - s * (v[0] - u[0]) / l];
   });
 };
-const box = (x, y, X, Y) => [[x, y, 1], [X, y, 1], [X, Y, 1], [x, Y, 1]];
 
 // A ghost as its layers, from the back. Each has a path (d), a fill and a name. An accessory's has
 // its item too, and one with a hole has the fill rule for it (rule). body, face and shape are named
@@ -537,7 +536,7 @@ function drawGhost({ shape, flip, body: colour, face, items, seed }) {
   const mitt = () => {
     let P;
     if (S.el) {
-      const p = [X(S.el[0]), S.el[1]], L2 = Math.hypot(hand[0] - p[0], hand[1] - p[1]), u = [(hand[0] - p[0]) / L2, (hand[1] - p[1]) / L2], T2 = (a2, b) => [hand[0] + u[0] * a2 - u[1] * b, hand[1] + u[1] * a2 + u[0] * b];
+      const p = [X(S.el[0]), S.el[1]], L2 = Math.hypot(hand[0] - p[0], hand[1] - p[1]), u = [(hand[0] - p[0]) / L2, (hand[1] - p[1]) / L2];
       let Q = e;
       const N = (V) => V[0] * u[0] + V[1] * u[1], M = (V) => -V[0] * u[1] + V[1] * u[0], h0 = hand;
       for (const g of [(p2) => N([p2[0] - h0[0], p2[1] - h0[1]]) + L2 + 4, (p2) => M([p2[0] - h0[0], p2[1] - h0[1]]) + 21, (p2) => 21 - M([p2[0] - h0[0], p2[1] - h0[1]])]) {
@@ -582,8 +581,8 @@ function drawGhost({ shape, flip, body: colour, face, items, seed }) {
     }
     front.push(ink("hand", [iron(curve(P, 1.2), 3.4)], fill));
   };
-  const E = 17, eyes = (s2) => [-1, 1].map((d) => at(fx + d * E, fy, s2)), bridge = (c2) => In(front, "bridge", [brush([[fx - 8, fy - 1], [fx, fy - 4], [fx + 8, fy - 1]], 4, r)], c2);
-  const [al, ar] = span(e, fy, fx), side = (P, l, q) => cut(cut(P, (p) => p[0] - l), (p) => q - p[0]);
+  const E = 17, eyes = (s2) => [-1, 1].map((d) => at(fx + d * E, fy, s2));
+  const [al, ar] = span(e, fy, fx);
   const arc = (w, c2) => {
     const t = Math.max(top, fy - 62), m = (al + ar) / 2, h = fy - 6 - t + 3, rx = (ar - al) / 2;
     In(front, "band", [brush(Array.from({ length: 61 }, (_, i) => {
@@ -591,7 +590,6 @@ function drawGhost({ shape, flip, body: colour, face, items, seed }) {
       return [m + rx * Math.sign(C) * Math.pow(Math.abs(C), 0.8), fy - 6 - h * Math.pow(s2, 0.8)];
     }), w, r)], c2);
   };
-  const strip = (y0, y1, k = 0) => cut(cut(e, (p) => p[1] + k * Math.sin(p[0] / 9) - y0), (p) => y1 - p[1] - k * Math.sin(p[0] / 9));
   let hide = 0;
   const IT = {
     night() {
