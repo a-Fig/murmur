@@ -1,17 +1,9 @@
-# Every pull request runs the checks each change must pass, so a change's verification doesn't wait
-# on a laptop shared with other agents' test runs, or die when that laptop sleeps (#48).
-#
-# The jobs run in parallel on GitHub's own runners, which are free for a public repo and start fresh
-# for every job. `changes` picks which of them a pull request needs from the files it touches
-# (scripts/ci-level.sh); a push to `main` runs every job but macOS's, and an rc tag and a run by
-# hand run them all. A pull request runs internal/daemon's tests on Linux alone unless it is `full`
-# (Go that differs per OS, go.mod and go.sum, the workflows but site.yml, scripts/): on Windows they are most of
-# CI's time, and main's run still finds what they catch before the nightly takes it (#879).
-#
-# macOS runs only on an rc tag (v1.2.3-rc.1) and on a run by hand, never on a pull request or a push
-# to `main`: GitHub's macOS runners are scarce, and their queue held up merges and nightlies. So a
-# break on macOS alone is found at the next rc, before the stable tag (Tyler, 2026-11-23, #1179).
-# docs/testing.md has the reasons and the times.
+# The checks each change must pass (docs/testing.md has the reasons). `changes` picks which jobs a pull
+# request needs from the files it touches (scripts/ci-level.sh); a push to `main` runs every job but
+# macOS's, and an rc tag (v1.2.3-rc.1) and a run by hand run them all. A pull request runs
+# internal/daemon's tests on Windows only at `full` (#879). macOS never runs on a pull request or a
+# push to `main`, so a break on macOS alone is found at the next rc, before the stable tag (Tyler,
+# 2026-11-23, #1179).
 name: test
 
 on:
@@ -133,21 +125,11 @@ jobs:
       # The site's Worker and the files machines read on it (site/test), with the runner's own node,
       # before the Go tests, which take most of the job. A change to site/ alone stops here.
       - run: node --test --import ./site/test/register.mjs site/test/*.test.mjs
-      # -v prints each test's time, which scripts/daemon-test-times.sh reads back from the log to
-      # say where the daemon package's time goes (#1008); it costs log lines, not time.
+      # -v puts each test's time in the log.
       - if: env.GO == 'true'
-        env:
-          MURMUR_GIT_STATS: ${{ runner.temp }}/git-stats.txt
         run: bash scripts/go-test-retry.sh -v -race -count=1 -timeout 25m ./...
-      - name: How git did (#513)
-        if: always() && env.GO == 'true'
-        run: |
-          f="$RUNNER_TEMP/git-stats.txt"
-          if [ -f "$f" ]; then cat "$f"; { echo '```'; cat "$f"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"; fi
 
-  # macOS and Windows run `internal/daemon` apart from the other packages, in shards (below): alone
-  # it took 1,154 s of this job's 20 minutes on 2026-11-12, and the others together about 4. macOS
-  # runs at an rc tag and by hand only, both `full` (#1179).
+  # macOS and Windows run `internal/daemon` apart from the other packages, in shards (below).
   test-macos:
     needs: changes
     if: needs.changes.outputs.macos == 'true'
@@ -182,9 +164,7 @@ jobs:
           "$RUNNER_TEMP/mur" help > /dev/null
           echo '{}' | "$RUNNER_TEMP/mur" hook
 
-  # gofmt runs on the other two: a Windows checkout turns line endings into CRLF, which gofmt reports.
-  # `internal/daemon` alone ran past the 50-minute limit on 2026-11-12 (#496) while the other
-  # packages together took about 8 minutes.
+  # No gofmt here: its answer is the same on every OS.
   test-windows:
     needs: changes
     if: needs.changes.outputs.level == 'go' || needs.changes.outputs.level == 'full'
@@ -203,18 +183,13 @@ jobs:
       - run: go vet ./...
       - run: go list ./... | grep -v '/internal/daemon$' | xargs bash scripts/go-test-retry.sh -race -count=1 -timeout 25m
 
-  # The daemon package's tests, dealt out by position in their sorted list to one runner each: four
-  # on Windows, where they are slowest, and two on macOS (test-macos-daemon, below, with the same
-  # steps). A test added later lands in some shard on its own, so none goes unrun. A pull request
-  # runs them on Windows only at `full` (#879), and never on macOS (#1179).
+  # The daemon package's tests, dealt out by position in their sorted list to one runner each, so a
+  # test added later lands in some shard on its own.
   #
   # A test that hangs should end in Go's -timeout panic, which names it and prints every goroutine,
-  # not in the job's cancellation, which keeps no log (#727). A hang is never retried, so what must
-  # fit a job's limit is the longest run that doesn't hang, plus a retry of what failed, which may
-  # hang, plus setup; -timeout counts the test binary alone, not the build. The retry runs a few
-  # tests alone, so here it has its own 10 minutes (RETRY_TIMEOUT), and the first run 45: Windows
-  # shard 1's binary takes 1,154 s (2026-11-16), 45 + 10 + setup is within 75, and in the jobs
-  # above, whose tests take 3 to 8 minutes, 25 is.
+  # not in the job's cancellation, which keeps no log (#727). A hang is never retried, so a job's
+  # limit must fit the longest first run that doesn't hang (45 minutes at most), a retry that hangs
+  # (RETRY_TIMEOUT, 10) and setup.
   test-daemon:
     needs: changes
     if: needs.changes.outputs.level == 'full'
@@ -241,23 +216,16 @@ jobs:
           go-version-file: go.mod
       - name: go test -race (shard ${{ matrix.shard }} of ${{ matrix.of }})
         env:
-          MURMUR_GIT_STATS: ${{ runner.temp }}/git-stats.txt
           RETRY_TIMEOUT: 10m
           SHARD: ${{ matrix.shard }} # named with a test that was retried (go-test-retry.sh)
         run: |
           names=$(go test -list '^Test' ./internal/daemon | grep '^Test' | sort | awk -v k=${{ matrix.shard }} -v n=${{ matrix.of }} 'NR % n == k')
           test -n "$names"
           echo "$names" | wc -l
-          # -v for each test's time (scripts/daemon-test-times.sh, #1008).
+          # -v puts each test's time in the log.
           bash scripts/go-test-retry.sh -v -race -count=1 -timeout 45m -run "^($(echo "$names" | paste -sd'|' -))\$" ./internal/daemon
-      - name: How git did (#513)
-        if: always()
-        run: |
-          f="$RUNNER_TEMP/git-stats.txt"
-          if [ -f "$f" ]; then cat "$f"; { echo '```'; cat "$f"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"; fi
 
-  # The macOS shards, apart so that a run without macOS never asks for a macOS runner: a matrix
-  # can't leave out some of its entries by a condition. Its steps are test-daemon's (the anchor).
+  # Apart from test-daemon because a matrix can't leave out some of its entries by a condition.
   test-macos-daemon:
     needs: changes
     if: needs.changes.outputs.macos == 'true'
