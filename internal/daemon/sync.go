@@ -45,17 +45,13 @@ type pollRate struct {
 	quiet       bool
 }
 
-// pollEvery says how often to look at the remote when all is well, given calm, the last wait of
-// the slow phase (#93; Tyler: agents don't need real-time, a few seconds a hop is fine). It is
-// read again after every poll, and a conversation that moves wakes the loop (kickPoll).
+// pollEvery says how often to look at the remote when all is well, given calm, the last wait of the
+// slow phase (#93; docs/design/transport.md, "How often it polls"). It is read again after every
+// poll, and a conversation that moves wakes the loop (kickPoll).
 //
-//   - No session live and no page open (a daemon up only to wake a T3 thread, #87): QuietPoll,
-//     never faster than Poll, whatever was said lately; a session that starts makes it look at once.
-//   - A conversation moved less than FastFor ago: Poll. A reply is likely, and two agents talking
-//     are a hop apart each time.
-//   - Otherwise a session sits open and nothing happens: double the wait each poll, 3 s, 6, 12, up
-//     to PollCap. Doubling gets to the cap in three polls, so a first message waits at most PollCap
-//     plus the handoff, and hours of an open session cost 240 listings an hour, not 1,200.
+//   - No session live and no page open: QuietPoll, never faster than Poll, whatever was said lately.
+//   - A conversation moved less than FastFor ago: Poll.
+//   - Otherwise a session sits open and nothing happens: double the wait each poll, up to PollCap.
 func (d *Daemon) pollEvery(calm time.Duration) pollRate {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -220,10 +216,10 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	// The listing worked, so a ref whose fetch fails is that ref's trouble, or a passing one;
 	// the rest of the sync goes on without it, and it is fetched again next time.
 	failed, tips := d.fetch(ctx, changed, remote)
-	// Noted before a sync that ran out of time returns: a fetch may have set the clone's copy by
-	// now. Every changed ref is noted, whether its fetch failed or wasn't tried at all: one that
-	// fails may have written the ref first, as when the git that sets it is stopped at its
-	// deadline, and a note that wasn't needed costs one update-ref at the next heartbeat.
+	// Noted before a sync that ran out of time returns, and for every changed ref, whether its
+	// fetch failed or wasn't tried at all: one that fails may have written the ref first, as when
+	// the git that sets it is stopped at its deadline, and a note that wasn't needed costs one
+	// update-ref at the next heartbeat.
 	d.mu.Lock()
 	for _, ref := range changed {
 		d.presenceFetchedLocked(ref)
@@ -295,13 +291,12 @@ func (d *Daemon) pollOnce(ctx context.Context) (err error) {
 	}
 
 	// The registry and every presence are read first (see readOrder), within a limit of their own
-	// (see readFirstContext), so that a stall there leaves the logs the time they need: the logs
-	// were fetched already, and they hold the messages. A registry missing from the listing is
-	// asked of the remote again, which can stall like any request to it.
+	// (see readFirstContext). A registry missing from the listing is asked of the remote again,
+	// which can stall like any request to it.
 	readFrom := time.Now()
 	first, cancelFirst := readFirstContext(ctx, d.opt.ReadFirstLimit)
-	// The limit it had, which is less than ReadFirstLimit when the sync has little time left: the
-	// first sync's 10 s, after a slow listing and fetch, left it 2 or 3 s (#372).
+	// The limit it had, which is less than ReadFirstLimit when the sync has little time left
+	// (#372).
 	firstEnd, _ := first.Deadline()
 	if _, ok := remote[brand.NamesRef]; !ok {
 		d.processNames(first, "") // not on the remote
@@ -450,10 +445,9 @@ func (d *Daemon) expireBacklogLocked(listed map[string]string, failed map[string
 	}
 }
 
-// cutShort says why a sync whose reads are done is no fresh look, or nil if it is one. Staleness
-// is judged up to the last successful sync, and one cut short didn't read every presence it
-// listed: its time ran out (ctx), or the registry and presence ran past their own limit, firstFor,
-// and firstErr says so.
+// cutShort says why a sync whose reads are done is no fresh look, or nil if it is one. Staleness is
+// judged up to the last successful sync, and one cut short, by its time (ctx) or by the registry
+// and presence's own limit (firstFor, with firstErr), didn't read every presence it listed.
 func cutShort(ctx context.Context, firstErr error, firstFor time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -473,10 +467,9 @@ func meshDevice(ref string) (string, bool) {
 
 // readFirstContext is what a sync reads the registry and presence on: limit from now, but no more
 // than half of what is left of the sync, so that a stall there leaves the logs at least as much,
-// however long the listing and fetches took, less the up to five seconds a cancelled git takes to
-// exit (see gitx.run). Half rather than a fixed reserve, since a sync's deadline isn't always a
-// minute: the first, which registrations wait for, has FirstSyncLimit, 10 s, and must read presence
-// too, or a new session could take a name a peer's presence shows.
+// less the up to five seconds a cancelled git takes to exit (see gitx.run). Half rather than a
+// fixed reserve, since the first sync has only FirstSyncLimit, 10 s, and must read presence too, or
+// a new session could take a name a peer's presence shows.
 func readFirstContext(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
 	now := time.Now()
 	end := now.Add(limit)
@@ -488,14 +481,12 @@ func readFirstContext(ctx context.Context, limit time.Duration) (context.Context
 	return context.WithDeadline(ctx, end)
 }
 
-// readOrder is the order a sync reads the refs it fetched: the names registry, then every
-// presence, then the logs (#71). A message's handoff starts as soon as its log is read, and writes
-// the turn from what this daemon knows of the sender then, so what was fetched with the message
-// about its sender is read first. In the refs' own order, mesh/ before names and presence/, a turn
-// could go out without a name the same sync had brought (docs/design/delivery.md, "Who it
-// is from, as the receiver knows it"). The registry before presence also keeps a presence's new
-// name from being checked against a listing older than it: the recheck it asks for is made by the
-// next sync's registry, listed after the presence was read (#40, see notePresenceNameLocked).
+// readOrder is the order a sync reads the refs it fetched: the names registry, then every presence,
+// then the logs (#71). A message's handoff starts as soon as its log is read, and writes the turn
+// from what this daemon knows of the sender then (docs/design/delivery.md, "Who it is from, as the
+// receiver knows it"). The registry before presence also keeps a presence's new name from being
+// checked against a listing older than it: the recheck it asks for is made by the next sync's
+// registry (#40, see notePresenceNameLocked).
 func readOrder(remote map[string]string) []string {
 	rank := func(ref string) int {
 		switch {
@@ -533,13 +524,12 @@ func readable(listed map[string]string) map[string]string {
 
 // fetch fetches refs in one go, or, if that fails, one by one, so that a ref git can't store here
 // costs that ref and not the rest. It returns the refs that failed and why, logging each once per
-// listed SHA, and what was brought for the rest. Once ctx is done, no more fetches start: the
-// sync has run out of time, and the rest wait for the next (#978). Caller holds advMu.
+// listed SHA, and what was brought for the rest. Once ctx is done, no more fetches start: the rest
+// wait for the next sync (#978). Caller holds advMu.
 //
-// Each fetch gets FetchLimit of the sync's minute, so a ref too large to fetch in time can't use up
-// the minute and fail the sync. One that runs past the limit on its own is set aside, to be fetched
-// outside the syncs (see startSlowFetchLocked). Only time can tell which ref that is: a listing gives
-// no sizes, and a filter isn't an option, since one fetch with --filter makes the user's own clone a
+// Each fetch gets FetchLimit of the sync's minute. One that runs past the limit on its own is set
+// aside, to be fetched outside the syncs (see startSlowFetchLocked). Only time can tell which ref
+// that is: a listing gives no sizes, and one fetch with --filter makes the user's own clone a
 // partial clone for all its later fetches.
 func (d *Daemon) fetch(ctx context.Context, refs []string, listed map[string]string) (map[string]error, map[string]string) {
 	failed, tips := map[string]error{}, map[string]string{}
@@ -764,14 +754,11 @@ func (d *Daemon) staleLocked(p *peer) bool {
 	return !d.lastPollOK.IsZero() && d.lastPollOK.Sub(p.lastChange) > d.opt.StaleAfter
 }
 
-// firstSight is when to treat a presence as last changed when this daemon has no observation of
-// its own: when its tip commit was written, by the writer's clock. Every device's ref is new to a
+// firstSight is when to treat a presence as last changed when this daemon has no observation of its
+// own: when its tip commit was written, by the writer's clock (#66). Every device's ref is new to a
 // daemon that has just started, so dating them all from now would show a device that went quiet
-// hours ago as alive for the first StaleAfter, exactly when a session that has just started is
-// most likely to ask who is on (#66, seen live 2026-10-30). A clock that runs ahead can't make a
-// device look newer than now. One that runs behind makes a live device look stale until its next
-// heartbeat, at most a heartbeat later, when the daemon sees the presence change and times it
-// itself.
+// hours ago as alive for the first StaleAfter. A clock that runs ahead can't make a device look
+// newer than now. One that runs behind makes a live device look stale until its next heartbeat.
 func firstSight(written time.Time) time.Time {
 	now := time.Now()
 	return now.Add(-max(now.Sub(written), 0)) // from now, to keep a monotonic reading
@@ -828,12 +815,11 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 		d.log.Printf("reading %s: %v", ref, err)
 		return
 	} else if !ok {
-		// Junk pushed over a log. Its owner builds over it with its next event, which then
-		// reads as the next commit after the last one read here. On a log this device has
-		// never read, the junk hides history from before its first look, which mustn't read as
-		// new then: what was sent before that look (by the sender's clock, with a minute's
-		// allowance) is passed over, the rest read as usual. Saved, as a restart doesn't
-		// change what the history is.
+		// Junk pushed over a log. Its owner builds over it with its next event, which then reads as
+		// the next commit after the last one read here. On a log this device has never read, the
+		// junk hides history from before its first look, which mustn't read as new then: what was
+		// sent before that look (by the sender's clock, with a minute's allowance) is passed over.
+		// Saved, as a restart doesn't change what the history is.
 		d.mu.Lock()
 		if _, ok := d.st.Junked[ref]; !ok && prev == "" && d.backlog[ref] {
 			d.st.Junked[ref] = d.backlogAt.Round(0)
@@ -979,11 +965,11 @@ func (d *Daemon) advanceMesh(ctx context.Context, ref, sha, listed string) {
 	}
 }
 
-// keyWait is where a log stopped for want of a team key: the cursor it stopped at, from, and the tip
-// it read up to. Until a key is added (addTeamKeysLocked) or the log moves, a read would decode the
-// same record and stop again, at the cost of three gits each poll, for as long as the grant takes
-// (#1367). Anything else that changes how a log is judged clears them too: a pin, and an owner's
-// record. A log is read again after keyWaitRecheck all the same, in case its wait ended another way.
+// keyWait is where a log stopped for want of a team key: the cursor it stopped at, from, and the
+// tip it read up to. Until a key is added (addTeamKeysLocked) or the log moves, a read would decode
+// the same record and stop again (#1367). Anything else that changes how a log is judged clears
+// them too: a pin, and an owner's record. A log is read again after keyWaitRecheck all the same, in
+// case its wait ended another way.
 type keyWait struct {
 	from, tip string
 	at        time.Time
@@ -1064,10 +1050,10 @@ func (d *Daemon) readEventsLocked(ref, dev string, commits []bus.Commit, mode sy
 			// The name a message carries is shown only if it is its sender's (personSenderLocked),
 			// and never recorded: see notePersonLocked.
 			//
-			// A skip passes over history, but a ref read in one only after sessions registered
-			// (the first sync failed) also holds what was sent since this daemon started, which
-			// is new to it: by the sender's clock, with the minute queueLocked allows. What a
-			// skip gave a kept inbox (#30) was read too, so the page lists it.
+			// A skip passes over history, but a ref read in one only after sessions registered (the
+			// first sync failed) also holds what was sent since this daemon started, by the
+			// sender's clock, with the minute queueLocked allows. What a skip gave a kept inbox
+			// (#30) was read too, so the page lists it.
 			kept := d.queueLocked(e, mode)
 			if mode != modeSkip || kept || !e.At.Before(d.started.Add(-time.Minute)) || d.ownPersonMsgLocked(e) {
 				d.recordMessageLocked(e)
@@ -1244,15 +1230,12 @@ func (d *Daemon) readGivenUpTags(ctx context.Context, ref, sha, listed string) b
 
 // queueLocked puts a message in the inbox of each session here it is addressed to. That queues it;
 // it is delivered once the agent is told of it, and read once it has it (docs/design/delivery.md,
-// "Delivered and read", #325). A session gets only what arrives while it runs, or, if it stops,
-// within StoppedInbox of that, in case it comes back (see recipientsLocked). What arrived while the
-// daemon was down (modeCatchUp) goes only to sessions that were running before and reconnect, and
-// in modeSkip to nobody, except the sessions whose inbox is kept, for what was sent since they
-// stopped (see inTimeLocked); in both, what was sent after a session here started is for it.
-// Everything is held for catchUpWindow after the daemon starts, for sessions still reconnecting
-// (see catchUpLocked). A message forwarded to the session that holds its recipient's name (see
-// forwardLocked) is the holder's if it is new enough for either: a backlog read after the holder
-// started still gives it what the recipient's kept inbox would have caught up on. Caller holds mu.
+// "Delivered and read", #325). Which sessions get one from a backlog is inTimeLocked's and
+// recipientsLocked's to say. Everything is held for catchUpWindow after the daemon starts, for
+// sessions still reconnecting (see catchUpLocked). A message forwarded to the session that holds
+// its recipient's name (see forwardLocked) is the holder's if it is new enough for either: a
+// backlog read after the holder started still gives it what the recipient's kept inbox would have
+// caught up on. Caller holds mu.
 func (d *Daemon) queueLocked(e bus.Event, mode syncMode) (queued bool) {
 	held := mode == modeCatchUp || mode == modeNormal && time.Since(d.started) <= catchUpWindow
 	if held {
@@ -1326,9 +1309,9 @@ func (d *Daemon) recipientsLocked() []string {
 // be the whole history of a ref. Caller holds mu.
 func (d *Daemon) inTimeLocked(e bus.Event, id string, mode syncMode) bool {
 	if id == bus.PersonSession {
-		// A person's daemon goes away when their page closes, and an answer can take hours: what was
-		// sent to them is theirs, however long the daemon was down. What they already have is known
-		// by which message it is (msgKey), so a read of old history adds nothing.
+		// A person's daemon goes away when their page closes, and an answer can take hours: what
+		// was sent to them is theirs, however long the daemon was down. What they already have is
+		// known by msgKey, so a read of old history adds nothing.
 		return !d.msgKeys[msgKey(e)]
 	}
 	if mode == modeNormal || d.sentSinceLocked(e, id, mode) {
@@ -1451,12 +1434,11 @@ func (d *Daemon) catchUpLocked(id string) {
 	d.saveLocked()
 }
 
-// updatePeer reads another device's presence. A presence that moved shows that its device is
-// alive even when it can't be read or understood (a passing git failure, a newer version, junk
-// pushed by hand): the peer's last change is still counted, so a reader never takes a device for
-// gone because of what it couldn't read, and never fails a sync over it. The exception is a presence
-// that isn't the device's own (checkPresenceLocked): another key, or no seal from a device that
-// seals. That one counts for nothing. Caller holds advMu.
+// updatePeer reads another device's presence. A presence that moved shows that its device is alive
+// even when it can't be read or understood (a passing git failure, a newer version, junk pushed by
+// hand): the peer's last change is still counted, and a sync never fails over it. The exception is
+// a presence that isn't the device's own (checkPresenceLocked): another key, or no seal from a
+// device that seals. That one counts for nothing. Caller holds advMu.
 func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	dev := strings.TrimPrefix(ref, brand.PresencePrefix)
 	if dev == d.device || !bus.ValidDevice(dev) {
@@ -1537,8 +1519,7 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	case p.listed == sha:
 		// The SHA it last had, read again because a key came that opens it (addTeamKeysLocked), or
 		// because its fetch landed after failing (sawPresence): no new heartbeat, so it keeps the
-		// time it changed, as sawPresence does. A fresh time made a stale device look reachable in
-		// who and lookup (#871).
+		// time it changed (#871).
 		changed = p.lastChange
 	}
 	d.mu.Lock()
@@ -1603,11 +1584,10 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 
 // peerFilesLocked is whether the session at addr, on the device p is, takes files, as lookup and
 // send's note give it (#859): proto.FilesOn, FilesOff, or "" for unknown. It goes by the last
-// presence read with its box open, which stands while a newer one waits to be read, doesn't open
-// or is refused: a device never flickers to unknown as it republishes, and a switch turned shows a
-// fetch late. A device with no presence read yet is unknown. Presence.Files, which every daemon
-// since v0.5.0 writes, isn't read: a daemon older than that would be taken to take files (#1408).
-// Caller holds mu.
+// presence read with its box open, which stands while a newer one waits to be read, doesn't open or
+// is refused, so a device never flickers to unknown as it republishes. Presence.Files isn't read: a
+// daemon older than v0.5.0, which doesn't write it, would be taken to take files (#1408). Caller
+// holds mu.
 func (d *Daemon) peerFilesLocked(p *peer, addr string) string {
 	switch r := p.read; {
 	case r == nil:
@@ -1643,16 +1623,15 @@ func (d *Daemon) sawPresence(dev, sha string, tried bool) {
 }
 
 // leaveOwnTip takes advMu for an append to read sha, the tip of this device's log that it just
-// pushed, and says false; or, if a sync still holds advMu after OwnTipWait, leaves the tip for
-// that sync to read at its end, and says true. The wait is longer than a sync takes when nothing
-// is slow, so a send to a session on this device has nearly always queued its message by the time
-// it answers.
+// pushed, and says false; or, if a sync still holds advMu after OwnTipWait, leaves the tip for that
+// sync to read at its end, and says true. The wait is longer than a sync takes when nothing is
+// slow, so a send to a session on this device has nearly always queued its message by the time it
+// answers.
 //
-// A sync holds advMu through its fetches, which a slow ref stretches to most of a minute, and the
-// append holds writeMu: waiting that long kept a send that had already landed from answering its
-// agent, past the client's deadline at worst, with every other write to the log behind it (#738).
-// Reading the tip only queues the event for this device's own sessions, which the sync does as
-// well, later. Another holder of advMu has it briefly, and is waited for.
+// A sync holds advMu through its fetches, up to most of a minute, and the append holds writeMu:
+// waiting that long would keep a send that has landed from answering, with every other write to the
+// log behind it (#738). Reading the tip only queues the event for this device's own sessions, which
+// the sync does as well, later.
 func (d *Daemon) leaveOwnTip(sha string) bool {
 	for end := time.Now().Add(d.opt.OwnTipWait); ; time.Sleep(2 * time.Millisecond) {
 		d.mu.Lock()
@@ -1836,28 +1815,24 @@ func pushRefused(err error) bool {
 		errors.Is(err, ErrNoConsent) || errors.Is(err, ErrInvisible) || errors.As(err, new(notPushedError))
 }
 
-// unsureError is what a write to this device's log ends with when its push ended badly without
-// the remote having refused it: it may land yet. The push looks at the remote before it gives up
-// (bus.Repo.Push), but that look can fail as the push did, and on Windows a push killed at its
-// time limit leaves its children running (internal/gitx/tree_windows.go says so of a fetch), so
-// it can land after the look. What was made for the event, its files and its receipt record, is
-// kept then, as the event may be on the bus (#745).
+// unsureError is what a write to this device's log ends with when its push ended badly without the
+// remote having refused it: it may land yet. The push looks at the remote before it gives up
+// (bus.Repo.Push), but that look can fail as the push did, and on Windows a push killed at its time
+// limit leaves its children running (internal/gitx/tree_windows.go), so it can land after the look.
+// What was made for the event, its files and its receipt record, is kept then (#745).
 type unsureError struct{ error }
 
 func (e unsureError) Unwrap() error { return e.error }
 
 // overRemoteTip says whether tip, the remote's tip of this device's log, which refused a write, is
 // something to replace rather than build on (overOwnLog). A tip that is a commit here already is
-// looked at as it is, unfetched: this clone's own from before a restart, or anything an earlier
-// fetch brought. One that isn't here is fetched, for Options.OwnFetchLimit at most, rather than for
-// the send's whole time with every other write behind writeMu (#222).
+// looked at as it is, unfetched. One that isn't here is fetched, for Options.OwnFetchLimit at most,
+// as every other write waits behind writeMu (#222).
 //
-// A fetch that runs out of that time fails the write: it says nothing of what the tip is. A slow
-// link times out as a large object does, and the tip may hold this device's own history that this
-// clone lacks, as after a re-clone or a restore that kept the device's identity; replacing it would
-// lose that history (Sol's review of #845). The sends then fail quickly until the sync's background
-// fetch of the log (#15) brings the tip, after which it is looked at as any tip here is. Caller
-// holds writeMu.
+// A fetch that runs out of that time fails the write, and must not lead to replacing the tip: it
+// may hold this device's own history that this clone lacks, as after a re-clone or a restore that
+// kept the device's identity (#845). The sends then fail quickly until the sync's background fetch
+// of the log (#15) brings the tip (docs/design/transport.md). Caller holds writeMu.
 func (d *Daemon) overRemoteTip(ctx context.Context, ref, tip string) (bool, error) {
 	if tip == "" {
 		return false, nil
@@ -1897,11 +1872,10 @@ func (d *Daemon) fetchOne(ctx context.Context, ref string) error {
 }
 
 // tidyLoop removes the refs that fetches leave (bus.Repo.Tidy), every TidyEvery, apart from the
-// syncs: a delete can wait for packed-refs, which no sync should (#978). A bus with nothing to
-// fetch has them removed too, such as those a daemon stopped mid-fetch left (#982). Every one there
-// is looked for on the first try and an hour apart, as well as the refs of fetches this daemon
-// made; a try that fails is made again after twice the wait, up to an hour. It starts before the
-// first sync, so that a daemon stopped during it still removes what that sync's fetches left.
+// syncs: a delete can wait for packed-refs, which no sync should (#978). Every one there is looked
+// for on the first try and an hour apart, as well as the refs of fetches this daemon made; a try
+// that fails is made again after twice the wait, up to an hour. It starts before the first sync, so
+// that a daemon stopped during it still removes what that sync's fetches left.
 func (d *Daemon) tidyLoop(ctx context.Context) {
 	wait, swept, logged := d.opt.TidyEvery, time.Time{}, false
 	for {
@@ -1916,8 +1890,8 @@ func (d *Daemon) tidyLoop(ctx context.Context) {
 		}
 		all := swept.IsZero() || time.Since(swept) > time.Hour
 		// Not cut short when the daemon stops: on Windows a git stopped is killed, and one killed
-		// while it holds packed-refs.lock leaves it, failing the user's own git (Opus review).
-		// Tidy has git wait a second for that lock at most, so it is quick.
+		// while it holds packed-refs.lock leaves it, failing the user's own git. Tidy has git wait
+		// a second for that lock at most, so it is quick.
 		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		err := d.repo.Tidy(tctx, all)
 		cancel()
@@ -2017,14 +1991,13 @@ func (d *Daemon) clearOwnJunk(listed map[string]string) {
 // maxUnwritten bounds st.Unwritten: past it the oldest is let go, and logged.
 const maxUnwritten = 100
 
-// appendSoon appends a session's start or stop to this device's log in the background: nobody
-// waits on it. It goes after the presence of a session just started (see awaitPresence). It is
-// kept in the state file until it lands, and a write that fails, offline or as the daemon stops,
-// is tried again after the next presence that is pushed, in this run or the next (#434). Nothing
-// else would put it on the bus: later events build on the log's last tip that landed. Every
-// device's Recent view shows it, and its notes the line. A write reported as failed may have
-// landed all the same (see Repo.Push), so a start or stop can be on the log twice: the Recent view
-// keeps one by its ID (recordActLocked), and the notes show the line twice.
+// appendSoon appends a session's start or stop to this device's log in the background: nobody waits
+// on it. It goes after the presence of a session just started (see awaitPresence). It is kept in
+// the state file until it lands, and a write that fails is tried again after the next presence that
+// is pushed, in this run or the next (#434): nothing else would put it on the bus, as later events
+// build on the log's last tip that landed. A write reported as failed may have landed all the same
+// (see Repo.Push), so a start or stop can be on the log twice: the Recent view keeps one by its ID
+// (recordActLocked).
 func (d *Daemon) appendSoon(e bus.Event) {
 	if d.hidden.Load() {
 		return // invisible: never written, then or later (mode.go)
@@ -2369,9 +2342,9 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 	d.mu.Lock()
 	d.known[ref] = sha
 	copied, fetches := d.presenceCopied, d.presenceFetches
-	// When it was built, not when it landed: a push begun before a machine slept can land after
-	// it wakes, with what the device knew a week before. Such a one carried the pick, so the next
-	// is built at once, without it, where it would have waited for the heartbeat.
+	// When it was built, not when it landed: a push begun before a machine slept can land after it
+	// wakes, with what the device knew a week before. If such a one carried the pick, the next is
+	// built at once, without it.
 	d.presenceLanded = built
 	if was := d.colorSettled; was {
 		if d.colorAwayLocked(); !d.colorSettled && d.st.Color != 0 {
@@ -2437,9 +2410,9 @@ func (d *Daemon) presenceFetchedLocked(ref string) {
 }
 
 // capSessions keeps at most n of a presence's sessions, the most recently active (by their last
-// activity, else their start), in the order they came, and says how many it left out. A reader takes a
-// presence over bus.MaxSessions for one it can't read, so a device with that many would vanish from
-// every teammate's view; this way only its least active sessions do.
+// activity, else their start), in the order they came, and says how many it left out. A reader
+// takes a presence over bus.MaxSessions for one it can't read, so a device with that many would
+// vanish from every teammate's view.
 func capSessions(ss []bus.SessionInfo, n int) ([]bus.SessionInfo, int) {
 	if len(ss) <= n {
 		return ss, 0
@@ -2474,10 +2447,9 @@ func (d *Daemon) liveNamesLocked() map[string]bool {
 func (d *Daemon) pruneInboxes() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	// Saved once, at the end, if anything changed: each step only changes the state (takes entries
-	// out, and pruneSessionNamesLocked also notes times in NamesSeen), under mu throughout, and
-	// nothing is sent or deleted on the way, so no step needs its own save. One for each, flushed,
-	// held mu for seconds when many sessions' stops ran out at once (Opus's review of #1403).
+	// Saved once, at the end, if anything changed: each step only changes the state, under mu
+	// throughout, and a flushed save for each would hold mu for seconds when many sessions' stops
+	// run out at once.
 	changed := false
 	defer func() {
 		if changed {
@@ -2570,11 +2542,10 @@ func (d *Daemon) pruneInboxes() {
 const sweepAfter = 2 * time.Minute
 
 // stopSpentLocked says what is kept for session id, stopped at at, has had its time: StoppedInbox
-// since the stop. Not yet, whatever the stop's age, for a session the last daemon went down
-// with (Downed) while this one is younger than sweepAfter: its server may be reconnecting, and
-// one back in that time kept what it had before a stop was recorded for it (#762). A killed
-// daemon's stop is dated by its last write, which can be days before a laptop is opened again,
-// and a daemon that stopped as a machine shut down for the weekend is as old. Caller holds mu.
+// since the stop. Not yet, whatever the stop's age, for a session the last daemon went down with
+// (Downed) while this one is younger than sweepAfter: its server may be reconnecting (#762), and a
+// killed daemon's stop is dated by its last write, which can be days before a laptop is opened
+// again. Caller holds mu.
 func (d *Daemon) stopSpentLocked(id string, at time.Time) bool {
 	if d.st.Downed[id] && time.Since(d.started) < sweepAfter {
 		return false
@@ -2583,10 +2554,9 @@ func (d *Daemon) stopSpentLocked(id string, at time.Time) bool {
 }
 
 // keptLocked says session id is stopped and its inbox is kept: its stop hasn't had its time
-// (stopSpentLocked). It is the one test of that, for whether a message is queued for the
-// session, forwarded to it or adopted from it, and whether its thread is read: a session spared
-// by the sweep and counted as gone by the rest would have its inbox kept and nothing put in it.
-// Caller holds mu.
+// (stopSpentLocked). It is the one test of that, for whether a message is queued for the session,
+// forwarded to it or adopted from it, and whether its thread is read, so that none of them
+// disagrees with the sweep. Caller holds mu.
 func (d *Daemon) keptLocked(id string) bool {
 	at, ok := d.st.Stopped[id]
 	return ok && !d.stopSpentLocked(id, at)
