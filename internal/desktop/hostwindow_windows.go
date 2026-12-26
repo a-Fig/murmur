@@ -154,6 +154,7 @@ func newWebView(opts glaze.Options, colour [3]byte) (glaze.WebView, error) {
 	if hwnd == 0 {
 		return nil, fmt.Errorf("window: %w", err)
 	}
+	fitScreen(hwnd)
 	h.hwnd = windows.HWND(hwnd)
 	if err := h.wake(); err != nil {
 		h.Destroy()
