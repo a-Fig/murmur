@@ -318,7 +318,7 @@ func museRemoval(_ Env, h agentHome) string {
 		return ""
 	}
 	var steps []string
-	if _, found, _ := jsonedit.GetIn(string(b), []string{"mcpServers", brand.MCPServer}); found {
+	if hasLocalServer(string(b), isRemoteServer) {
 		steps = append(steps, "delete \""+brand.MCPServer+"\" from mcpServers in "+path)
 	}
 	if _, hooked, _ := removeMuseHooks(string(b)); hooked {

@@ -373,21 +373,14 @@ func antigravityRemoval(_ Env, h agentHome) string {
 		return ""
 	}
 	var steps []string
-	for _, f := range []struct {
-		file string
-		path []string
-		what string
-	}{
-		{"mcp_config.json", []string{"mcpServers", brand.MCPServer}, "delete \"" + brand.MCPServer + "\" from mcpServers in "},
-		{"hooks.json", []string{antigravityHookName}, "delete \"" + antigravityHookName + "\" from "},
-	} {
-		path := filepath.Join(h.Dir, "config", f.file)
-		b, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		if _, found, _ := jsonedit.GetIn(string(b), f.path); found {
-			steps = append(steps, f.what+path)
+	path := filepath.Join(h.Dir, "config", "mcp_config.json")
+	if b, err := os.ReadFile(path); err == nil && hasLocalServer(string(b), isAntigravityRemote) {
+		steps = append(steps, "delete \""+brand.MCPServer+"\" from mcpServers in "+path)
+	}
+	path = filepath.Join(h.Dir, "config", "hooks.json")
+	if b, err := os.ReadFile(path); err == nil {
+		if _, found, _ := jsonedit.GetIn(string(b), []string{antigravityHookName}); found {
+			steps = append(steps, "delete \""+antigravityHookName+"\" from "+path)
 		}
 	}
 	for _, dir := range []string{antigravityCLI, antigravityACP} {
@@ -402,6 +395,7 @@ func antigravityRemoval(_ Env, h agentHome) string {
 }
 
 // unregisterAntigravityAt takes Murmur's server, hook and tool approval out of an Antigravity home.
+// A remote server with Murmur's name is the user's own, and stays.
 func (e Env) unregisterAntigravityAt(_ context.Context, hs []agentHome) (did, notes []string, err error) {
 	h := hs[0]
 	if h.SkillsOnly {
@@ -409,14 +403,15 @@ func (e Env) unregisterAntigravityAt(_ context.Context, hs []agentHome) (did, no
 	}
 	var problems []error
 	for _, f := range []struct {
-		file  string
-		steps []func(string) (string, bool, error)
-		what  string
+		file   string
+		steps  []func(string) (string, bool, error)
+		what   string
+		server bool
 	}{
-		{filepath.Join("config", "mcp_config.json"), []func(string) (string, bool, error){deleteStep("mcpServers", brand.MCPServer), emptyStep("mcpServers")}, "the " + brand.MCPServer + " MCP server"},
-		{filepath.Join("config", "hooks.json"), []func(string) (string, bool, error){deleteStep(antigravityHookName)}, brand.Product + "'s hook"},
-		{filepath.Join(antigravityCLI, "settings.json"), []func(string) (string, bool, error){removeAntigravityAllow}, "the rule that allowed " + brand.Product + "'s tools"},
-		{filepath.Join(antigravityACP, "settings.json"), []func(string) (string, bool, error){removeAntigravityAllow}, "the rule that allowed " + brand.Product + "'s tools"},
+		{filepath.Join("config", "mcp_config.json"), []func(string) (string, bool, error){deleteStep("mcpServers", brand.MCPServer), emptyStep("mcpServers")}, "the " + brand.MCPServer + " MCP server", true},
+		{filepath.Join("config", "hooks.json"), []func(string) (string, bool, error){deleteStep(antigravityHookName)}, brand.Product + "'s hook", false},
+		{filepath.Join(antigravityCLI, "settings.json"), []func(string) (string, bool, error){removeAntigravityAllow}, "the rule that allowed " + brand.Product + "'s tools", false},
+		{filepath.Join(antigravityACP, "settings.json"), []func(string) (string, bool, error){removeAntigravityAllow}, "the rule that allowed " + brand.Product + "'s tools", false},
 	} {
 		path := filepath.Join(h.Dir, f.file)
 		text, err := readConfig(path)
@@ -425,6 +420,12 @@ func (e Env) unregisterAntigravityAt(_ context.Context, hs []agentHome) (did, no
 				problems = append(problems, err)
 			}
 			continue
+		}
+		if f.server {
+			if _, remote := serverIn(text, isAntigravityRemote); remote {
+				notes = append(notes, leftRemoteNote(h.Label, path))
+				continue
+			}
 		}
 		out, changed, err := jsonSteps(text, f.steps...)
 		if err != nil {

@@ -308,7 +308,7 @@ func (e Env) unregisterCursorAt(_ context.Context, hs []agentHome) (did, notes [
 		out, changed, dropped, err := removeMCPServer(text)
 		switch {
 		case errors.Is(err, errRemoteServer):
-			notes = append(notes, h.Label+": left the "+brand.MCPServer+" MCP server in "+path+" alone: it is a remote server, not one "+brand.Command+" added")
+			notes = append(notes, leftRemoteNote(h.Label, path))
 		case err != nil:
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 		case changed:
@@ -359,7 +359,7 @@ func cursorRemoval(_ Env, h agentHome) string {
 	var steps []string
 	path := filepath.Join(h.Dir, "mcp.json")
 	if b, err := os.ReadFile(path); err == nil {
-		if hasLocalServer(string(b)) {
+		if hasLocalServer(string(b), isRemoteServer) {
 			steps = append(steps, "delete \""+brand.MCPServer+"\" from mcpServers in "+path)
 		}
 	}

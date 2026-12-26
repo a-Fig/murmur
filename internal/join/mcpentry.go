@@ -46,14 +46,26 @@ func isRemoteServer(entry map[string]any) bool {
 	return !isString || (s != "" && !strings.EqualFold(s, "stdio"))
 }
 
-// hasLocalServer says text has Murmur's entry, and it isn't a remote server.
-func hasLocalServer(text string) bool {
+// serverIn says whether text has an entry with Murmur's name, and whether it is a remote server by
+// isRemote, the check of the agent whose file it is.
+func serverIn(text string, isRemote func(map[string]any) bool) (found, remote bool) {
 	raw, found, err := jsonedit.GetIn(text, []string{"mcpServers", brand.MCPServer})
 	if err != nil || !found {
-		return false
+		return false, false
 	}
 	var obj map[string]any
-	return json.Unmarshal([]byte(raw), &obj) != nil || obj == nil || !isRemoteServer(obj)
+	return true, json.Unmarshal([]byte(raw), &obj) == nil && obj != nil && isRemote(obj)
+}
+
+// hasLocalServer says text has Murmur's entry, and it isn't a remote server.
+func hasLocalServer(text string, isRemote func(map[string]any) bool) bool {
+	found, remote := serverIn(text, isRemote)
+	return found && !remote
+}
+
+// leftRemoteNote says uninstall left the remote server in path, which join never writes.
+func leftRemoteNote(label, path string) string {
+	return label + ": left the " + brand.MCPServer + " MCP server in " + path + " alone: it is a remote server, not one " + brand.Command + " added"
 }
 
 // mergeMCPServer returns text with Murmur's server running exe with args. added is true where the
