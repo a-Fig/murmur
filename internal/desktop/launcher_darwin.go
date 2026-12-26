@@ -74,8 +74,6 @@ func FromBundle() bool {
 	return strings.HasSuffix(filepath.Dir(os.Args[0]), ".app/Contents/MacOS") && filepath.Base(os.Args[0]) == bundleExe
 }
 
-func setProcessAppID() {} // the bundle is the app's identity
-
 func allowForeground(int) {} // macOS lets an app that is asked to come forward do so
 
 func showHidden(int) {} // only Windows' v0.5.10 needs it
