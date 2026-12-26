@@ -114,16 +114,9 @@ func explainRig(t *testing.T, dir, name string) *Daemon {
 // The first turn from ada explains, the second doesn't, grace's first does, and what bob has been
 // told outlasts its daemon restarting.
 //
-// Kept from the three-device test it replaces (#1010): that the long line, naming the person, goes
-// with a person's first turn to a session and not their next, that it is kept per person, and that
-// it and the session's name are kept in state.json across a restart. A fake is enough, as all of
-// that is the handoff's text and what state records: the turns are made and finished as the
-// handoff loop makes them (nextPushLocked, finishPush), but for running t3; the people are known
-// as a first sight of each makes them known (st.People); and the restart reads the state file a
-// real one reads. What it takes a person's message to cross the bus to a turn is
-// TestAPersonsGroupMessageLeavesThemToBeExplained's, end to end, and the hook's and inbox's
-// TestTheHookAndTheInboxExplainAPersonOnce's. The three devices and a restart started about 790
-// git: 22 s on a laptop and 74 s on a Windows runner (#1088's baseline).
+// It needs no git, as all of it is the handoff's text and what state records.
+// TestAPersonsGroupMessageLeavesThemToBeExplained has a person's message cross the bus to a turn,
+// and TestTheHookAndTheInboxExplainAPersonOnce has the hook and the inbox.
 func TestAPersonIsExplainedOnlyInTheirFirstTurn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -170,17 +163,9 @@ func TestAPersonIsExplainedOnlyInTheirFirstTurn(t *testing.T) {
 // Only a session's first turn from a sender says what agent the sender is and whose machine it is
 // on; later ones name it alone (#216). Another sender is introduced in its own first turn.
 //
-// Kept from the two-device test it replaces (#1010): what the first, second and another sender's
-// first turn say of who sent them, in the text T3 is handed. A fake is enough, as that text is made
-// from what the daemon holds: the sender's name, agent and owner as its device's presence gave them
-// (peers), and which senders this conversation has had a turn from. The turns are made and
-// finished as the handoff loop makes them (nextPushLocked, finishPush), but for running t3. That a
-// first turn's description crosses the bus from a real presence to a real t3 call is the T3 row's
-// of TestMessageIsHandedOverAsATurnThroughItsRoute, whose other rows show every route carries the
-// same text, a messaging socket among them; that the turns after it name
-// the sender alone, with the daemon's loops running between them, is
-// TestMessagesForOneSessionAreHandedOverInOrder's. The two devices started about 310 git: 10 s on
-// a laptop and 57 s on a Windows runner (main's run 45142751635).
+// TestMessageIsHandedOverAsATurnThroughItsRoute has a first turn's description cross the bus to a
+// real t3 call, and TestMessagesForOneSessionAreHandedOverInOrder the turns after it name the
+// sender alone.
 func TestASenderIsDescribedOnlyInItsFirstTurn(t *testing.T) {
 	t.Parallel()
 	d := explainRig(t, t.TempDir(), "")
