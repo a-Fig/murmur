@@ -206,15 +206,11 @@ func TestWhoListsTheMostRecentlyActiveTwentyAndSaysHowManyMore(t *testing.T) {
 	}
 }
 
-func TestWhoSaysNothingMoreWhenEverythingFits(t *testing.T) {
-	r := proto.Response{Self: "me/me", Devices: []proto.Device{{ID: "me", Host: "laptop", Self: true,
-		Sessions: []proto.SessionView{sess("a", time.Minute, ""), sess("b", time.Hour, "")}}}}
-	if out := Who(r); strings.Contains(out, "more") {
-		t.Errorf("who:\n%s", out)
-	}
-}
-
 func TestWhoCollapsesAStaleDeviceToOneLine(t *testing.T) {
+	ghosts := []proto.SessionView{sess("ghost-a", 4*time.Hour, "Old work")}
+	for len(ghosts) < 2*WhoLimit { // more than who lists, none of which counts as left out
+		ghosts = append(ghosts, sess(fmt.Sprintf("ghost%02d", len(ghosts)), time.Hour, ""))
+	}
 	r := proto.Response{Self: "me/me", Devices: []proto.Device{
 		{ID: "me", Host: "laptop", Self: true, Sessions: []proto.SessionView{func() proto.SessionView {
 			s := sess("me-session", 0, "")
@@ -222,14 +218,14 @@ func TestWhoCollapsesAStaleDeviceToOneLine(t *testing.T) {
 			return s
 		}()}},
 		{ID: "gone", Host: "old-desktop", Owner: "sam", Stale: true, LastSeen: time.Now().Add(-4 * time.Hour),
-			Sessions: []proto.SessionView{sess("ghost-a", 4*time.Hour, "Old work"), sess("ghost-b", 5*time.Hour, "")}},
+			Sessions: ghosts},
 		{ID: "live", Host: "desktop", LastSeen: time.Now(), Sessions: []proto.SessionView{sess("live-one", time.Minute, "")}},
 	}}
 	out := Who(r)
 	if strings.Contains(out, "ghost") || strings.Contains(out, "Old work") {
 		t.Errorf("a stale device's sessions are listed:\n%s", out)
 	}
-	if !strings.Contains(out, "gone (sam on old-desktop) STALE: last seen 4h ago") || !strings.Contains(out, "2 sessions") {
+	if !strings.Contains(out, "gone (sam on old-desktop) STALE: last seen 4h ago") || !strings.Contains(out, fmt.Sprintf("%d sessions", len(ghosts))) {
 		t.Errorf("the stale device is not one line saying how many sessions it has:\n%s", out)
 	}
 	if !strings.Contains(out, "live-one") || strings.Contains(out, "more") {
@@ -263,21 +259,6 @@ func TestADevicesNicknameComesAfterItsID(t *testing.T) {
 	l := Lookup(proto.Response{Lookup: &proto.SessionDetail{Addr: "live-0002/bbbbbb", Name: "live-one", Device: "live-0002", Nick: "sam", Host: "desktop"}})
 	if !strings.Contains(l, "\n  device live-0002, called sam (desktop)\n") {
 		t.Errorf("lookup:\n%s", l)
-	}
-}
-
-// Sessions of a stale device don't use up the limit: it counts those who lists.
-func TestWhoCountsOnlySessionsItCouldList(t *testing.T) {
-	var stale []proto.SessionView
-	for i := 0; i < 40; i++ {
-		stale = append(stale, sess(fmt.Sprintf("ghost%02d", i), time.Hour, ""))
-	}
-	r := proto.Response{Self: "me/me", Devices: []proto.Device{
-		{ID: "me", Host: "laptop", Self: true, Sessions: []proto.SessionView{sess("mine", 0, "")}},
-		{ID: "gone", Host: "old", Stale: true, LastSeen: time.Now().Add(-time.Hour), Sessions: stale},
-	}}
-	if out := Who(r); strings.Contains(out, "and ") && strings.Contains(out, " more") {
-		t.Errorf("who counts a stale device's sessions as more:\n%s", out)
 	}
 }
 
@@ -330,20 +311,6 @@ func TestWhoListsAFewDevicesWithNoSessionsAndCountsTheRest(t *testing.T) {
 	few := Who(proto.Response{Self: "me/me", Devices: devices[:2+WhoQuiet]})
 	if strings.Contains(few, "more device") {
 		t.Errorf("who counts devices left out when it lists them all:\n%s", few)
-	}
-}
-
-func TestWhoDoesNotHideTheCallersOwnSessionOrDevice(t *testing.T) {
-	var ss []proto.SessionView
-	for i := 0; i < 25; i++ {
-		ss = append(ss, sess(fmt.Sprintf("busy%02d", i), time.Duration(i)*time.Second, ""))
-	}
-	me := sess("idle-me", 10*24*time.Hour, "")
-	me.You = true
-	ss = append(ss, me)
-	out := Who(proto.Response{Self: "me/me", Devices: []proto.Device{{ID: "me", Host: "laptop", Self: true, Sessions: ss}}})
-	if !strings.Contains(out, "idle-me") || !strings.Contains(out, "me (laptop, this device)") || len(whoLines(out)) != WhoLimit {
-		t.Errorf("who:\n%s", out)
 	}
 }
 

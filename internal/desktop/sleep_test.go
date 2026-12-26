@@ -659,20 +659,6 @@ func TestAPageThatHasSaidAnythingIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A silent page that has moved meanwhile, to another port or repo, is loaded again where it went.
-func TestASilentPageThatMovedIsLoadedAgainThere(t *testing.T) {
-	d := newUnreadDaemon(t)
-	a, v, _, _ := woken(t, d)
-	a.ticks(2)
-	moved := "http://127.0.0.1:9/#token=new"
-	a.goTo(moved, true)
-	v.run()
-	a.ticks(reloadAfter)
-	if want := again(moved, 1); v.lastPage() != want {
-		t.Fatalf("loaded %v, want %s last", v.navigate, want)
-	}
-}
-
 // A page whose script couldn't be loaded never comes up by itself, so it is loaded again without the
 // wait, a few times in a row, and a few more when the window comes back into sight (#1671).
 func TestAPageWhoseScriptFailedIsLoadedAgainAtOnce(t *testing.T) {

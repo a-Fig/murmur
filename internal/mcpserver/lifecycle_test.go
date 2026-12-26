@@ -171,23 +171,6 @@ func passiveOpensNoConnectionAndWritesNothing(t *testing.T, marked bool) {
 	}
 }
 
-// Turned on, the server stays on with one registration: each look at the files that finds the user
-// still joined leaves the session as it is.
-func TestAJoinedServerRegistersOnce(t *testing.T) {
-	f := &fakeDaemon{}
-	top, _ := joinedRepo(t, f)
-	cs, _ := open(t, top, 25*time.Millisecond)
-	waitFor(t, "the session to register", func() bool { return f.helloCount() == 1 })
-	settle() // some sixteen more looks
-	if n := f.helloCount(); n != 1 {
-		t.Errorf("%d hellos while the user stayed joined", n)
-	}
-	helloOpen(t, f, 0)
-	if !offersTools(toolNamesOf(t, cs)) {
-		t.Errorf("tools: %q", toolNamesOf(t, cs))
-	}
-}
-
 // A leave with the daemon still running ends the session there: the server closes its hello
 // connection, takes its tools away, says in its record that it is off, and doesn't register again.
 func TestALeaveEndsTheRegistration(t *testing.T) {
@@ -267,7 +250,7 @@ func TestAMoveEndsTheSessionInTheOldRepo(t *testing.T) {
 }
 
 // A move to another folder of the clone the session is in changes nothing: the registration stays
-// as it was.
+// as it was, through that and every look at the files that finds the user still joined.
 func TestAMoveWithinTheSameCloneKeepsTheRegistration(t *testing.T) {
 	hdir := t.TempDir()
 	f := &fakeDaemon{}

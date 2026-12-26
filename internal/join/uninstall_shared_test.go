@@ -102,7 +102,9 @@ func TestUninstallRemovesWhatTheClonesShared(t *testing.T) {
 	}
 }
 
-// A clone that stays keeps it all, and is the only one counted.
+// A clone that stays keeps it all, and is the only one counted: here one whose folder isn't there now
+// (a drive not mounted), which may come back with its consent and hooks in it (Sol's second review of
+// #409).
 func TestUninstallKeepsWhatTheClonesShareForOneLeft(t *testing.T) {
 	sb, _ := uninstallSandbox(t)
 	dir := defaultRecord(t, sb)

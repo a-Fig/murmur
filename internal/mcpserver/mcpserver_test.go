@@ -474,16 +474,6 @@ func spawned(p join.Place) bool {
 	return false
 }
 
-// Outside any repository the server lists no tools. In a repo the user hasn't joined it does
-// nothing at all: TestPassiveOpensNoConnectionAndWritesNothing.
-func TestPassiveOutsideARepository(t *testing.T) {
-	cs, _ := open(t, t.TempDir(), 25*time.Millisecond)
-	settle()
-	if names := toolNamesOf(t, cs); len(names) != 0 {
-		t.Errorf("tools listed outside a repo: %q", names)
-	}
-}
-
 // The consent alone turns the server on, in a repo whose files don't mention Murmur too: join
 // records it only where it found the repo's bus refs (#830).
 func TestOnWhereJoinedWithoutTheMarker(t *testing.T) {

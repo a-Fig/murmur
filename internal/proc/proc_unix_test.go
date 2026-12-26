@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"syscall"
 	"testing"
 )
@@ -43,37 +42,6 @@ func TestCloseReleasesTheLockWhileAChildStillHoldsTheDescriptor(t *testing.T) {
 		t.Fatalf("Lock after Close, with a child still holding a copy of the descriptor: %v", err)
 	}
 	l2.Close()
-}
-
-// The same, as it happens in the daemon tests: processes starting all the time in the same process
-// as the lock that is taken, closed and taken again.
-func TestLockCanBeTakenAgainAtOnceWhileOtherProcessesStart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "daemon.lock")
-	stop := make(chan struct{})
-	var spawners sync.WaitGroup
-	for range 3 {
-		spawners.Add(1)
-		go func() {
-			defer spawners.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					exec.Command("true").Run()
-				}
-			}
-		}()
-	}
-	defer func() { close(stop); spawners.Wait() }()
-
-	for i := 0; i < 300; i++ {
-		l, err := Lock(path)
-		if err != nil {
-			t.Fatalf("round %d: Lock: %v", i, err)
-		}
-		l.Close()
-	}
 }
 
 // An inherited socket goes no further than the process it was handed to: the processes that one

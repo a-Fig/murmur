@@ -422,50 +422,10 @@ func TestSameDirFollowsLinks(t *testing.T) {
 	}
 }
 
-// A clone whose cleanup didn't finish stays on the record, so a rerun finds it.
-func TestRemoveRecordKeepsWhatIsUnfinished(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "clones")
-	a, b := clones.Clone{GitDir: filepath.Join(dir, "a", ".git")}, clones.Clone{GitDir: filepath.Join(dir, "b", ".git")}
-	for _, c := range []clones.Clone{a, b} {
-		if err := clones.Add(dir, c); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a}); err != nil {
-		t.Fatal(err)
-	}
-	if exists(filepath.Join(dir, a.ID()+".json")) || !exists(filepath.Join(dir, b.ID()+".json")) {
-		t.Error("the wrong clone's file went")
-	}
-	if _, err := removeRecord(dir, map[string]clones.Clone{b.ID(): b}); err != nil || exists(dir) {
-		t.Errorf("err=%v; the folder is still there: %v", err, exists(dir))
-	}
-}
-
-// The settings for all repos (#816) aren't a clone kept on the record, and go with the last clone.
-func TestRemoveRecordTakesTheSettingsForAllReposWithTheLastClone(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "clones")
-	a, b := clones.Clone{GitDir: filepath.Join(dir, "a", ".git")}, clones.Clone{GitDir: filepath.Join(dir, "b", ".git")}
-	for _, c := range []clones.Clone{a, b} {
-		if err := clones.Add(dir, c); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range []string{clones.AllReposFile, clones.AllReposFile + ".lock", ".all-repos-123"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if r, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a}); err != nil || r.kept != 1 || !exists(filepath.Join(dir, clones.AllReposFile)) {
-		t.Fatalf("with b left: kept %d, err %v, settings there %v; want 1 kept and the settings there", r.kept, err, exists(filepath.Join(dir, clones.AllReposFile)))
-	}
-	if r, err := removeRecord(dir, map[string]clones.Clone{b.ID(): b}); err != nil || r.kept != 0 || exists(dir) {
-		t.Errorf("with the last clone gone: kept %d, err %v; the folder is still there: %v", r.kept, err, exists(dir))
-	}
-}
-
 // The updaters' shared answers (#1177, update/shared.go) are beside the clones' files too. Neither
-// they nor the settings for all repos are a clone, to the uninstall or to the page's list.
+// they nor the settings for all repos (#816) are a clone, to the uninstall or to the page's list: they
+// stay while a clone does, and go with the last. A clone whose cleanup didn't finish keeps its own
+// file, so a rerun finds it.
 func TestOnlyClonesFilesAreClones(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "clones")
@@ -488,6 +448,9 @@ func TestOnlyClonesFilesAreClones(t *testing.T) {
 	}
 	if r, err := removeRecord(dir, map[string]clones.Clone{a.ID(): a}); err != nil || r.kept != 1 || len(r.removed)+len(r.held) != 0 {
 		t.Errorf("with b left: %+v, %v; want 1 kept, and no other file removed or held", r, err)
+	}
+	if exists(filepath.Join(dir, a.ID()+".json")) || !exists(filepath.Join(dir, b.ID()+".json")) {
+		t.Error("the wrong clone's file went")
 	}
 	for _, name := range slices.Concat(answers, settings) {
 		if !exists(filepath.Join(dir, name)) {
@@ -521,23 +484,6 @@ func TestUninstallFinishesALeaveThatDidNot(t *testing.T) {
 	}
 	if exists(record) {
 		t.Error("the record is still there")
-	}
-}
-
-// A clone whose folder isn't there now (a drive not mounted) keeps its record, and says so: it may
-// come back with its consent and hooks in it (Sol's second review of #409).
-func TestUninstallKeepsTheRecordOfAMissingClone(t *testing.T) {
-	sb, record := uninstallSandbox(t)
-	gone := clones.Clone{GitDir: filepath.Join(sb.root, "unmounted", ".git")}
-	if err := clones.Add(record, gone); err != nil {
-		t.Fatal(err)
-	}
-	r, err := Uninstall(context.Background(), sb.Env, false)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, r)
-	}
-	if !exists(filepath.Join(record, gone.ID()+".json")) || !strings.Contains(r.String(), "Kept 1 clone") {
-		t.Errorf("record dropped, or not said:\n%s", r)
 	}
 }
 
