@@ -10,22 +10,20 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// Telling a sender that its message won't wake the recipient (#545). The recipient's device decides
-// whether a message from another agent goes into a session as a turn (mayWakeLocked); where the wake
-// setting keeps it out, the message waits for the session's next turn or its inbox, which `send`
-// and `lookup` say. Only the recipient's device knows its setting and how long the session has been
-// idle, so its presence carries the answer for each session (bus.SessionInfo.NoWake), and a change
-// is published when it happens rather than at the next heartbeat.
+// Telling a sender that its message won't wake the recipient (#545). Only the recipient's device
+// knows its wake setting and how long the session has been idle, so its presence carries the answer
+// for each session (bus.SessionInfo.NoWake), and a change is published when it happens rather than
+// at the next heartbeat.
 
 // maxUnwokenNamed is how many of the sessions a message to many won't wake are named; the rest are
 // counted. Under the default wake setting most sessions of a large team are idle at any time.
 const maxUnwokenNamed = 3
 
-// noWakeLocked says why a message from another agent wouldn't go into session id as a turn now,
-// as its presence tells other devices (#545): bus.NoWakeOff if the page's wake setting for it is
-// never, bus.NoWakeIdle if it has been idle longer than the setting allows, "" if it would. Do not
-// disturb isn't counted: its tag is in presence, and says more. Nor is a session off the mesh,
-// which presence leaves out. Caller holds mu.
+// noWakeLocked says why a message from another agent wouldn't go into session id as a turn now
+// (mayWakeLocked), as its presence tells other devices: bus.NoWakeOff if the page's wake setting
+// for it is never, bus.NoWakeIdle if it has been idle longer than the setting allows, "" if it
+// would. Do not disturb isn't counted: its tag is in presence, and says more. Nor is a session off
+// the mesh, which presence leaves out. Caller holds mu.
 func (d *Daemon) noWakeLocked(id string, wake pageSettings) string {
 	if d.offMeshLocked(id) || d.mayWakeLocked(id, wake) {
 		return ""
@@ -68,11 +66,10 @@ func (d *Daemon) wakeChangedLocked(wake pageSettings) bool {
 	return false
 }
 
-// unwokenLocked names the sessions a message from from to many won't wake (#545): those on device
-// dev, or on every device if dev is "", and of a group only its members, by name as
-// groupMembersLocked gives them. A person's message to one session wakes it however long it has
-// been idle (serve.go); one to many doesn't (personAsks), so idle counts here as for an agent.
-// Caller holds mu.
+// unwokenLocked names the sessions a message from from to many won't wake: those on device dev, or
+// on every device if dev is "", and of a group only its members, by name as groupMembersLocked
+// gives them. A person's message to many doesn't wake an idle session as one to it alone does
+// (personAsks), so idle counts here as for an agent. Caller holds mu.
 func (d *Daemon) unwokenLocked(from, dev string, group bool, members []string, wake pageSettings) []string {
 	var out []string
 	add := func(name, why string) {

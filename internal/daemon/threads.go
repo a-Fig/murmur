@@ -16,24 +16,17 @@ import (
 	"github.com/a-Fig/murmur/internal/web"
 )
 
-// T3 threads' own state, read from T3's database, for two things:
+// T3 threads' own state, read from T3's database, for three things:
 //   - the page's "within N minutes" wake setting (#25): a message goes into a thread as a turn only
-//     if the thread is busy, or has been idle no longer than that. A thread idle that briefly still
-//     has its prompt cache; a turn started after the cache has gone reads the whole conversation
-//     again at full price. T3 records when each run of a thread was asked for and when it ended.
-//   - settled threads (#189): a thread T3 shows as settled, archived or deleted is offline. It leaves
-//     presence, so `who` and the page no longer show it, a message for it is dropped, and `send`
-//     refuses one, here and, through presence's Offline list, on other devices. A thread unsettled
-//     again (someone typed in it) is back with the next read.
-//   - delegates (#188): a thread another thread started (a T3 delegate_task child, a provider's
-//     subagent thread; and a session a hook or Codex's state says another started, see codexkids.go) is
-//     off the mesh in the same ways, and goes through its parent (Tyler,
-//     2026-11-07): it can't send or set a status, and what it commits is credited to the session
-//     of its parent thread here, if there is one. A session that wants it messages the parent. A
-//     thread is read as its session registers too (readHelloThread, #945), and as a route names it
-//     (a Codex session's, #966), so a delegate is one from
-//     its first operation; if that read fails, it is one from the next refresh, and the name it
-//     took meanwhile is seen by nobody.
+//     if the thread is busy, or has been idle no longer than that, while it still has its prompt
+//     cache. T3 records when each run of a thread was asked for and when it ended.
+//   - settled threads (#189): a thread T3 shows as settled, archived or deleted is off the mesh until
+//     it is unsettled again.
+//   - delegates (#188, docs/design/delegates.md): a thread another thread started is off the mesh when
+//     the switch for them is off (#1499), and goes through its parent. A thread is read as its
+//     session registers too (readHelloThread, #945), and as a route names it (#966), so a delegate is
+//     one from its first operation; if that read fails, it is one from the next refresh, and the name
+//     it took meanwhile is seen by nobody.
 //
 // The database is read every TitleEvery, outside every lock, batched per T3 database in one
 // open/query/close pass (t3db.StatesOf), for the threads of the sessions here and of those stopped
@@ -466,10 +459,10 @@ type helloThread struct {
 	ok  bool
 }
 
-// readHelloThread reads, outside every lock, the state of the T3 thread route names. A refresh reads a thread only after a session is in it, so without this a
-// delegate registering would be on the mesh until the next one: its first send would go out, and
-// who would list it. That is how the hook's fallback holds a route (findHookThreads, #886), done here
-// in the hello. A failed read is left to the refresh, which logs it.
+// readHelloThread reads, outside every lock, the state of the T3 thread route names. A refresh
+// reads a thread only after a session is in it, so without this a delegate registering would be on
+// the mesh until the next one: its first send would go out, and who would list it. A failed read is
+// left to the refresh, which logs it.
 func (d *Daemon) readHelloThread(ctx context.Context, route proto.Route) helloThread {
 	if route.T3CLI == "" || route.T3Thread == "" {
 		return helloThread{}
@@ -851,10 +844,10 @@ func (d *Daemon) touchLocked(s *session, now time.Time) {
 
 // idleSinceLocked is when session id was last at work, as far as is known, and whether it is at
 // work now. A session the hook has at work is (see hookBusyLocked). A session in T3 goes by T3's
-// database: busy while a run is going (runGoing), else
-// idle since its latest run. Any other session, or one in T3 whose thread hasn't been read, goes
-// by the session: its start, its last request or tool call, or when it stopped. A message
-// handed over as a turn counts too. Zero if nothing says. Caller holds mu.
+// database: busy while a run is going (runGoing), else idle since its latest run. Any other
+// session, or one in T3 whose thread hasn't been read, goes by its start, its last request or tool
+// call, or when it stopped. A message handed over as a turn counts too. Zero if nothing says.
+// Caller holds mu.
 func (d *Daemon) idleSinceLocked(id string) (since time.Time, busy bool) {
 	if d.hookBusyLocked(id) {
 		return time.Time{}, true
@@ -906,12 +899,12 @@ func (p pageSettings) busyChoice(name string) string {
 
 // mayWakeLocked says whether a message may go into session id as a turn now, as far as the session
 // goes: do not disturb is asked of each message (heldLocked). Not if it is off the mesh, nor if the
-// page says never. Always: yes. Within N minutes (the default, and what an unset choice means): if
-// the session is busy, which needs no waking, or was last at work no more than N minutes ago, 0
-// standing for defaultWakeMinutes. A session nothing is known of yet waits; the read of its thread
-// lets the handoffs look again. A session on do not disturb could be woken once the tag comes off. The daemon stays up for a thread it may wake so (see holdsRouteLocked): it is
-// the one to read the tag's removal from another device's page, and to hand over what waited.
-// Caller holds mu.
+// page says never. Within N minutes (the default, and what an unset choice means), 0 standing for
+// defaultWakeMinutes: if the session is busy, or was last at work no more than N minutes ago. A
+// session nothing is known of yet waits; the read of its thread lets the handoffs look again. A
+// session on do not disturb could be woken once the tag comes off, so the daemon stays up for a
+// thread it may wake so (see holdsRouteLocked): it is the one to read the tag's removal from
+// another device's page, and to hand over what waited. Caller holds mu.
 func (d *Daemon) mayWakeLocked(id string, wake pageSettings) bool {
 	if d.offMeshLocked(id) {
 		return false
