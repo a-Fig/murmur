@@ -127,8 +127,8 @@ request shows `test-macos` and `test-macos-daemon (${{ matrix.shard }})` skipped
 a slow runner, a different one each run (#513). The job passes if the retry does, and says what it
 retried in an annotation and in the run's summary, which is where a test that needs the retry often
 shows. A build failure, a data race, a test binary that panics, exits early or reaches `-timeout`,
-a failed example, and more than five failures at once are not retried. What the retry does hide is
-a test that fails only beside another: alone, it passes.
+a `go test` stopped before its end, a failed example, and more than five failures at once are not
+retried. What the retry does hide is a test that fails only beside another: alone, it passes.
 
 One run's page shows only that run's retries. `scripts/retried-tests.sh [runs]` reads the
 annotations of main's last runs (20 unless told otherwise) through `gh` and counts them by test, so

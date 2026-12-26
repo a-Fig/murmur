@@ -10,7 +10,8 @@
 #
 # Only a test that failed by name is retried, and only when its binary ran to its end. A build that
 # fails, a data race, a test binary that hangs, panics or exits early, a failed example or fuzz
-# target, and more than MAX_RETRIED failures at once are real, and fail the job as they did before.
+# target, a go test stopped before its end, and more than MAX_RETRIED failures at once are real, and
+# fail the job as they did before.
 #
 # A test that passes alone on the retry may still have failed because of another test running
 # beside it. The retry hides that too; the names it prints are the only trace.
@@ -49,13 +50,14 @@ fi
 # A package that failed without naming a test (it didn't build), or whose binary stopped before
 # its end (os.Exit, a crash, a kill), would pass a retry that runs only the tests named so far. Each
 # package's lines come together, its verdict last; a binary that ran every test prints a bare FAIL,
-# and then go prints "exit status 1" and the verdict.
+# and then go prints "exit status 1" and the verdict. go's own last line is a bare FAIL too: without
+# it, go itself was stopped (killed, or out of memory), and packages it hadn't finished say nothing.
 if ! awk '
   /^--- FAIL: Test/ { n++ }
   /^(FAIL|ok)[ \t]+[^ \t]+/ { if ($1 == "FAIL" && (n == 0 || last != "FAIL")) bad = 1; n = 0 }
   !/^exit status [0-9]+$/ { last = $0 }
-  END { exit bad }' "$out"; then
-  echo "go-test-retry: a package failed without naming a test, or its test binary stopped early; not retrying"
+  END { exit bad || n > 0 || last != "FAIL" }' "$out"; then
+  echo "go-test-retry: a package failed without naming a test, or a test binary or go itself stopped early; not retrying"
   exit "$status"
 fi
 # A panic or the -timeout kills the binary mid-run: the tests named before it are not all of it.
@@ -94,9 +96,6 @@ if [ "$status" != 0 ]; then verdict="was retried, and the retry of these tests f
 pairs=$(awk '
   /^--- FAIL: Test/ { names[n++] = $3 }
   /^(FAIL|ok)[ \t]+[^ \t]+/ { for (i = 0; i < n; i++) print $2, names[i]; n = 0 }' "$out" | sort -u)
-# The checks above leave every failed test under a package's verdict; if one day they don't, the
-# tests are still named.
-[ -n "$pairs" ] || pairs=$(printf '%s\n' "$failed" | sed 's/^/unknown-package /')
 where=${RUNNER_OS:-this machine}
 if [ -n "${SHARD:-}" ]; then where="$where, shard $SHARD"; fi
 printf '%s\n' "$pairs" | while read -r pkg t; do
