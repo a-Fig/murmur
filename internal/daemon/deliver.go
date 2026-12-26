@@ -31,7 +31,8 @@ import (
 //
 // A session Murmur's hook runs in is not given a turn while it is at work (#202): the hook tells it
 // of the message after its next tool call, and what it hasn't read when the turn ends keeps the
-// turn going (continueTurnLocked), or is handed over as a turn if that turn ended without a Stop.
+// turn going (continueTurnLocked), or is handed over as a turn if that turn ended without a Stop,
+// or with one that can't keep it going (Pi's after Escape or an error, or past stopBlockCap).
 //
 // Handing a message over is not the agent having it: it is read when the turn carrying it starts
 // (#325). It leaves the inbox when handed over, as the client holds it then.
@@ -321,7 +322,8 @@ func (d *Daemon) routeOfLocked(id string) proto.Route {
 // in T3 is reached through T3 only: its messaging socket is T3's to use, and T3 may not take a turn
 // it didn't start. live says the session's MCP server is connected. The socket needs it, as the
 // token dies with the server's process, and so does the client's command line: a Codex thread
-// nobody has open keeps a queued message until it is next resumed, which may be days on.
+// nobody has open keeps a queued message until it is next resumed, which may be days on, and by
+// then the message has left the inbox.
 func viaOf(r proto.Route, live bool) string {
 	switch {
 	case r.T3CLI != "" && r.T3Thread != "":
@@ -530,9 +532,9 @@ const museStartHold = 5 * time.Second
 //
 // A read from before the turn last ended, or within closeGrace after it, may have seen the run Stop
 // ended, and doesn't count. A message just handed to the thread is a turn too, until a read that
-// began after it says, or handedHold passes with no read. A run no hook has shown going for
-// unseenHold no longer counts: T3 can leave a run queued for days, and no hook would ever tell the
-// session of its messages.
+// began after it says (T3 has made the run by the time `t3 thread send` returns), or handedHold
+// passes with no read. A run no hook has shown going for unseenHold no longer counts: T3 can leave
+// a run queued for days, and no hook would ever tell the session of its messages.
 func runUnseen(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 	if s.handedAt.After(s.endedAt) && !read.After(s.handedAt) && time.Since(s.handedAt) < handedHold {
 		return true
@@ -545,10 +547,10 @@ func runUnseen(s *session, st t3db.State, inT3 bool, read time.Time) bool {
 
 // hooklessBusy says session s, in T3 and with no hook of its own seen, is at work by T3's database
 // (#699): st, what it last said, shows a run of the thread going, or the daemon has just handed the
-// thread a message and no read has begun since, for at most handedHold. T3 would queue each message
-// sent during the run as a turn of its own. inT3 says the database has said anything, and read is
-// when that read began. A thread never read holds nothing, so that where T3's database can't be
-// read messages still go to T3.
+// thread a message and no read has begun since (see runUnseen), for at most handedHold. T3 would
+// queue each message sent during the run as a turn of its own. inT3 says the database has said
+// anything, and read is when that read began. A thread never read holds nothing, so that where T3's
+// database can't be read messages still go to T3.
 //
 // No cap like runUnseen's unseenHold: no hook would come to tell the session of its messages either
 // way, and in the inbox `inbox` and the page still have them.
@@ -731,8 +733,8 @@ func (d *Daemon) endTurnLocked(s *session, wake pageSettings) {
 // only a message the reply already carries is taken: one for everyone, given to another session the
 // hook speaks for, would otherwise stay here and be given again (#376). A session left with messages
 // the reply had no room for goes on with the turn all the same: it is the same agent, and the reply
-// has the others'. Otherwise its messages would be handed to T3 while the agent is at work, and its
-// count of continuations would fall behind Claude Code's.
+// has the others', since any one message fits an empty room. Otherwise its messages would be handed
+// to T3 while the agent is at work, and its count of continuations would fall behind Claude Code's.
 func (d *Daemon) continueTurnLocked(s *session, wake pageSettings, room *wholeRoom) []*inMsg {
 	if s.continuations >= stopBlockCap || !d.sessionWayInLocked(s.id, wake) {
 		return nil

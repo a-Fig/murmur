@@ -1323,9 +1323,9 @@ func Run(ctx context.Context, opt Options) error {
 		d.servePage(ctx, pageLn) // first, so a page key asked for at once finds the page
 	}
 	go d.serve(ctx, ln)
-	// The daemon answers, and daemon.json says where, before its first sync (#372): the sync can
-	// outlast the 15 s a client that starts a daemon waits. What wants it waits (see
-	// awaitFirstSync).
+	// The daemon answers, and daemon.json says where, before its first sync (#372): starting up
+	// and that sync together can outlast the 15 s a client that starts a daemon waits. What wants it
+	// waits (see awaitFirstSync).
 	if err := writeJSON(infoPath, info); err != nil {
 		return err
 	}

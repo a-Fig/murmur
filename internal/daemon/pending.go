@@ -23,7 +23,8 @@ import (
 // A pending send is given up after Options.PendingGiveUp, pendingGiveUp by default, or as the
 // daemon stops, and its sender is told in its inbox that it wasn't sent, with why; until then it is
 // answered as a send that landed, with nothing added (Tyler, 2026-11-16). The remote is asked first
-// either way, so that a send it has isn't called not sent (#857).
+// either way (at a stop, only within pendingStopBy), so that a send it has isn't called not sent
+// (#857).
 
 // pendingGiveUp is how long after its first push ended unsure a pending send is given up, at the
 // first retry to end past it. Tyler set it (2026-11-16): 30 minutes was too long for a sender to
@@ -32,9 +33,10 @@ const pendingGiveUp = 3 * time.Minute
 
 // pendingLook bounds asking the remote which pending sends it has, as they are given up or dropped.
 // retryPending keeps it back from the push before it, so that writeMu is held no longer than a
-// push's time and pushLook, 75 s. A send waiting on writeMu has 90 s (serve.go), and its own push,
-// cut short by a longer wait, would more often end unsure, which the person's send from the page is
-// told at once as not sent.
+// push's time and pushLook, 75 s (longer only where retryPending finds the clone left or the device
+// invisible). A send waiting on writeMu has 90 s (serve.go), and its own push, cut short by a
+// longer wait, would more often end unsure, which the person's send from the page is told at once
+// as not sent.
 const pendingLook = 20 * time.Second
 
 // pendingStopLook is how long the same asking may take as the daemon stops, and pendingStopBy how
@@ -220,7 +222,8 @@ func (d *Daemon) retryPending() {
 		}
 	}
 	// A clone that left, or a device gone invisible, pushes nothing more, and its sends are given
-	// up now, however long the wait for the push's turn was. A send waiting on writeMu meanwhile is
+	// up now, however long the wait for the push's turn was: a clone that left stops within a second,
+	// and a stop asks the remote only in its first seconds. A send waiting on writeMu meanwhile is
 	// refused for the same reason before git starts, so the longer hold costs it nothing.
 	gone := errors.Is(err, ErrNoConsent) || errors.Is(err, ErrInvisible)
 	if d.bgCtx.Err() != nil {

@@ -22,11 +22,11 @@ import (
 //     cache. T3 records when each run of a thread was asked for and when it ended.
 //   - settled threads (#189): a thread T3 shows as settled, archived or deleted is off the mesh until
 //     it is unsettled again.
-//   - delegates (#188, docs/design/delegates.md): a thread another thread started is off the mesh when
-//     the switch for them is off (#1499), and goes through its parent. A thread is read as its
-//     session registers too (readHelloThread, #945), and as a route names it (#966), so a delegate is
-//     one from its first operation; if that read fails, it is one from the next refresh, and the name
-//     it took meanwhile is seen by nobody.
+//   - delegates (#188, docs/design/delegates.md): a thread another thread started is off the mesh
+//     unless subagents are allowed (subagentsAllowed, #1499), and goes through its parent. A thread is
+//     read as its session registers too (readHelloThread, #945), and as a route names it (#966), so a
+//     delegate is one from its first operation; if that read fails, it is one from the next refresh,
+//     and the name it took meanwhile is seen by nobody.
 //
 // The database is read every TitleEvery, outside every lock, batched per T3 database in one
 // open/query/close pass (t3db.StatesOf), for the threads of the sessions here and of those stopped

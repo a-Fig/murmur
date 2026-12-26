@@ -799,7 +799,7 @@ func (d *Daemon) inGraceLocked(req proto.Request, conv string, id func(*session)
 // for: those whose MCP server registered with native, the client's own ID for its conversation
 // (Pi's session file, which Murmur's extension gives both, #205). A Pi session that moves to
 // another file (/new, /resume, /fork) starts its server again with the new one, and the server's
-// hello follows the move (fromIDLocked). Caller holds mu.
+// hello follows the move (piIDLocked). Caller holds mu.
 func (d *Daemon) nativeSessionsLocked(native string) []*session {
 	if native == "" {
 		return nil

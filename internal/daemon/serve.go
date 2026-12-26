@@ -567,9 +567,10 @@ var graceBegins func(id string) <-chan struct{}
 // stoppedWithDaemonLocked takes session id out as the daemon stops, and records it as stopped then
 // (#736). Its server may reconnect to the next daemon, which gives it back its inbox
 // (newSessionLocked). One that doesn't is then a stopped session like any other: what is kept for
-// it is kept for StoppedInbox, where the next daemon's pruneInboxes would take it at once if the
-// stop weren't recorded. No stop goes on the log: the goodbye deletes this device's presence, and a
-// session that reconnects never stopped as far as anyone else knows. Caller holds mu.
+// it is kept for StoppedInbox, where the next daemon's pruneInboxes would take it once that daemon
+// is sweepAfter old if the stop weren't recorded. No stop goes on the log: the goodbye deletes this
+// device's presence, and a session that reconnects never stopped as far as anyone else knows.
+// Caller holds mu.
 func (d *Daemon) stoppedWithDaemonLocked(id string) {
 	delete(d.sessions, id)
 	delete(d.st.Registered, id)
