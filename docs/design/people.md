@@ -69,6 +69,8 @@ own session.
   a reply arrives, and a screen reader isn't read the focused control again. Since 2026-11-10 status
   changes, errors and new messages are said once, through one polite live region outside the rebuilt
   tree.
+- **It survives a reload too** (#1675), as text only: attached files are lost. The tab keeps it in
+  `sessionStorage` with the page's token, so another repo's page at the same address doesn't show it.
 
 A browser tab gives no desktop notifications: the page's port is random, so a browser would ask
 permission again after each daemon restart. The tab's title carries the unread count instead.

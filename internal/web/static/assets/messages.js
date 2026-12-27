@@ -20,7 +20,7 @@ import { groupMembers, inGroup, liveGroups, membersButton, tagsLine, profileLine
 import { startChat, askForName, newMessageButton, newGroupButton, openPicker, startPane } from "./picker.js";
 import { avatar } from "./faces.js";
 import { chatMessages } from "./chat.js";
-import { focusComposer, pendingIn, paneFoot, waitLine } from "./composer.js";
+import { focusComposer, pendingIn, paneFoot, waitLine, reopening } from "./composer.js";
 
 export {
   messageDetail, conversationOf, groupConversation, conversations, dmKey, groupName,
@@ -220,7 +220,8 @@ function conversationsPage() {
   // A name landing changes a conversation's key, so one that has gone is looked for by a message
   // it held before settling for the newest.
   // It is looked for among every conversation, as one left open outside the toggle stays open.
-  if (ui.conversation && !list.some((c) => c.key === ui.conversation)) {
+  // One with a draft in it is waited for while the page loads (#1675).
+  if (ui.conversation && ui.conversation !== reopening && !list.some((c) => c.key === ui.conversation)) {
     ui.conversation = every.find((c) => c.messages.some((m) => m.id === ui.conversationAnchor))?.key || null;
     chatMoved = ui.conversation != null;
     list = onlyYours(every);
@@ -250,7 +251,7 @@ function conversationsPage() {
           { class: "chat" + (open ? " chat-open" : "") },
           conversationList(list),
           // None yet, or none of yours: who you could talk to.
-          open ? conversationPane(open) : !ui.filter && !NARROW.matches && startPane(),
+          open ? conversationPane(open) : !ui.filter && !NARROW.matches && !ui.conversation && startPane(),
         ),
   );
 }

@@ -16,7 +16,7 @@ import {
 import { tagsOf, shownSessions, tagsGroup, tagButton } from "./tags.js";
 import { avatar, deviceColor } from "./faces.js";
 import { copyText } from "./chat.js";
-import { modeNote } from "./composer.js";
+import { modeNote, keepDrafts } from "./composer.js";
 import { startChat, askForName } from "./picker.js";
 import { settingsRow } from "./settings.js";
 import { updatesRow, daemonNote } from "./updates.js";
@@ -597,6 +597,7 @@ async function openRepo(r) {
       m.err = "Not switched: a message didn't send.";
       return render();
     }
+    keepDrafts(); // Firefox loses what is stored on pagehide when the next page has another port
     location.assign(url);
   } catch (e) {
     if (e instanceof AuthError) return deny(e.token);
