@@ -434,7 +434,7 @@ func (d *Daemon) turnableLocked(id string, m *inMsg, wake pageSettings) bool {
 // can take longer than pushMaxAge and the agent was at work the whole time; one from before must
 // still be young enough, as one that aged during an absence stays a notice. Caller holds mu.
 func (d *Daemon) holdableLocked(id string, m *inMsg, wake pageSettings, turnStart time.Time) bool {
-	if m.Pushing || m.PushFailed || m.Attempted {
+	if m.Pushing || m.PushFailed || m.Attempted || quietNotice(m) {
 		return false
 	}
 	if at := waitedSince(m); (turnStart.IsZero() || at.Before(turnStart)) && time.Since(at) > pushMaxAge {
@@ -1106,6 +1106,7 @@ func (d *Daemon) markAttempted(msgs []*inMsg, v bool) error {
 	defer d.mu.Unlock()
 	for _, m := range msgs {
 		m.Attempted = v
+		d.noteTriedLocked(m.Event.ID, v)
 	}
 	err := writeJSON(d.statePath(), d.st)
 	switch {
@@ -1114,6 +1115,7 @@ func (d *Daemon) markAttempted(msgs []*inMsg, v bool) error {
 	case v:
 		for _, m := range msgs {
 			m.Attempted = false
+			d.noteTriedLocked(m.Event.ID, false)
 		}
 		return fmt.Errorf("not handing the message over, as %w: %w", errUnsaved, err)
 	default:

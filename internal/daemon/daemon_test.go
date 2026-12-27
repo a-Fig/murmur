@@ -99,8 +99,10 @@ type device struct {
 	// muteGrace is MuteGrace. Zero takes none (-1): a mute holds from the first moment, so a test
 	// doesn't wait half a minute to see one work.
 	muteGrace time.Duration
-	names     io.Reader     // NameSource; nil takes crypto/rand's
-	retry     time.Duration // NameRetry; zero takes 200 ms
+	// settleGrace is SettleGrace; zero takes the daemon's default.
+	settleGrace time.Duration
+	names       io.Reader     // NameSource; nil takes crypto/rand's
+	retry       time.Duration // NameRetry; zero takes 200 ms
 	// pool is NamePool. Zero takes none (-1), so the tests written before the pool see each session
 	// wait for its name to land, one assignment at a time, as they were written to.
 	pool int
@@ -275,7 +277,7 @@ func (d *device) start() {
 		defer close(done)
 		err := daemon.Run(ctx, daemon.Options{GitDir: d.gitDir, TempDir: d.tempDir, Poll: d.poll,
 			Heartbeat: beat, StaleAfter: d.stale, Idle: idle, QuietPoll: quietPoll, FetchLimit: d.fetchLimit, OwnTipWait: cmp.Or(d.ownTipWait, time.Minute), FirstSyncLimit: d.firstSync,
-			SessionGrace: d.grace, StoppedInbox: d.keep, FileKeep: d.fileKeep, FilePrune: d.filePrune, FilesPerDay: d.filesPerDay, FilesHeld: d.filesHeld, MuteGrace: muteGrace, NameSource: d.names, NameRetry: retry, NamePool: pool, PushRetry: pushRetry, ContinueHold: d.continueHold,
+			SessionGrace: d.grace, StoppedInbox: d.keep, FileKeep: d.fileKeep, FilePrune: d.filePrune, FilesPerDay: d.filesPerDay, FilesHeld: d.filesHeld, MuteGrace: muteGrace, SettleGrace: d.settleGrace, NameSource: d.names, NameRetry: retry, NamePool: pool, PushRetry: pushRetry, ContinueHold: d.continueHold,
 			ReceiptGather: 200 * time.Millisecond, ReceiptGap: 200 * time.Millisecond, TellWait: d.tellWait,
 			Consent: d.consent, ConsentPoll: d.consentPoll,
 			PageOpen: d.pageOpen, PageMessages: d.pageMsgs, PageAddr: d.pageAddr, SnapshotTimeout: snapshot, TitleEvery: titleEvery, ThreadState: d.threadState, ThreadOf: d.threadOf,

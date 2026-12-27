@@ -1471,7 +1471,11 @@ func (d *Daemon) filesRecipientLocked(id string, e bus.Event) string {
 	if f := d.forwardNamedLocked(bus.Addr(d.device, id), e.ToName); f != "" {
 		_, to = bus.SplitAddr(f)
 	}
-	if e.From == bus.Addr(d.device, to) || d.offMeshLocked(to) || to != id && d.mutedHereLocked(to, e) {
+	if d.offMeshLocked(to) {
+		d.droppedSettledLocked(to, e) // the sender of a direct message is told (#1738)
+		return ""
+	}
+	if e.From == bus.Addr(d.device, to) || to != id && d.mutedHereLocked(to, e) {
 		return ""
 	}
 	return to

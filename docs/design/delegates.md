@@ -34,10 +34,35 @@ started unless both the repo and this device allow subagents (#1499).
 - **Settled T3 threads are offline** (Tyler, 2026-11-07, #189). A thread T3 shows as settled
   (`settledOverride` in the thread's payload), archived or deleted leaves presence, so `who`,
   `lookup` and the page show it gone. Its device lists it in presence's `offline`, and a daemon that
-  reads that refuses a `send` to it; a message that reaches the device anyway, from a daemon older
-  than the field, is dropped. Typing in the thread unsettles it, and it is back with the next read.
-  T3 settles many threads by itself, often the moment a turn ends, so this takes most finished T3
-  threads off the mesh.
+  reads that refuses a `send` to it; a message that reaches the device anyway, from a daemon that
+  hadn't read it yet or is older than the field, is dropped. Typing in the thread unsettles it, and
+  it is back with the next read. T3 settles many threads by itself, often the moment a turn ends, so
+  this takes most finished T3 threads off the mesh.
+- **A sender is told that a settled thread won't answer its message** (Tyler, 2026-12-27, #1738),
+  once, from Murmur, for a direct message to a session in T3 that it hasn't answered. The notice
+  says whether the session read it, was sent it as a turn, never read it, or had it dropped on
+  arrival. Several messages from one sender to one session that got as far, found at once, share a
+  notice.
+  - *The recipient's device decides*, as it alone knows what its session read and sent. It lists the
+    message in presence (`unanswered`, at most 50, for a day), and the sender's device tells the
+    sender. A message between two sessions of one device is told of there and stays out of presence.
+    A run that is sending an answer holds the notice back, and the answer is noted there as it goes
+    out, so it wins even when the presence comes first. `offline` can't carry this: it names
+    subagents kept off the mesh too, whose senders are told nothing.
+  - *Any message from the session to the sender since counts as the answer*, one to everyone or to a
+    group the sender is in too: Murmur can't tell what a message answers.
+  - *The thread has to have been settled for a minute with no run going*, so one opened again soon
+    leaves nobody told. A message dropped on arrival is told of at once, as it is gone either way.
+  - *A notice of a message that was read or handed over has no body.* It never starts a turn or
+    keeps one going. T3 settles many threads as their turn ends, so these are the common ones, and
+    the sender has nothing to do about them.
+  - *"Was sent it as a turn" is as much as Murmur knows* of a handoff, unless the sender asked for
+    receipts: it doesn't see the turn read, and a send that timed out, or that a restart cut short,
+    may have got through.
+  - *What it costs:* a record of each such message in `state.json` for a day (at most 200), about
+    50 bytes of presence for each one listed, and a presence push when one is added.
+  - *Not covered:* sessions outside T3, which have no settled state, messages from before the
+    daemon had this, and a sender or recipient whose daemon doesn't.
 - **Delegates** (Tyler, 2026-11-07, #188) are threads another thread started: a T3 `delegate_task`
   child or a provider's subagent thread. T3 marks one with `lineage.parentThreadId`. With subagents
   off, a refusal names its parent's session and tells it to ask the thread that started it.

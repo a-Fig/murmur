@@ -78,6 +78,7 @@ type markRecord struct {
 // person, being in their inbox is being delivered: the page counts it as unread. Callers save the
 // state, as they do for the change they mark. Caller holds mu.
 func (d *Daemon) markLocked(id string, e bus.Event, state string) {
+	d.noteGotLocked(id, e, state) // whether it asked for receipts or not (#1738)
 	if !e.Receipts || e.Type != bus.Message || id == "" || id == proto.CLISession {
 		return
 	}

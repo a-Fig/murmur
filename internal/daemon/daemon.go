@@ -103,6 +103,9 @@ type Options struct {
 	// MuteGrace is how long after a session mutes another it still gets that session's direct
 	// messages (see mutedHereLocked): 30 s. Negative: none.
 	MuteGrace time.Duration
+	// SettleGrace is how long a T3 thread must have been settled before the senders of what it left
+	// unanswered are told (settled.go): 1 minute.
+	SettleGrace time.Duration
 	// NameSource is where the randomness for session names comes from: crypto/rand's reader.
 	// Tests give two devices the same one, to make them pick the same name.
 	NameSource io.Reader
@@ -277,6 +280,9 @@ func (o *Options) defaults() {
 	}
 	if o.MuteGrace == 0 {
 		o.MuteGrace = 30 * time.Second
+	}
+	if o.SettleGrace == 0 {
+		o.SettleGrace = time.Minute
 	}
 	if o.NameSource == nil {
 		o.NameSource = rand.Reader
@@ -609,6 +615,10 @@ type Daemon struct {
 	threads      map[threadKey]t3db.State
 	threadRead   map[threadKey]time.Time
 	threadWarned map[threadKey]bool
+	// settledSince is since when each settled thread has been seen so, with no run going, and
+	// unanswered what presence was last found to list for them (noteSettledLocked).
+	settledSince map[threadKey]time.Time
+	unanswered   []bus.Unanswered
 	// handedTo is, for each T3 thread, the messages lately handed to it as a turn, oldest first, so
 	// another session's copy of one is not handed to it again (see noteHandedLocked), and handing
 	// the messages on their way into one now, so another copy isn't handed over at the same time.
@@ -1201,6 +1211,9 @@ type state struct {
 	// of them so (#466, mutedrop.go).
 	MuteDrops map[string][]muteDrop `json:"muteDrops,omitempty"`
 	Outgoing  map[string]*outgoing  `json:"outgoing,omitempty"`
+	// Got is the direct messages this device's sessions in T3 got from agents lately, oldest first,
+	// so a sender is told when a thread is settled with one unanswered (#1738, settled.go).
+	Got []*gotMsg `json:"got,omitempty"`
 
 	// FileRefs is the files refs this device pushed, by name (bus.FilesRef), and when (#570,
 	// files.go): each is deleted from the remote FileKeep after. FilesWait is the messages for
