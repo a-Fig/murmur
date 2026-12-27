@@ -40,12 +40,14 @@ started unless both the repo and this device allow subagents (#1499).
   this takes most finished T3 threads off the mesh.
 - **A sender is told that a settled thread won't answer its message** (Tyler, 2026-12-27, #1738),
   once, from Murmur, for a direct message to a session in T3 that it hasn't answered. The notice
-  says whether the session read it, was handed it as a turn, never read it, or had it dropped on
-  arrival.
+  says whether the session read it, was sent it as a turn, never read it, or had it dropped on
+  arrival. Several messages from one sender to one session that got as far, found at once, share a
+  notice.
   - *The recipient's device decides*, as it alone knows what its session read and sent. It lists the
     message in presence (`unanswered`, at most 50, for a day), and the sender's device tells the
-    sender. A run that is sending an answer holds the notice back, and the answer is noted there as
-    it goes out, so it wins even when the presence comes first. `offline` can't carry this: it names
+    sender. A message between two sessions of one device is told of there and stays out of presence.
+    A run that is sending an answer holds the notice back, and the answer is noted there as it goes
+    out, so it wins even when the presence comes first. `offline` can't carry this: it names
     subagents kept off the mesh too, whose senders are told nothing.
   - *Any message from the session to the sender since counts as the answer*, one to everyone or to a
     group the sender is in too: Murmur can't tell what a message answers.
@@ -54,8 +56,9 @@ started unless both the repo and this device allow subagents (#1499).
   - *A notice of a message that was read or handed over has no body.* It never starts a turn or
     keeps one going. T3 settles many threads as their turn ends, so these are the common ones, and
     the sender has nothing to do about them.
-  - *"Handed" is as far as Murmur sees* of a message given to T3 as a turn, unless its sender asked
-    for receipts, so the notice doesn't say it was read.
+  - *"Was sent it as a turn" is as much as Murmur knows* of a handoff, unless the sender asked for
+    receipts: it doesn't see the turn read, and a send that timed out, or that a restart cut short,
+    may have got through.
   - *What it costs:* a record of each such message in `state.json` for a day (at most 200), about
     50 bytes of presence for each one listed, and a presence push when one is added.
   - *Not covered:* sessions outside T3, which have no settled state, messages from before the

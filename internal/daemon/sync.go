@@ -2254,7 +2254,7 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 	// reach the live one, not the one about to stop.
 	live := d.liveNamesLocked()
 	pres.Offline = d.offlineIDsLocked()
-	pres.Unanswered = d.unansweredLocked()
+	pres.Unanswered = d.unansweredLocked(false)
 	for _, s := range d.sortedSessionsLocked() {
 		if d.offMeshLocked(s.id) {
 			s.noWake = "" // as noWakeLocked says of it

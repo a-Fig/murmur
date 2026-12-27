@@ -3,6 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +14,7 @@ import (
 	"github.com/a-Fig/murmur/internal/brand"
 	"github.com/a-Fig/murmur/internal/bus"
 	"github.com/a-Fig/murmur/internal/proto"
+	"github.com/a-Fig/murmur/internal/t3"
 	"github.com/a-Fig/murmur/internal/t3db"
 )
 
@@ -38,7 +42,7 @@ func direct(to string) bus.Event {
 func listed(d *Daemon, e bus.Event) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, u := range d.unansweredLocked() {
+	for _, u := range append(d.unansweredLocked(false), d.unansweredLocked(true)...) {
 		if u.ID == e.ID {
 			return u.State
 		}
@@ -255,6 +259,109 @@ func TestARestartRepeatsNoSettledNotice(t *testing.T) {
 	}
 }
 
+// A handoff that may have got through, its outcome unknown, isn't told as unread: one that timed
+// out, and one a restart cut short. One that never started is.
+func TestAnUnsureHandoffIsNotListedAsUnread(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err     error
+		restart bool
+		want    string
+	}{
+		"timed out":        {err: errors.New("signal: killed"), want: bus.UnansweredHanded},
+		"cut by a restart": {restart: true, want: bus.UnansweredHanded},
+		"never started":    {err: t3.ErrNotStarted, want: bus.UnansweredUnread},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, st := settledRig(t)
+			d.pushWarned = map[string]bool{}
+			e := direct("dev/aaaaaa")
+			d.mu.Lock()
+			d.addInboxLocked("aaaaaa", e)
+			m, route := d.st.Inbox["aaaaaa"][0], d.sessions["aaaaaa"].route
+			m.Pushing = true
+			d.mu.Unlock()
+			err := d.attempt([]*inMsg{m}, func() error {
+				if tc.restart { // what is on disk while the send runs is what the next daemon reads
+					raw, err := os.ReadFile(d.statePath())
+					if err != nil {
+						t.Fatal(err)
+					}
+					d, st = settledRig(t)
+					if err := json.Unmarshal(raw, &d.st); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return tc.err
+			})
+			if !tc.restart {
+				d.finishPush(&pushJob{id: "aaaaaa", addr: "dev/aaaaaa", via: viaT3, route: route, msgs: []*inMsg{m}}, err)
+			}
+			st.Settled = true
+			d.refreshThreads(context.Background())
+			if got := listed(d, e); got != tc.want {
+				t.Errorf("listed as %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Messages between two sessions here stay out of presence, where they would crowd out another
+// device's and cost a push, and one sender's many are told of in one notice for each state.
+func TestSameDeviceMessagesStayOutOfPresence(t *testing.T) {
+	t.Parallel()
+	d, st := settledRig(t)
+	d.sessions["bbbbbb"] = &session{id: "bbbbbb", name: "brisk-finch", started: time.Now()}
+	remote := direct("dev/aaaaaa")
+	const n = bus.MaxUnanswered + 5
+	d.mu.Lock()
+	d.addInboxLocked("aaaaaa", remote)
+	for i := range n {
+		e := direct("dev/aaaaaa")
+		e.From, e.Subject = "dev/bbbbbb", fmt.Sprint("page ", i+1)
+		d.outgoingLocked(e.From, "quiet-otter", e, nil)
+		d.addInboxLocked("aaaaaa", e)
+		if i > 1 {
+			d.markLocked("aaaaaa", e, bus.MarkRead)
+		}
+	}
+	d.mu.Unlock()
+	st.Settled = true
+	d.refreshThreads(context.Background())
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if want := []bus.Unanswered{{ID: remote.ID, State: bus.UnansweredUnread}}; !slices.Equal(d.unansweredLocked(false), want) || !slices.Equal(d.unanswered, want) {
+		t.Errorf("presence lists %v, last found %v, want %v", d.unansweredLocked(false), d.unanswered, want)
+	}
+	var got []string
+	for _, m := range d.st.Inbox["bbbbbb"] {
+		got = append(got, m.Event.Subject)
+	}
+	want := []string{`quiet-otter hasn't read 2 of your messages, the last "page 2": its T3 thread is settled`,
+		fmt.Sprintf(`quiet-otter read %d of your messages, the last "page %d", and hasn't answered. Its T3 thread is settled now, so it won't unless someone opens the thread again.`, n-2, n)}
+	if !slices.Equal(got, want) {
+		t.Errorf("the sender is told %q, want %q", got, want)
+	}
+}
+
+// An answer sent to the sender's name counts though the name wasn't known when its message came.
+func TestAnAnswerByANameLearnedLaterCounts(t *testing.T) {
+	t.Parallel()
+	d, st := settledRig(t)
+	e := direct("dev/aaaaaa")
+	d.mu.Lock()
+	d.addInboxLocked("aaaaaa", e)
+	d.peers["other"] = &peer{pres: bus.Presence{Device: "other", Sessions: []bus.SessionInfo{{ID: "xxxxxx", Name: "brisk-finch"}}}, lastChange: time.Now()}
+	// The registry has the name down for the sender's earlier session ID.
+	d.answeredLocked("aaaaaa", bus.Event{ID: bus.NewID(), Type: bus.Message, From: "dev/aaaaaa", To: "other/before", ToName: "brisk-finch"})
+	d.mu.Unlock()
+	st.Settled = true
+	d.refreshThreads(context.Background())
+	if got := listed(d, e); got != "" {
+		t.Errorf("listed as %q though it was answered", got)
+	}
+}
+
 // What each notice says, and who gets one: the sender of a direct message to that device, once.
 func TestASenderIsToldItsMessagesThreadIsSettled(t *testing.T) {
 	t.Parallel()
@@ -270,7 +377,7 @@ func TestASenderIsToldItsMessagesThreadIsSettled(t *testing.T) {
 	defer d.mu.Unlock()
 	for state, want := range map[string][2]string{
 		bus.UnansweredRead:    {`quiet-otter read "the failing page" and hasn't answered. Its T3 thread is settled now, so it won't unless someone opens the thread again.`, ""},
-		bus.UnansweredHanded:  {`quiet-otter was handed "the failing page" as a turn and hasn't answered. Its T3 thread is settled now, so it won't unless someone opens the thread again.`, ""},
+		bus.UnansweredHanded:  {`quiet-otter was sent "the failing page" as a turn and hasn't answered. Its T3 thread is settled now, so it won't unless someone opens the thread again.`, ""},
 		bus.UnansweredUnread:  {`quiet-otter hasn't read "the failing page": its T3 thread is settled`, "It won't read or answer your message unless someone opens the thread again."},
 		bus.UnansweredDropped: {`quiet-otter didn't get "the failing page": its T3 thread is settled`, "Your message was dropped when it arrived. If someone opens the thread again and it still matters, send it again."},
 	} {

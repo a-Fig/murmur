@@ -104,7 +104,7 @@ func TestASenderOnTheSameDeviceIsToldOfASettledThread(t *testing.T) {
 	holds(t, "no turn started for the notice", 2*time.Second, func() bool { return len(calls()) == 1 })
 
 	r := b.hookNotices("claude-ann") // her next prompt
-	if len(r.Read) != 1 || !strings.HasPrefix(r.Read[0].Subject, bobName+` was handed "the failing page" as a turn and hasn't answered.`) {
+	if len(r.Read) != 1 || !strings.HasPrefix(r.Read[0].Subject, bobName+` was sent "the failing page" as a turn and hasn't answered.`) {
 		t.Fatalf("the hook gave %+v and told of %+v", r.Read, r.Messages)
 	}
 	t.Logf("through the hook:\n%s", view.Hook(r.Read, r.Messages, r.Unread))

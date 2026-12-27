@@ -1106,6 +1106,7 @@ func (d *Daemon) markAttempted(msgs []*inMsg, v bool) error {
 	defer d.mu.Unlock()
 	for _, m := range msgs {
 		m.Attempted = v
+		d.noteTriedLocked(m.Event.ID, v)
 	}
 	err := writeJSON(d.statePath(), d.st)
 	switch {
@@ -1114,6 +1115,7 @@ func (d *Daemon) markAttempted(msgs []*inMsg, v bool) error {
 	case v:
 		for _, m := range msgs {
 			m.Attempted = false
+			d.noteTriedLocked(m.Event.ID, false)
 		}
 		return fmt.Errorf("not handing the message over, as %w: %w", errUnsaved, err)
 	default:

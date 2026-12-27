@@ -456,8 +456,8 @@ type Presence struct {
 	// Offline lists the IDs of the device's sessions whose T3 thread is settled (#189). They are
 	// not in Sessions, and a daemon that reads this refuses to send them a message.
 	Offline []string `json:"offline,omitempty"`
-	// Unanswered lists the direct messages the device's sessions won't answer, as their T3 threads
-	// are settled (#1738). A sender's daemon finds its own among them and tells the sender. Offline
+	// Unanswered lists the direct messages from other devices that this one's sessions won't answer,
+	// as their T3 threads are settled (#1738). A sender's daemon finds its own among them and tells the sender. Offline
 	// can't say it: it names subagents kept off the mesh too, and not what a session read.
 	Unanswered []Unanswered `json:"unanswered,omitempty"`
 	// DND says the device's person put it on do not disturb (#681): its sessions carry the
@@ -503,7 +503,7 @@ type Unanswered struct {
 	State string `json:"state"`
 }
 
-// Unanswered.State values. Handed is given to T3 as a turn, which Murmur can't see start.
+// Unanswered.State values. Handed is sent to T3 as a turn, which Murmur can't see start.
 const (
 	UnansweredRead    = "read"
 	UnansweredHanded  = "handed"

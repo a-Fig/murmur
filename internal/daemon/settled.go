@@ -39,6 +39,9 @@ type gotMsg struct {
 	FromName string    `json:"fromName,omitempty"`
 	At       time.Time `json:"at"`
 	State    string    `json:"state"`
+	// Tried says a handoff of it was begun, and may have got through though nothing says so: the
+	// send timed out, or the daemon stopped meanwhile (inMsg.Attempted).
+	Tried bool `json:"tried,omitempty"`
 }
 
 // noteGotLocked records that message e got to state with session id. A message is remembered only
@@ -80,6 +83,16 @@ func gotRank(state string) int {
 	return slices.Index([]string{bus.MarkQueued, bus.MarkDelivered, bus.MarkHanded, bus.MarkRead}, state)
 }
 
+// noteTriedLocked keeps message id's Attempted (inMsg), as v, past its time in the inbox. The caller
+// saves the state. Caller holds mu.
+func (d *Daemon) noteTriedLocked(id string, v bool) {
+	for _, g := range d.st.Got {
+		if g.ID == id {
+			g.Tried = v
+		}
+	}
+}
+
 // gotThreadLocked is the T3 thread of g's session, noted in g while the session is known: it may
 // have had none yet when the message came. Caller holds mu.
 func (d *Daemon) gotThreadLocked(g *gotMsg) threadKey {
@@ -114,6 +127,9 @@ func (d *Daemon) answeredLocked(id string, e bus.Event) {
 		if k := d.gotThreadLocked(g); g.Sess != id && (k.thread == "" || k != threadKey{r.T3Home, r.T3Thread}) {
 			continue
 		}
+		if g.FromName == "" { // its presence, or its name, may have come after the message
+			g.FromName, _, _ = d.sessionInfoLocked(g.From)
+		}
 		dev, _ := bus.SplitAddr(g.From)
 		if e.To == "*" || e.To == dev || e.To == g.From || at == d.queuedAtLocked(g.From) ||
 			g.FromName != "" && g.FromName == e.ToName ||
@@ -123,13 +139,14 @@ func (d *Daemon) answeredLocked(id string, e bus.Event) {
 	}
 }
 
-// unansweredLocked is what presence lists: the messages dropped on arrival, and those unanswered
-// whose thread has been settled, with no run going, for SettleGrace. Caller holds mu.
-func (d *Daemon) unansweredLocked() []bus.Unanswered {
+// unansweredLocked is the messages dropped on arrival, and those unanswered whose thread has been
+// settled, with no run going, for SettleGrace: those from this device's sessions if here, else those
+// from other devices', which presence lists. Caller holds mu.
+func (d *Daemon) unansweredLocked(here bool) []bus.Unanswered {
 	var out []bus.Unanswered
 	now := time.Now()
 	for _, g := range d.st.Got {
-		if now.Sub(g.At) > gotKeep {
+		if dev, _ := bus.SplitAddr(g.From); now.Sub(g.At) > gotKeep || (dev == d.device) != here {
 			continue
 		}
 		state := ""
@@ -146,7 +163,9 @@ func (d *Daemon) unansweredLocked() []bus.Unanswered {
 		case bus.MarkRead:
 			state = bus.UnansweredRead
 		default:
-			state = bus.UnansweredUnread
+			if state = bus.UnansweredUnread; g.Tried {
+				state = bus.UnansweredHanded
+			}
 		}
 		if state != bus.UnansweredDropped {
 			since := d.settledSince[d.gotThreadLocked(g)]
@@ -156,7 +175,7 @@ func (d *Daemon) unansweredLocked() []bus.Unanswered {
 		}
 		out = append(out, bus.Unanswered{ID: g.ID, State: state})
 	}
-	if n := len(out) - bus.MaxUnanswered; n > 0 {
+	if n := len(out) - bus.MaxUnanswered; n > 0 && !here {
 		out = out[n:]
 	}
 	return out
@@ -176,17 +195,20 @@ func (d *Daemon) noteSettledLocked() (news bool) {
 		}
 	}
 	d.settledSince = since
-	list := d.unansweredLocked()
-	d.settledThereLocked(d.device, list)
+	d.settledThereLocked(d.device, d.unansweredLocked(true))
+	list := d.unansweredLocked(false)
 	news = slices.ContainsFunc(list, func(u bus.Unanswered) bool { return !slices.Contains(d.unanswered, u) })
 	d.unanswered = list
 	return news
 }
 
 // settledThereLocked tells this device's senders of the messages device dev lists as unanswered in
-// a settled thread, each once. Caller holds mu.
+// a settled thread, each once. Those one sender sent to one session, and that got as far, are told
+// of in one notice. Caller holds mu.
 func (d *Daemon) settledThereLocked(dev string, list []bus.Unanswered) {
-	told := false
+	type notice struct{ sess, addr, to, state string }
+	var order []notice
+	subjects := map[notice][]string{}
 	for _, u := range list {
 		o := d.st.Outgoing[u.ID]
 		if o == nil || o.Settled {
@@ -201,31 +223,54 @@ func (d *Daemon) settledThereLocked(dev string, list []bus.Unanswered) {
 			continue // a sender settled itself is told if it is opened again while this is listed
 		}
 		o.Settled = true
-		told = true
-		subject, body := settledText(o.To, bus.OneLine(o.Subject, 60), u.State)
-		d.addInboxLocked(sess, bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message,
-			From: bus.Addr(d.device, bus.ReceiptFrom), To: addr, At: time.Now().UTC(), Subject: subject, Body: body})
+		n := notice{sess, addr, o.To, u.State}
+		if subjects[n] == nil {
+			order = append(order, n)
+		}
+		subjects[n] = append(subjects[n], o.Subject)
 	}
-	if told {
+	for _, n := range order {
+		of := subjects[n]
+		subject, body := settledText(n.to, bus.OneLine(of[len(of)-1], 60), n.state, len(of))
+		d.addInboxLocked(n.sess, bus.Event{V: bus.Version, ID: bus.NewID(), Type: bus.Message,
+			From: bus.Addr(d.device, bus.ReceiptFrom), To: n.addr, At: time.Now().UTC(), Subject: subject, Body: body})
+	}
+	if len(order) > 0 {
 		d.saveLocked()
 	}
 }
 
-// settledText is the notice for a message about subject to to. One that was read is all in the
-// subject, which keeps it from ever starting a turn or keeping one going (quietNotice).
-func settledText(to, subject, state string) (string, string) {
+// settledText is the notice for n messages to to that got as far as state, the last about subject.
+// One of messages that were read is all in the subject, which keeps it from ever starting a turn or
+// keeping one going (quietNotice). "Was sent" is as much as is known of a handoff (gotMsg.Tried).
+func settledText(to, subject, state string, n int) (string, string) {
 	const unlessOpened = "Its T3 thread is settled now, so it won't unless someone opens the thread again."
+	one := n == 1
 	switch state {
 	case bus.UnansweredRead:
-		return fmt.Sprintf("%s read %q and hasn't answered. %s", to, subject, unlessOpened), ""
+		if one {
+			return fmt.Sprintf("%s read %q and hasn't answered. %s", to, subject, unlessOpened), ""
+		}
+		return fmt.Sprintf("%s read %d of your messages, the last %q, and hasn't answered. %s", to, n, subject, unlessOpened), ""
 	case bus.UnansweredHanded:
-		return fmt.Sprintf("%s was handed %q as a turn and hasn't answered. %s", to, subject, unlessOpened), ""
+		if one {
+			return fmt.Sprintf("%s was sent %q as a turn and hasn't answered. %s", to, subject, unlessOpened), ""
+		}
+		return fmt.Sprintf("%s was sent %d of your messages as turns, the last %q, and hasn't answered. %s", to, n, subject, unlessOpened), ""
 	case bus.UnansweredDropped:
-		return fmt.Sprintf("%s didn't get %q: its T3 thread is settled", to, subject),
-			"Your message was dropped when it arrived. If someone opens the thread again and it still matters, send it again."
+		if one {
+			return fmt.Sprintf("%s didn't get %q: its T3 thread is settled", to, subject),
+				"Your message was dropped when it arrived. If someone opens the thread again and it still matters, send it again."
+		}
+		return fmt.Sprintf("%s didn't get %d of your messages, the last %q: its T3 thread is settled", to, n, subject),
+			"They were dropped when they arrived. If someone opens the thread again and they still matter, send them again."
 	}
-	return fmt.Sprintf("%s hasn't read %q: its T3 thread is settled", to, subject),
-		"It won't read or answer your message unless someone opens the thread again."
+	if one {
+		return fmt.Sprintf("%s hasn't read %q: its T3 thread is settled", to, subject),
+			"It won't read or answer your message unless someone opens the thread again."
+	}
+	return fmt.Sprintf("%s hasn't read %d of your messages, the last %q: its T3 thread is settled", to, n, subject),
+		"It won't read or answer them unless someone opens the thread again."
 }
 
 // quietNotice says m is a notice of Murmur's with no body. The hook shows all of it, so it is never
