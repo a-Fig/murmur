@@ -17,14 +17,15 @@ const page = (sessionStorage, token = "tok") => {
     NAME: "murmur", sessionStorage, NARROW: { matches: true },
     ui: { token, conversation: null, draftTo: null, draftGroup: null, restored: null, armed: null, outbox: [], notes: new Map() },
     attached: new Map(), render() {}, scrollToEnd() {}, deliver() {}, focusComposer() {},
-    document: { createElement: () => ({ value: "", dataset: {}, addEventListener() {} }) },
+    document: { createElement: () => ({ value: "", dataset: {}, addEventListener() {} }), hasFocus: () => true },
+    conversationOf: (m) => ({ key: m.conv }),
     list: [], conversations: () => ctx.list, onlyYours: (l) => l, conversationList() {}, conversationPane() {}, startPane() {}, h() {}, me() {}, primaryOffer() {}, starRow() {}, emptyState() {},
     allSent: async () => true, api: async () => ({ url: "http://127.0.0.1:2/" }), closeRepoMenu() {}, AuthError: class extends Error {},
     location: { assign: () => console.log("stored as it leaves: " + sessionStorage.size()) },
   };
   vm.createContext(ctx);
   vm.runInContext("let composing = false, reopening = null, chatMoved = false;\n" + src +
-    "\nObject.assign(this, { newComposer, keepDrafts, takeDrafts, reopened, conversationsPage, openRepo, sendFrom, editFailed, moveToName, dmKey, composers });", ctx);
+    "\nObject.assign(this, { newComposer, keepDrafts, takeDrafts, reopened, conversationsPage, markOpenRead, openRepo, sendFrom, editFailed, moveToName, dmKey, composers });", ctx);
   ctx.takeDrafts();
   ctx.has = () => JSON.stringify(Object.fromEntries([...ctx.composers].filter(([, el]) => el.value).map(([k, el]) => [k, el.value])));
   // What is open once the page is drawn, on a wide screen, with these conversations.
@@ -98,6 +99,17 @@ p.keepDrafts();
 console.log("no room: " + p.has());
 
 p = page(tab());
+p.newComposer(dm).value = "words";
+p.ui.conversation = dm;
+p = reload(p);
+Object.assign(p.ui, { view: "messages", messages: [], ids: new Set(), readLocal: new Set() });
+p.markOpenRead(); // as the first draw does, with no messages yet
+Object.assign(p.ui, { messages: [{ id: "m1", sortAt: 1, conv: dm }], ids: new Set(["m1"]), state: { account: { unread: ["m1"] } } });
+p.reopened();
+p.markOpenRead();
+console.log("a reply during the reload: new from " + p.ui.newMark?.id + ", read: " + [...p.ui.readLocal]);
+
+p = page(tab());
 p.newComposer("all").value = "words";
 p.ui.repoMenu = {};
 p.openRepo({ id: "1" });
@@ -106,7 +118,7 @@ p.openRepo({ id: "1" });
 // A reload keeps what is being written (#1675): in its own conversation and repo, until it is sent.
 func TestDraftsOutlastAReload(t *testing.T) {
 	const both = `{"dm:[\"maya\",\"quiet-otter\"]":"half a\nthought","tag:group:ui":"for the group"}`
-	wantLines(t, runPage(t, draftsHarness, "composers", "newComposer", "DRAFTS_KEY", "keepDrafts", "takeDrafts", "reopened", "conversationsPage", "openRepo", "sendFrom", "editFailed", "moveToName", "dmKey"), []string{
+	wantLines(t, runPage(t, draftsHarness, "composers", "newComposer", "DRAFTS_KEY", "keepDrafts", "takeDrafts", "reopened", "conversationsPage", "unreadIds", "markOpenRead", "openRepo", "sendFrom", "editFailed", "moveToName", "dmKey"), []string{
 		"after a reload: " + both,
 		`loading: dm:["maya","quiet-otter"] quiet-otter, with others: dm:["maya","quiet-otter"]`,
 		`loaded: dm:["maya","quiet-otter"], if it has gone: all`,
@@ -121,6 +133,7 @@ func TestDraftsOutlastAReload(t *testing.T) {
 		"gone before it has a token: kept",
 		"broken: {}",
 		`no room: {"all":"words"}`,
+		"a reply during the reload: new from m1, read: m1",
 		"stored as it leaves: 1",
 	})
 }

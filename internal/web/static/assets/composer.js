@@ -78,6 +78,7 @@ function takeDrafts() {
 // leaves it open. Only the person closes it, by opening another.
 function reopened() {
   reopening = null;
+  ui.reading = null; // nobody has read there yet: what came during the reload is new
 }
 
 function composerFor(key, send, onchange) {
