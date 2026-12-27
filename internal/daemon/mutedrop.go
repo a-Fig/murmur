@@ -27,7 +27,9 @@ type muteDrop struct {
 }
 
 // outgoing is a message one of this device's sessions sent, kept for muteDropKeep in case another
-// device lists it as dropped for a mute. Told is the names of the muters the sender knows of.
+// device lists it as dropped for a mute, or a device lists it as unanswered in a settled thread
+// (settled.go). Told is the names of the muters the sender knows of, and Settled says it was told
+// of the thread.
 type outgoing struct {
 	From string `json:"from"`
 	// To is who it was sent to, as its sender named them; Addr, as it was sent: only a device it
@@ -37,6 +39,7 @@ type outgoing struct {
 	Subject string    `json:"subject"`
 	At      time.Time `json:"at"`
 	Told    []string  `json:"told,omitempty"`
+	Settled bool      `json:"settled,omitempty"`
 }
 
 // mutedropLocked notes that e, from another device, was dropped for session id of this device,

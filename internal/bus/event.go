@@ -273,6 +273,7 @@ func (p *Presence) Clean() {
 	if p.Color < 1 || p.Color > Colors || p.ColorAt.IsZero() {
 		p.Color, p.ColorAt = 0, time.Time{}
 	}
+	p.Unanswered = cleanUnanswered(p.Unanswered)
 	var keep []SessionInfo
 	person := false
 	for _, s := range p.Sessions {
@@ -324,6 +325,23 @@ func cleanDropped(in []string) []string {
 	for _, id := range in {
 		if validID(id) && !slices.Contains(out, id) && len(out) < MaxDropped {
 			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// cleanUnanswered holds a list of unanswered messages to what Murmur writes: message IDs, none
+// repeated, each in a state this version knows, at most MaxUnanswered.
+func cleanUnanswered(in []Unanswered) []Unanswered {
+	var out []Unanswered
+	for _, u := range in {
+		switch u.State {
+		case UnansweredRead, UnansweredHanded, UnansweredUnread, UnansweredDropped:
+		default:
+			continue
+		}
+		if validID(u.ID) && !slices.ContainsFunc(out, func(o Unanswered) bool { return o.ID == u.ID }) && len(out) < MaxUnanswered {
+			out = append(out, u)
 		}
 	}
 	return out
@@ -438,6 +456,10 @@ type Presence struct {
 	// Offline lists the IDs of the device's sessions whose T3 thread is settled (#189). They are
 	// not in Sessions, and a daemon that reads this refuses to send them a message.
 	Offline []string `json:"offline,omitempty"`
+	// Unanswered lists the direct messages the device's sessions won't answer, as their T3 threads
+	// are settled (#1738). A sender's daemon finds its own among them and tells the sender. Offline
+	// can't say it: it names subagents kept off the mesh too, and not what a session read.
+	Unanswered []Unanswered `json:"unanswered,omitempty"`
 	// DND says the device's person put it on do not disturb (#681): its sessions carry the
 	// do-not-disturb tag while it lasts, and this says why.
 	DND bool `json:"dnd,omitempty"`
@@ -466,7 +488,7 @@ type Presence struct {
 	// TeamAdmin says which signed team actions this device understands. It is visible in sealed
 	// presence even when the team key is still being granted.
 	TeamAdmin int `json:"teamAdmin,omitempty"`
-	// Box holds Host, Owner, Nick, Color, Sessions, Offline, Groups, Receipts and Files, encrypted for the team's devices; those fields
+	// Box holds Host, Owner, Nick, Color, Sessions, Offline, Unanswered, Groups, Receipts and Files, encrypted for the team's devices; those fields
 	// are then empty. Opened, it is nil.
 	Box *Box `json:"box,omitempty"`
 	// Names is, beside a Box, each session's name with the session's ID, readable: a device that
@@ -474,6 +496,23 @@ type Presence struct {
 	// and never gives one out again. The name registry holds the same in the clear.
 	Names map[string]string `json:"names,omitempty"`
 }
+
+// Unanswered is a message left unanswered in a settled T3 thread, and how far it got there.
+type Unanswered struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// Unanswered.State values. Handed is given to T3 as a turn, which Murmur can't see start.
+const (
+	UnansweredRead    = "read"
+	UnansweredHanded  = "handed"
+	UnansweredUnread  = "unread"
+	UnansweredDropped = "dropped"
+)
+
+// MaxUnanswered caps Presence.Unanswered, the newest kept.
+const MaxUnanswered = 50
 
 // SessionInfo is one session as its device's presence describes it.
 type SessionInfo struct {

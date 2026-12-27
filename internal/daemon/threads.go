@@ -440,6 +440,7 @@ func (d *Daemon) refreshThreads(ctx context.Context) {
 			settled = settled || off
 		}
 	}
+	settled = d.noteSettledLocked() || settled
 	settled = settled || d.wakeChangedLocked(wake)
 	d.mu.Unlock()
 	if settled || kids {

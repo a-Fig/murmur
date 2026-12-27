@@ -1247,7 +1247,11 @@ func (d *Daemon) queueLocked(e bus.Event, mode syncMode) (queued bool) {
 			continue
 		}
 		if d.offMeshLocked(id) {
-			// Offline (#189, #1499): nothing is kept for it, and it is told nothing.
+			// Offline (#189, #1499): nothing is kept for it, and it is told nothing. The sender of a
+			// direct message is (#1738), unless this is history.
+			if direct := e.To == bus.Addr(d.device, id) || fwd == bus.Addr(d.device, id); direct && mode != modeSkip && d.inTimeLocked(e, id, mode) {
+				d.droppedSettledLocked(id, e)
+			}
 			if mode == modeNormal && !held && (e.To == bus.Addr(d.device, id) || fwd == bus.Addr(d.device, id)) {
 				if d.childOffMeshLocked(id) {
 					d.log.Printf("message %s is for %s, a subagent kept off %s; dropped", e.ID, bus.Addr(d.device, id), brand.Product)
@@ -1421,7 +1425,11 @@ func (d *Daemon) catchUpLocked(id string) {
 	d.caughtUp[id] = true
 	d.applyHeldLocked(id) // first: a group's message waiting for it goes by the tags they give it
 	for _, e := range d.pending {
-		if !d.addressedLocked(e, id) || d.offMeshLocked(id) {
+		if !d.addressedLocked(e, id) {
+			continue
+		}
+		if d.offMeshLocked(id) {
+			d.droppedSettledLocked(id, e)
 			continue
 		}
 		if d.mutedHereLocked(id, e) {
@@ -1535,6 +1543,7 @@ func (d *Daemon) updatePeer(ctx context.Context, ref, sha string) {
 	if !locked {
 		d.noteSessionsLocked(dev, pres.Sessions, pres.At)
 		d.droppedThereLocked(dev, pres.Sessions)
+		d.settledThereLocked(dev, pres.Unanswered)
 	}
 	// A name in another device's presence is in use, whether or not the registry shows it yet.
 	seen := false
@@ -2245,6 +2254,7 @@ func (d *Daemon) publishPresence(ctx context.Context) error {
 	// reach the live one, not the one about to stop.
 	live := d.liveNamesLocked()
 	pres.Offline = d.offlineIDsLocked()
+	pres.Unanswered = d.unansweredLocked()
 	for _, s := range d.sortedSessionsLocked() {
 		if d.offMeshLocked(s.id) {
 			s.noWake = "" // as noWakeLocked says of it

@@ -1540,6 +1540,7 @@ func (d *Daemon) sendFrom(ctx context.Context, from string, req proto.Request, s
 	if !bus.IsPerson(from) {
 		d.mu.Lock()
 		d.outgoingLocked(from, nameOr(toName, to), e, named)
+		d.answeredLocked(fromSess, e)
 		d.saveLocked()
 		d.mu.Unlock()
 	}
